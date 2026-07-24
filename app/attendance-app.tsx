@@ -2019,7 +2019,8 @@ function AttendanceReport({
                         title="Detail absensi"
                         type="button"
                       >
-                        👁
+                        Detail
+                        <span aria-hidden="true">›</span>
                       </button>
                     </td>
                   </tr>

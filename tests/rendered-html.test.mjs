@@ -55,6 +55,7 @@ test("attendance app includes requested product modules", async () => {
   assert.match(app, /Sheet karyawan/);
   assert.match(app, /Nama Karyawan/);
   assert.match(app, /Detail absensi/);
+  assert.match(app, /Detail/);
   assert.match(app, /Kembali ke sheet/);
   assert.match(app, /Belum ada absensi/);
   assert.match(app, /currentMonthDays/);
@@ -76,6 +77,7 @@ test("attendance app includes requested product modules", async () => {
   assert.match(app, /openPenaltyModal/);
   assert.match(app, /confirmDelete/);
   assert.doesNotMatch(app, /function FormPanel/);
+  assert.doesNotMatch(app, /👁/);
 });
 
 test("server-renders the standalone mobile attendance page", async () => {

@@ -81,9 +81,18 @@ test("server-renders the standalone mobile attendance page", async () => {
   assert.match(mobileApp, /attendanceTimeLabel/);
   assert.match(mobileApp, /checkInAt/);
   assert.match(mobileApp, /checkOutAt/);
-  assert.match(mobileApp, /returnToAttendanceHome/);
+  assert.match(mobileApp, /MobileStep = "login" \| "menu" \| "home" \| "success"/);
+  assert.match(mobileApp, /setStep\("menu"\)/);
+  assert.match(mobileApp, /openPresence/);
+  assert.match(mobileApp, /Menu Absensi/);
+  assert.match(mobileApp, /Presensi Masuk/);
+  assert.match(mobileApp, /Absensi Saya/);
+  assert.match(mobileApp, /Tanggal/);
+  assert.match(mobileApp, /Masuk/);
+  assert.match(mobileApp, /Pulang/);
+  assert.match(mobileApp, /returnToAttendanceMenu/);
   assert.match(mobileApp, /videoRef\.current\.srcObject !== streamRef\.current/);
-  assert.match(mobileApp, /Silakan lakukan absen pulang/);
+  assert.match(mobileApp, /Klik Presensi untuk absen pulang/);
   assert.doesNotMatch(
     mobileApp,
     /Jl\. Jend\. Sudirman|shiftTime|Deteksi wajah tidak didukung browser ini|Wajah sudah terdeteksi otomatis|setFaceDetected\(true\)|Ambil GPS|onClick=\{startCamera\}|onClick=\{getLocation\}/,

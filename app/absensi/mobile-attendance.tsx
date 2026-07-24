@@ -2,7 +2,7 @@
 
 import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 
-type MobileStep = "login" | "home" | "success";
+type MobileStep = "login" | "menu" | "home" | "success";
 type AttendanceMode = "Masuk" | "Pulang";
 type AttendancePhase = "belum_masuk" | "sudah_masuk" | "sudah_pulang";
 type MediaPipeFaceDetector = {
@@ -68,6 +68,15 @@ function dateLabel() {
   }).format(new Date());
 }
 
+function compactDateLabel() {
+  return new Intl.DateTimeFormat("id-ID", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+    timeZone: "Asia/Jakarta",
+  }).format(new Date());
+}
+
 function clockLabel(value: Date | null) {
   if (!value) return "--:--";
   return new Intl.DateTimeFormat("id-ID", {
@@ -112,6 +121,13 @@ export function MobileAttendance() {
         ? "Sudah absen masuk, lanjut absen pulang"
         : "Absensi hari ini sudah lengkap";
   const attendanceTimeLabel = `Masuk ${clockLabel(checkInAt)} - Pulang ${clockLabel(checkOutAt)}`;
+  const attendanceRows = [
+    {
+      date: compactDateLabel(),
+      masuk: clockLabel(checkInAt),
+      pulang: clockLabel(checkOutAt),
+    },
+  ];
 
   const getFaceDetector = useCallback(async () => {
     if (faceDetectorRef.current) return faceDetectorRef.current;
@@ -218,6 +234,21 @@ export function MobileAttendance() {
       return;
     }
     setLoginError("");
+    setStep("menu");
+    setNote("Pilih menu Presensi untuk mulai absen.");
+  }
+
+  function openPresence() {
+    if (attendanceComplete) {
+      setNote("Absensi hari ini sudah lengkap.");
+      return;
+    }
+    setMode(attendancePhase === "sudah_masuk" ? "Pulang" : "Masuk");
+    setFaceDetected(false);
+    setFaceStatus("Mencari wajah...");
+    setDistance(null);
+    setLocationStatus("Mengambil lokasi otomatis...");
+    locationRequestedRef.current = false;
     setStep("home");
     setNote("Kamera, deteksi wajah, dan lokasi berjalan otomatis.");
   }
@@ -307,13 +338,11 @@ export function MobileAttendance() {
     setNote("Absensi berhasil direkam.");
   }
 
-  function returnToAttendanceHome() {
-    setStep("home");
+  function returnToAttendanceMenu() {
+    setStep("menu");
     if (attendancePhase === "sudah_masuk") {
       setMode("Pulang");
-      setNote("Silakan lakukan absen pulang.");
-      setFaceDetected(false);
-      setFaceStatus("Mencari wajah...");
+      setNote("Masuk sudah tercatat. Klik Presensi untuk absen pulang.");
       return;
     }
     setNote("Absensi hari ini sudah lengkap.");
@@ -360,6 +389,70 @@ export function MobileAttendance() {
               </button>
               <small>Demo: EMP-001 / 123456</small>
             </form>
+          </section>
+        ) : null}
+
+        {step === "menu" ? (
+          <section className="mobile-menu-screen">
+            <header className="mobile-header">
+              <div>
+                <span>Halo,</span>
+                <h1>{employeeProfile.name}</h1>
+              </div>
+              <button className="mobile-avatar" onClick={() => setStep("login")} type="button">
+                DP
+              </button>
+            </header>
+
+            <article className="mobile-menu-card">
+              <span>{employeeProfile.outlet}</span>
+              <h2>Menu Absensi</h2>
+              <p>{phaseLabel}</p>
+            </article>
+
+            <button
+              className="mobile-presence-menu"
+              disabled={attendanceComplete}
+              onClick={openPresence}
+              type="button"
+            >
+              {attendancePhase === "sudah_masuk"
+                ? "Presensi Pulang"
+                : attendanceComplete
+                  ? "Presensi Selesai"
+                  : "Presensi Masuk"}
+            </button>
+
+            <section className="mobile-history-card">
+              <div className="mobile-history-heading">
+                <div>
+                  <span>Riwayat</span>
+                  <h2>Absensi Saya</h2>
+                </div>
+                <small>{employeeProfile.code}</small>
+              </div>
+
+              <table className="mobile-attendance-table">
+                <thead>
+                  <tr>
+                    <th>Tanggal</th>
+                    <th>Masuk</th>
+                    <th>Pulang</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {attendanceRows.map((row) => (
+                    <tr key={row.date}>
+                      <td>{row.date}</td>
+                      <td>{row.masuk}</td>
+                      <td>{row.pulang}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </section>
+
+            <p className="mobile-note">{note}</p>
           </section>
         ) : null}
 
@@ -456,8 +549,8 @@ export function MobileAttendance() {
                   : "Absensi hari ini lengkap"}
               </strong>
             </div>
-            <button className="mobile-primary" onClick={returnToAttendanceHome} type="button">
-              Kembali
+            <button className="mobile-primary" onClick={returnToAttendanceMenu} type="button">
+              Kembali ke menu
             </button>
           </section>
         ) : null}

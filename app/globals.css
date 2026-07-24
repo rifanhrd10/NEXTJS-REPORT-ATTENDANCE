@@ -897,6 +897,20 @@ td small {
   box-shadow: 0 6px 14px rgba(20, 32, 43, 0.08);
 }
 
+.mobile-segment button:disabled {
+  cursor: not-allowed;
+  color: #9aa6b2;
+  opacity: 0.62;
+}
+
+.mobile-phase {
+  margin: -6px 0 0;
+  color: var(--primary-dark);
+  font-size: 12px;
+  font-weight: 900;
+  text-align: center;
+}
+
 .mobile-camera {
   position: relative;
   display: grid;
@@ -993,6 +1007,12 @@ td small {
 .mobile-submit {
   margin-top: auto;
   box-shadow: 0 14px 28px rgba(15, 118, 110, 0.24);
+}
+
+.mobile-submit:disabled {
+  cursor: not-allowed;
+  background: #91a3b0;
+  box-shadow: none;
 }
 
 .mobile-success-screen {

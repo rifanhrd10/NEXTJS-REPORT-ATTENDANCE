@@ -4,6 +4,7 @@ import { FormEvent, useEffect, useRef, useState } from "react";
 
 type MobileStep = "login" | "home" | "success";
 type AttendanceMode = "Masuk" | "Pulang";
+type AttendancePhase = "belum_masuk" | "sudah_masuk" | "sudah_pulang";
 
 const employeeProfile = {
   name: "Dina Prameswari",
@@ -54,6 +55,8 @@ export function MobileAttendance() {
   const [password, setPassword] = useState("123456");
   const [loginError, setLoginError] = useState("");
   const [mode, setMode] = useState<AttendanceMode>("Masuk");
+  const [attendancePhase, setAttendancePhase] =
+    useState<AttendancePhase>("belum_masuk");
   const [cameraReady, setCameraReady] = useState(false);
   const [faceDetected, setFaceDetected] = useState(false);
   const [faceStatus, setFaceStatus] = useState("Belum validasi");
@@ -61,13 +64,21 @@ export function MobileAttendance() {
   const [distance, setDistance] = useState<number | null>(null);
   const [note, setNote] = useState("Login untuk mulai absensi hari ini.");
   const [submittedAt, setSubmittedAt] = useState("");
+  const [submittedMode, setSubmittedMode] = useState<AttendanceMode>("Masuk");
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const locationRequestedRef = useRef(false);
 
   const facePassed = cameraReady && faceDetected;
   const locationPassed = distance !== null && distance <= employeeProfile.radius;
-  const canSubmit = facePassed && locationPassed;
+  const attendanceComplete = attendancePhase === "sudah_pulang";
+  const canSubmit = facePassed && locationPassed && !attendanceComplete;
+  const phaseLabel =
+    attendancePhase === "belum_masuk"
+      ? "Belum absen masuk"
+      : attendancePhase === "sudah_masuk"
+        ? "Sudah absen masuk, lanjut absen pulang"
+        : "Absensi hari ini sudah lengkap";
 
   useEffect(() => {
     return () => {
@@ -169,11 +180,27 @@ export function MobileAttendance() {
   }, [step]);
 
   function submitAttendance() {
+    if (attendanceComplete) {
+      setNote("Absensi hari ini sudah lengkap.");
+      return;
+    }
+    if (attendancePhase === "sudah_masuk" && mode === "Masuk") {
+      setMode("Pulang");
+      setNote("Anda sudah absen masuk. Tombol diarahkan ke absen pulang.");
+      return;
+    }
     if (!canSubmit) {
       setNote("Absensi belum bisa dikirim. Lengkapi wajah dan lokasi dulu.");
       return;
     }
     setSubmittedAt(nowLabel());
+    setSubmittedMode(mode);
+    if (mode === "Masuk") {
+      setAttendancePhase("sudah_masuk");
+      setMode("Pulang");
+    } else {
+      setAttendancePhase("sudah_pulang");
+    }
     setStep("success");
     setNote("Absensi berhasil direkam.");
   }
@@ -245,14 +272,22 @@ export function MobileAttendance() {
               {(["Masuk", "Pulang"] as const).map((item) => (
                 <button
                   className={mode === item ? "active" : ""}
+                  disabled={
+                    (item === "Masuk" && attendancePhase !== "belum_masuk") ||
+                    (item === "Pulang" && attendancePhase === "belum_masuk")
+                  }
                   key={item}
-                  onClick={() => setMode(item)}
+                  onClick={() => {
+                    if (attendancePhase === "sudah_masuk") setMode("Pulang");
+                    if (attendancePhase === "belum_masuk") setMode("Masuk");
+                  }}
                   type="button"
                 >
                   {item}
                 </button>
               ))}
             </div>
+            <p className="mobile-phase">{phaseLabel}</p>
 
             <div className="mobile-camera">
               <video ref={videoRef} autoPlay muted playsInline />
@@ -277,8 +312,13 @@ export function MobileAttendance() {
             </div>
 
             <p className="mobile-note">{note}</p>
-            <button className="mobile-submit" onClick={submitAttendance} type="button">
-              Absen {mode}
+            <button
+              className="mobile-submit"
+              disabled={attendanceComplete}
+              onClick={submitAttendance}
+              type="button"
+            >
+              {attendanceComplete ? "Absensi Selesai" : `Absen ${mode}`}
             </button>
           </section>
         ) : null}
@@ -288,7 +328,8 @@ export function MobileAttendance() {
             <div className="success-mark">OK</div>
             <h1>Absensi berhasil</h1>
             <p>
-              {mode} tercatat untuk {employeeProfile.name} pada {submittedAt}.
+              {submittedMode} tercatat untuk {employeeProfile.name} pada{" "}
+              {submittedAt}.
             </p>
             <div className="success-summary">
               <span>Outlet</span>
@@ -296,7 +337,11 @@ export function MobileAttendance() {
               <span>Shift</span>
               <strong>{employeeProfile.shiftTime}</strong>
               <span>Status</span>
-              <strong>Wajah terdeteksi dan lokasi valid</strong>
+              <strong>
+                {attendancePhase === "sudah_masuk"
+                  ? "Masuk tersimpan, lanjut absen pulang"
+                  : "Absensi hari ini lengkap"}
+              </strong>
             </div>
             <button className="mobile-primary" onClick={() => setStep("home")} type="button">
               Kembali

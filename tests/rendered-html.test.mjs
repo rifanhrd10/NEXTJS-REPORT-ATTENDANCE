@@ -69,6 +69,9 @@ test("server-renders the standalone mobile attendance page", async () => {
   assert.match(mobileApp, /requestLocation/);
   assert.match(mobileApp, /Wajah sudah terdeteksi otomatis/);
   assert.match(mobileApp, /Mengambil lokasi otomatis/);
+  assert.match(mobileApp, /AttendancePhase/);
+  assert.match(mobileApp, /Sudah absen masuk, lanjut absen pulang/);
+  assert.match(mobileApp, /setMode\("Pulang"\)/);
   assert.doesNotMatch(
     mobileApp,
     /Deteksi wajah|Ambil GPS|onClick=\{startCamera\}|onClick=\{getLocation\}/,

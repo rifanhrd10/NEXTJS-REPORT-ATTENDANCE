@@ -720,7 +720,6 @@ export function AttendanceApp() {
         <nav aria-label="Navigasi admin">
           {[
             ["dashboard", "Dashboard"],
-            ["absensi", "Absensi"],
             ["karyawan", "Karyawan"],
             ["outlet", "Outlet & Shift"],
             ["admin", "Admin"],
@@ -735,6 +734,9 @@ export function AttendanceApp() {
               {label}
             </button>
           ))}
+          <a className="nav-item nav-link" href="/absensi">
+            Link Absensi
+          </a>
         </nav>
         <button className="ghost-button" onClick={() => setIsLoggedIn(false)} type="button">
           Keluar

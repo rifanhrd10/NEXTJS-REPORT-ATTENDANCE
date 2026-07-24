@@ -314,7 +314,7 @@ export function MobileAttendance() {
             <p className="mobile-note">{note}</p>
             <button
               className="mobile-submit"
-              disabled={attendanceComplete}
+              disabled={!canSubmit}
               onClick={submitAttendance}
               type="button"
             >

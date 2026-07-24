@@ -53,6 +53,19 @@ type PenaltyRule = {
   deduction: number;
 };
 
+type CrudModal =
+  | { type: "employee"; mode: "create" | "edit" }
+  | { type: "outlet"; mode: "create" | "edit" }
+  | { type: "admin"; mode: "create" | "edit" }
+  | { type: "penalty"; mode: "create" | "edit" }
+  | {
+      type: "delete";
+      entity: "employee" | "outlet" | "admin" | "penalty";
+      id: string;
+      label: string;
+    }
+  | null;
+
 type AttendanceRecord = {
   id: string;
   employeeId: string;
@@ -297,6 +310,13 @@ const emptyOutlet: Omit<Outlet, "id"> = {
   },
 };
 
+const emptyPenalty: Omit<PenaltyRule, "id"> = {
+  label: "",
+  fromMinute: 1,
+  toMinute: 10,
+  deduction: 0,
+};
+
 function currency(value: number) {
   return new Intl.NumberFormat("id-ID", {
     style: "currency",
@@ -376,9 +396,13 @@ export function AttendanceApp() {
     useState<Omit<Employee, "id">>(emptyEmployee);
   const [adminDraft, setAdminDraft] = useState<Omit<Admin, "id">>(emptyAdmin);
   const [outletDraft, setOutletDraft] = useState<Omit<Outlet, "id">>(emptyOutlet);
+  const [penaltyDraft, setPenaltyDraft] =
+    useState<Omit<PenaltyRule, "id">>(emptyPenalty);
   const [editingEmployee, setEditingEmployee] = useState<string | null>(null);
   const [editingAdmin, setEditingAdmin] = useState<string | null>(null);
   const [editingOutlet, setEditingOutlet] = useState<string | null>(null);
+  const [editingPenalty, setEditingPenalty] = useState<string | null>(null);
+  const [crudModal, setCrudModal] = useState<CrudModal>(null);
   const [selectedEmployeeId, setSelectedEmployeeId] = useState("emp-1");
   const [attendanceType, setAttendanceType] = useState<"Masuk" | "Pulang">(
     "Masuk",
@@ -611,6 +635,7 @@ export function AttendanceApp() {
       setEmployees((items) => [{ ...employeeDraft, id: nextId("emp") }, ...items]);
     }
     setEmployeeDraft(emptyEmployee);
+    setCrudModal(null);
   }
 
   function saveAdmin(event: FormEvent<HTMLFormElement>) {
@@ -626,6 +651,7 @@ export function AttendanceApp() {
       setAdmins((items) => [{ ...adminDraft, id: nextId("adm") }, ...items]);
     }
     setAdminDraft(emptyAdmin);
+    setCrudModal(null);
   }
 
   function saveOutlet(event: FormEvent<HTMLFormElement>) {
@@ -641,20 +667,112 @@ export function AttendanceApp() {
       setOutlets((items) => [{ ...outletDraft, id: nextId("outlet") }, ...items]);
     }
     setOutletDraft(emptyOutlet);
+    setCrudModal(null);
   }
 
-  function updatePenalty(id: string, key: keyof PenaltyRule, value: string) {
-    setPenalties((items) =>
-      items.map((item) =>
-        item.id === id
-          ? {
-              ...item,
-              [key]:
-                key === "label" ? value : Number.parseInt(value || "0", 10),
-            }
-          : item,
-      ),
-    );
+  function savePenalty(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (editingPenalty) {
+      setPenalties((items) =>
+        items.map((item) =>
+          item.id === editingPenalty ? { ...penaltyDraft, id: editingPenalty } : item,
+        ),
+      );
+      setEditingPenalty(null);
+    } else {
+      setPenalties((items) => [{ ...penaltyDraft, id: nextId("pen") }, ...items]);
+    }
+    setPenaltyDraft(emptyPenalty);
+    setCrudModal(null);
+  }
+
+  function closeCrudModal() {
+    setCrudModal(null);
+    setEditingEmployee(null);
+    setEditingAdmin(null);
+    setEditingOutlet(null);
+    setEditingPenalty(null);
+    setEmployeeDraft(emptyEmployee);
+    setAdminDraft(emptyAdmin);
+    setOutletDraft(emptyOutlet);
+    setPenaltyDraft(emptyPenalty);
+  }
+
+  function openEmployeeModal(employee?: Employee) {
+    if (employee) {
+      setEditingEmployee(employee.id);
+      setEmployeeDraft(employee);
+      setCrudModal({ type: "employee", mode: "edit" });
+      return;
+    }
+    setEditingEmployee(null);
+    setEmployeeDraft(emptyEmployee);
+    setCrudModal({ type: "employee", mode: "create" });
+  }
+
+  function openOutletModal(outlet?: Outlet) {
+    if (outlet) {
+      setEditingOutlet(outlet.id);
+      setOutletDraft(outlet);
+      setCrudModal({ type: "outlet", mode: "edit" });
+      return;
+    }
+    setEditingOutlet(null);
+    setOutletDraft(emptyOutlet);
+    setCrudModal({ type: "outlet", mode: "create" });
+  }
+
+  function openAdminModal(admin?: Admin) {
+    if (admin) {
+      setEditingAdmin(admin.id);
+      setAdminDraft(admin);
+      setCrudModal({ type: "admin", mode: "edit" });
+      return;
+    }
+    setEditingAdmin(null);
+    setAdminDraft(emptyAdmin);
+    setCrudModal({ type: "admin", mode: "create" });
+  }
+
+  function openPenaltyModal(rule?: PenaltyRule) {
+    if (rule) {
+      setEditingPenalty(rule.id);
+      setPenaltyDraft(rule);
+      setCrudModal({ type: "penalty", mode: "edit" });
+      return;
+    }
+    setEditingPenalty(null);
+    setPenaltyDraft(emptyPenalty);
+    setCrudModal({ type: "penalty", mode: "create" });
+  }
+
+  function confirmDelete() {
+    if (!crudModal || crudModal.type !== "delete") return;
+    if (crudModal.entity === "employee") {
+      setEmployees((items) =>
+        items.map((item) =>
+          item.id === crudModal.id ? { ...item, status: "Nonaktif" } : item,
+        ),
+      );
+    }
+    if (crudModal.entity === "outlet") {
+      setOutlets((items) =>
+        items.map((item) =>
+          item.id === crudModal.id ? { ...item, status: "Nonaktif" } : item,
+        ),
+      );
+    }
+    if (crudModal.entity === "admin") {
+      setAdmins((items) =>
+        items.map((item) =>
+          item.id === crudModal.id ? { ...item, status: "Nonaktif" } : item,
+        ),
+      );
+    }
+    if (crudModal.entity === "penalty") {
+      setPenalties((items) => items.filter((item) => item.id !== crudModal.id));
+    }
+    setCrudModal(null);
   }
 
   if (!isLoggedIn) {
@@ -873,109 +991,15 @@ export function AttendanceApp() {
         ) : null}
 
         {activeTab === "karyawan" ? (
-          <section className="content-grid two">
-            <FormPanel
-              title={editingEmployee ? "Edit karyawan" : "Tambah karyawan"}
-              onSubmit={saveEmployee}
-              onCancel={() => {
-                setEditingEmployee(null);
-                setEmployeeDraft(emptyEmployee);
-              }}
-              isEditing={Boolean(editingEmployee)}
+          <section className="content-grid">
+            <DataPanel
+              actions={
+                <button className="secondary-button" onClick={() => openEmployeeModal()} type="button">
+                  Tambah karyawan
+                </button>
+              }
+              title="Daftar karyawan"
             >
-              <label>
-                Nama
-                <input
-                  required
-                  value={employeeDraft.name}
-                  onChange={(event) =>
-                    setEmployeeDraft({ ...employeeDraft, name: event.target.value })
-                  }
-                />
-              </label>
-              <label>
-                Kode
-                <input
-                  required
-                  value={employeeDraft.code}
-                  onChange={(event) =>
-                    setEmployeeDraft({ ...employeeDraft, code: event.target.value })
-                  }
-                />
-              </label>
-              <label>
-                Posisi
-                <input
-                  required
-                  value={employeeDraft.position}
-                  onChange={(event) =>
-                    setEmployeeDraft({ ...employeeDraft, position: event.target.value })
-                  }
-                />
-              </label>
-              <label>
-                Outlet
-                <select
-                  value={employeeDraft.outletId}
-                  onChange={(event) =>
-                    setEmployeeDraft({ ...employeeDraft, outletId: event.target.value })
-                  }
-                >
-                  {outlets.map((outlet) => (
-                    <option key={outlet.id} value={outlet.id}>
-                      {outlet.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label>
-                Shift
-                <select
-                  value={employeeDraft.shiftKey}
-                  onChange={(event) =>
-                    setEmployeeDraft({
-                      ...employeeDraft,
-                      shiftKey: event.target.value as ShiftKey,
-                    })
-                  }
-                >
-                  <option value="shift1">Shift 1</option>
-                  <option value="shift2">Shift 2</option>
-                </select>
-              </label>
-              <label>
-                Status
-                <select
-                  value={employeeDraft.status}
-                  onChange={(event) =>
-                    setEmployeeDraft({
-                      ...employeeDraft,
-                      status: event.target.value as EmploymentStatus,
-                    })
-                  }
-                >
-                  <option>Aktif</option>
-                  <option>Cuti</option>
-                  <option>Nonaktif</option>
-                </select>
-              </label>
-              <label>
-                Enrollment wajah
-                <select
-                  value={employeeDraft.faceEnrollment}
-                  onChange={(event) =>
-                    setEmployeeDraft({
-                      ...employeeDraft,
-                      faceEnrollment: event.target.value as "Terdaftar" | "Belum",
-                    })
-                  }
-                >
-                  <option>Terdaftar</option>
-                  <option>Belum</option>
-                </select>
-              </label>
-            </FormPanel>
-            <DataPanel title="Daftar karyawan">
               <div className="table-wrap">
                 <table>
                   <thead>
@@ -1007,18 +1031,14 @@ export function AttendanceApp() {
                           </td>
                           <td>
                             <ActionButtons
-                              onEdit={() => {
-                                setEditingEmployee(employee.id);
-                                setEmployeeDraft(employee);
-                              }}
+                              onEdit={() => openEmployeeModal(employee)}
                               onDelete={() =>
-                                setEmployees((items) =>
-                                  items.map((item) =>
-                                    item.id === employee.id
-                                      ? { ...item, status: "Nonaktif" }
-                                      : item,
-                                  ),
-                                )
+                                setCrudModal({
+                                  type: "delete",
+                                  entity: "employee",
+                                  id: employee.id,
+                                  label: employee.name,
+                                })
                               }
                             />
                           </td>
@@ -1033,152 +1053,15 @@ export function AttendanceApp() {
         ) : null}
 
         {activeTab === "outlet" ? (
-          <section className="content-grid two">
-            <FormPanel
-              title={editingOutlet ? "Edit outlet" : "Tambah outlet"}
-              onSubmit={saveOutlet}
-              onCancel={() => {
-                setEditingOutlet(null);
-                setOutletDraft(emptyOutlet);
-              }}
-              isEditing={Boolean(editingOutlet)}
+          <section className="content-grid">
+            <DataPanel
+              actions={
+                <button className="secondary-button" onClick={() => openOutletModal()} type="button">
+                  Tambah outlet
+                </button>
+              }
+              title="Outlet dan jam kerja"
             >
-              <label>
-                Nama outlet
-                <input
-                  required
-                  value={outletDraft.name}
-                  onChange={(event) =>
-                    setOutletDraft({ ...outletDraft, name: event.target.value })
-                  }
-                />
-              </label>
-              <label>
-                Alamat
-                <input
-                  required
-                  value={outletDraft.address}
-                  onChange={(event) =>
-                    setOutletDraft({ ...outletDraft, address: event.target.value })
-                  }
-                />
-              </label>
-              <label>
-                Latitude
-                <input
-                  type="number"
-                  step="0.000001"
-                  value={outletDraft.latitude}
-                  onChange={(event) =>
-                    setOutletDraft({
-                      ...outletDraft,
-                      latitude: Number(event.target.value),
-                    })
-                  }
-                />
-              </label>
-              <label>
-                Longitude
-                <input
-                  type="number"
-                  step="0.000001"
-                  value={outletDraft.longitude}
-                  onChange={(event) =>
-                    setOutletDraft({
-                      ...outletDraft,
-                      longitude: Number(event.target.value),
-                    })
-                  }
-                />
-              </label>
-              <label>
-                Radius absensi meter
-                <input
-                  type="number"
-                  value={outletDraft.radius}
-                  onChange={(event) =>
-                    setOutletDraft({ ...outletDraft, radius: Number(event.target.value) })
-                  }
-                />
-              </label>
-              <label>
-                Shift 1 masuk
-                <input
-                  type="time"
-                  value={outletDraft.shifts.shift1.start}
-                  onChange={(event) =>
-                    setOutletDraft({
-                      ...outletDraft,
-                      shifts: {
-                        ...outletDraft.shifts,
-                        shift1: {
-                          ...outletDraft.shifts.shift1,
-                          start: event.target.value,
-                        },
-                      },
-                    })
-                  }
-                />
-              </label>
-              <label>
-                Shift 1 pulang
-                <input
-                  type="time"
-                  value={outletDraft.shifts.shift1.end}
-                  onChange={(event) =>
-                    setOutletDraft({
-                      ...outletDraft,
-                      shifts: {
-                        ...outletDraft.shifts,
-                        shift1: {
-                          ...outletDraft.shifts.shift1,
-                          end: event.target.value,
-                        },
-                      },
-                    })
-                  }
-                />
-              </label>
-              <label>
-                Shift 2 masuk
-                <input
-                  type="time"
-                  value={outletDraft.shifts.shift2.start}
-                  onChange={(event) =>
-                    setOutletDraft({
-                      ...outletDraft,
-                      shifts: {
-                        ...outletDraft.shifts,
-                        shift2: {
-                          ...outletDraft.shifts.shift2,
-                          start: event.target.value,
-                        },
-                      },
-                    })
-                  }
-                />
-              </label>
-              <label>
-                Shift 2 pulang
-                <input
-                  type="time"
-                  value={outletDraft.shifts.shift2.end}
-                  onChange={(event) =>
-                    setOutletDraft({
-                      ...outletDraft,
-                      shifts: {
-                        ...outletDraft.shifts,
-                        shift2: {
-                          ...outletDraft.shifts.shift2,
-                          end: event.target.value,
-                        },
-                      },
-                    })
-                  }
-                />
-              </label>
-            </FormPanel>
-            <DataPanel title="Outlet dan jam kerja">
               <div className="outlet-list">
                 {outlets.map((outlet) => (
                   <article className="outlet-row" key={outlet.id}>
@@ -1198,18 +1081,14 @@ export function AttendanceApp() {
                       </span>
                     </div>
                     <ActionButtons
-                      onEdit={() => {
-                        setEditingOutlet(outlet.id);
-                        setOutletDraft(outlet);
-                      }}
+                      onEdit={() => openOutletModal(outlet)}
                       onDelete={() =>
-                        setOutlets((items) =>
-                          items.map((item) =>
-                            item.id === outlet.id
-                              ? { ...item, status: "Nonaktif" }
-                              : item,
-                          ),
-                        )
+                        setCrudModal({
+                          type: "delete",
+                          entity: "outlet",
+                          id: outlet.id,
+                          label: outlet.name,
+                        })
                       }
                     />
                   </article>
@@ -1220,81 +1099,15 @@ export function AttendanceApp() {
         ) : null}
 
         {activeTab === "admin" ? (
-          <section className="content-grid two">
-            <FormPanel
-              title={editingAdmin ? "Edit admin" : "Tambah admin"}
-              onSubmit={saveAdmin}
-              onCancel={() => {
-                setEditingAdmin(null);
-                setAdminDraft(emptyAdmin);
-              }}
-              isEditing={Boolean(editingAdmin)}
+          <section className="content-grid">
+            <DataPanel
+              actions={
+                <button className="secondary-button" onClick={() => openAdminModal()} type="button">
+                  Tambah admin
+                </button>
+              }
+              title="Daftar admin"
             >
-              <label>
-                Nama
-                <input
-                  required
-                  value={adminDraft.name}
-                  onChange={(event) =>
-                    setAdminDraft({ ...adminDraft, name: event.target.value })
-                  }
-                />
-              </label>
-              <label>
-                Email
-                <input
-                  required
-                  type="email"
-                  value={adminDraft.email}
-                  onChange={(event) =>
-                    setAdminDraft({ ...adminDraft, email: event.target.value })
-                  }
-                />
-              </label>
-              <label>
-                Role
-                <select
-                  value={adminDraft.role}
-                  onChange={(event) =>
-                    setAdminDraft({ ...adminDraft, role: event.target.value as AdminRole })
-                  }
-                >
-                  <option>Super Admin</option>
-                  <option>HR Admin</option>
-                  <option>Outlet Manager</option>
-                </select>
-              </label>
-              <label>
-                Scope outlet
-                <select
-                  value={adminDraft.outletScope}
-                  onChange={(event) =>
-                    setAdminDraft({ ...adminDraft, outletScope: event.target.value })
-                  }
-                >
-                  <option>Semua outlet</option>
-                  {outlets.map((outlet) => (
-                    <option key={outlet.id}>{outlet.name}</option>
-                  ))}
-                </select>
-              </label>
-              <label>
-                Status
-                <select
-                  value={adminDraft.status}
-                  onChange={(event) =>
-                    setAdminDraft({
-                      ...adminDraft,
-                      status: event.target.value as "Aktif" | "Nonaktif",
-                    })
-                  }
-                >
-                  <option>Aktif</option>
-                  <option>Nonaktif</option>
-                </select>
-              </label>
-            </FormPanel>
-            <DataPanel title="Daftar admin">
               <div className="table-wrap">
                 <table>
                   <thead>
@@ -1322,18 +1135,14 @@ export function AttendanceApp() {
                         </td>
                         <td>
                           <ActionButtons
-                            onEdit={() => {
-                              setEditingAdmin(admin.id);
-                              setAdminDraft(admin);
-                            }}
+                            onEdit={() => openAdminModal(admin)}
                             onDelete={() =>
-                              setAdmins((items) =>
-                                items.map((item) =>
-                                  item.id === admin.id
-                                    ? { ...item, status: "Nonaktif" }
-                                    : item,
-                                ),
-                              )
+                              setCrudModal({
+                                type: "delete",
+                                entity: "admin",
+                                id: admin.id,
+                                label: admin.name,
+                              })
                             }
                           />
                         </td>
@@ -1348,60 +1157,35 @@ export function AttendanceApp() {
 
         {activeTab === "aturan" ? (
           <section className="content-grid two">
-            <DataPanel title="Potongan keterlambatan">
+            <DataPanel
+              actions={
+                <button className="secondary-button" onClick={() => openPenaltyModal()} type="button">
+                  Tambah aturan
+                </button>
+              }
+              title="Potongan keterlambatan"
+            >
               <div className="penalty-list">
                 {penalties.map((rule) => (
-                  <div className="penalty-row" key={rule.id}>
-                    <input
-                      aria-label="Nama aturan"
-                      value={rule.label}
-                      onChange={(event) => updatePenalty(rule.id, "label", event.target.value)}
-                    />
-                    <input
-                      aria-label="Dari menit"
-                      type="number"
-                      value={rule.fromMinute}
-                      onChange={(event) =>
-                        updatePenalty(rule.id, "fromMinute", event.target.value)
-                      }
-                    />
-                    <input
-                      aria-label="Sampai menit"
-                      type="number"
-                      value={rule.toMinute}
-                      onChange={(event) =>
-                        updatePenalty(rule.id, "toMinute", event.target.value)
-                      }
-                    />
-                    <input
-                      aria-label="Potongan rupiah"
-                      type="number"
-                      value={rule.deduction}
-                      onChange={(event) =>
-                        updatePenalty(rule.id, "deduction", event.target.value)
+                  <div className="penalty-row penalty-row-display" key={rule.id}>
+                    <strong>{rule.label}</strong>
+                    <span>{rule.fromMinute} menit</span>
+                    <span>{rule.toMinute} menit</span>
+                    <span>{currency(rule.deduction)}</span>
+                    <ActionButtons
+                      onEdit={() => openPenaltyModal(rule)}
+                      onDelete={() =>
+                        setCrudModal({
+                          type: "delete",
+                          entity: "penalty",
+                          id: rule.id,
+                          label: rule.label,
+                        })
                       }
                     />
                   </div>
                 ))}
               </div>
-              <button
-                className="secondary-button"
-                onClick={() =>
-                  setPenalties((items) => [
-                    ...items,
-                    {
-                      id: nextId("pen"),
-                      label: "Aturan baru",
-                      fromMinute: 241,
-                      toMinute: 480,
-                      deduction: 75000,
-                    },
-                  ])
-                }
-                type="button"
-              >
-                Tambah aturan
-              </button>
             </DataPanel>
             <div className="panel">
               <div className="section-title">
@@ -1420,6 +1204,437 @@ export function AttendanceApp() {
           </section>
         ) : null}
       </section>
+
+      {crudModal?.type === "employee" ? (
+        <CrudModalShell
+          title={crudModal.mode === "edit" ? "Edit karyawan" : "Tambah karyawan"}
+          onClose={closeCrudModal}
+        >
+          <form className="form-grid modal-form" onSubmit={saveEmployee}>
+            <label>
+              Nama
+              <input
+                required
+                value={employeeDraft.name}
+                onChange={(event) =>
+                  setEmployeeDraft({ ...employeeDraft, name: event.target.value })
+                }
+              />
+            </label>
+            <label>
+              Kode
+              <input
+                required
+                value={employeeDraft.code}
+                onChange={(event) =>
+                  setEmployeeDraft({ ...employeeDraft, code: event.target.value })
+                }
+              />
+            </label>
+            <label>
+              Posisi
+              <input
+                required
+                value={employeeDraft.position}
+                onChange={(event) =>
+                  setEmployeeDraft({ ...employeeDraft, position: event.target.value })
+                }
+              />
+            </label>
+            <label>
+              Outlet
+              <select
+                value={employeeDraft.outletId}
+                onChange={(event) =>
+                  setEmployeeDraft({ ...employeeDraft, outletId: event.target.value })
+                }
+              >
+                {outlets.map((outlet) => (
+                  <option key={outlet.id} value={outlet.id}>
+                    {outlet.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Shift
+              <select
+                value={employeeDraft.shiftKey}
+                onChange={(event) =>
+                  setEmployeeDraft({
+                    ...employeeDraft,
+                    shiftKey: event.target.value as ShiftKey,
+                  })
+                }
+              >
+                <option value="shift1">Shift 1</option>
+                <option value="shift2">Shift 2</option>
+              </select>
+            </label>
+            <label>
+              Status
+              <select
+                value={employeeDraft.status}
+                onChange={(event) =>
+                  setEmployeeDraft({
+                    ...employeeDraft,
+                    status: event.target.value as EmploymentStatus,
+                  })
+                }
+              >
+                <option>Aktif</option>
+                <option>Cuti</option>
+                <option>Nonaktif</option>
+              </select>
+            </label>
+            <label>
+              Enrollment wajah
+              <select
+                value={employeeDraft.faceEnrollment}
+                onChange={(event) =>
+                  setEmployeeDraft({
+                    ...employeeDraft,
+                    faceEnrollment: event.target.value as "Terdaftar" | "Belum",
+                  })
+                }
+              >
+                <option>Terdaftar</option>
+                <option>Belum</option>
+              </select>
+            </label>
+            <div className="button-row span-two">
+              <button className="primary-button" type="submit">
+                {crudModal.mode === "edit" ? "Simpan perubahan" : "Tambah data"}
+              </button>
+              <button className="ghost-button" onClick={closeCrudModal} type="button">
+                Batal
+              </button>
+            </div>
+          </form>
+        </CrudModalShell>
+      ) : null}
+
+      {crudModal?.type === "outlet" ? (
+        <CrudModalShell
+          title={crudModal.mode === "edit" ? "Edit outlet" : "Tambah outlet"}
+          onClose={closeCrudModal}
+        >
+          <form className="form-grid modal-form" onSubmit={saveOutlet}>
+            <label>
+              Nama outlet
+              <input
+                required
+                value={outletDraft.name}
+                onChange={(event) =>
+                  setOutletDraft({ ...outletDraft, name: event.target.value })
+                }
+              />
+            </label>
+            <label>
+              Alamat
+              <input
+                required
+                value={outletDraft.address}
+                onChange={(event) =>
+                  setOutletDraft({ ...outletDraft, address: event.target.value })
+                }
+              />
+            </label>
+            <label>
+              Latitude
+              <input
+                type="number"
+                step="0.000001"
+                value={outletDraft.latitude}
+                onChange={(event) =>
+                  setOutletDraft({
+                    ...outletDraft,
+                    latitude: Number(event.target.value),
+                  })
+                }
+              />
+            </label>
+            <label>
+              Longitude
+              <input
+                type="number"
+                step="0.000001"
+                value={outletDraft.longitude}
+                onChange={(event) =>
+                  setOutletDraft({
+                    ...outletDraft,
+                    longitude: Number(event.target.value),
+                  })
+                }
+              />
+            </label>
+            <label>
+              Radius absensi meter
+              <input
+                type="number"
+                value={outletDraft.radius}
+                onChange={(event) =>
+                  setOutletDraft({ ...outletDraft, radius: Number(event.target.value) })
+                }
+              />
+            </label>
+            <label>
+              Shift 1 masuk
+              <input
+                type="time"
+                value={outletDraft.shifts.shift1.start}
+                onChange={(event) =>
+                  setOutletDraft({
+                    ...outletDraft,
+                    shifts: {
+                      ...outletDraft.shifts,
+                      shift1: {
+                        ...outletDraft.shifts.shift1,
+                        start: event.target.value,
+                      },
+                    },
+                  })
+                }
+              />
+            </label>
+            <label>
+              Shift 1 pulang
+              <input
+                type="time"
+                value={outletDraft.shifts.shift1.end}
+                onChange={(event) =>
+                  setOutletDraft({
+                    ...outletDraft,
+                    shifts: {
+                      ...outletDraft.shifts,
+                      shift1: {
+                        ...outletDraft.shifts.shift1,
+                        end: event.target.value,
+                      },
+                    },
+                  })
+                }
+              />
+            </label>
+            <label>
+              Shift 2 masuk
+              <input
+                type="time"
+                value={outletDraft.shifts.shift2.start}
+                onChange={(event) =>
+                  setOutletDraft({
+                    ...outletDraft,
+                    shifts: {
+                      ...outletDraft.shifts,
+                      shift2: {
+                        ...outletDraft.shifts.shift2,
+                        start: event.target.value,
+                      },
+                    },
+                  })
+                }
+              />
+            </label>
+            <label>
+              Shift 2 pulang
+              <input
+                type="time"
+                value={outletDraft.shifts.shift2.end}
+                onChange={(event) =>
+                  setOutletDraft({
+                    ...outletDraft,
+                    shifts: {
+                      ...outletDraft.shifts,
+                      shift2: {
+                        ...outletDraft.shifts.shift2,
+                        end: event.target.value,
+                      },
+                    },
+                  })
+                }
+              />
+            </label>
+            <div className="button-row span-two">
+              <button className="primary-button" type="submit">
+                {crudModal.mode === "edit" ? "Simpan perubahan" : "Tambah data"}
+              </button>
+              <button className="ghost-button" onClick={closeCrudModal} type="button">
+                Batal
+              </button>
+            </div>
+          </form>
+        </CrudModalShell>
+      ) : null}
+
+      {crudModal?.type === "admin" ? (
+        <CrudModalShell
+          title={crudModal.mode === "edit" ? "Edit admin" : "Tambah admin"}
+          onClose={closeCrudModal}
+        >
+          <form className="form-grid modal-form" onSubmit={saveAdmin}>
+            <label>
+              Nama
+              <input
+                required
+                value={adminDraft.name}
+                onChange={(event) =>
+                  setAdminDraft({ ...adminDraft, name: event.target.value })
+                }
+              />
+            </label>
+            <label>
+              Email
+              <input
+                required
+                type="email"
+                value={adminDraft.email}
+                onChange={(event) =>
+                  setAdminDraft({ ...adminDraft, email: event.target.value })
+                }
+              />
+            </label>
+            <label>
+              Role
+              <select
+                value={adminDraft.role}
+                onChange={(event) =>
+                  setAdminDraft({ ...adminDraft, role: event.target.value as AdminRole })
+                }
+              >
+                <option>Super Admin</option>
+                <option>HR Admin</option>
+                <option>Outlet Manager</option>
+              </select>
+            </label>
+            <label>
+              Scope outlet
+              <select
+                value={adminDraft.outletScope}
+                onChange={(event) =>
+                  setAdminDraft({ ...adminDraft, outletScope: event.target.value })
+                }
+              >
+                <option>Semua outlet</option>
+                {outlets.map((outlet) => (
+                  <option key={outlet.id}>{outlet.name}</option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Status
+              <select
+                value={adminDraft.status}
+                onChange={(event) =>
+                  setAdminDraft({
+                    ...adminDraft,
+                    status: event.target.value as "Aktif" | "Nonaktif",
+                  })
+                }
+              >
+                <option>Aktif</option>
+                <option>Nonaktif</option>
+              </select>
+            </label>
+            <div className="button-row span-two">
+              <button className="primary-button" type="submit">
+                {crudModal.mode === "edit" ? "Simpan perubahan" : "Tambah data"}
+              </button>
+              <button className="ghost-button" onClick={closeCrudModal} type="button">
+                Batal
+              </button>
+            </div>
+          </form>
+        </CrudModalShell>
+      ) : null}
+
+      {crudModal?.type === "penalty" ? (
+        <CrudModalShell
+          title={crudModal.mode === "edit" ? "Edit aturan potongan" : "Tambah aturan potongan"}
+          onClose={closeCrudModal}
+        >
+          <form className="form-grid modal-form" onSubmit={savePenalty}>
+            <label>
+              Nama aturan
+              <input
+                required
+                value={penaltyDraft.label}
+                onChange={(event) =>
+                  setPenaltyDraft({ ...penaltyDraft, label: event.target.value })
+                }
+              />
+            </label>
+            <label>
+              Dari menit
+              <input
+                required
+                type="number"
+                value={penaltyDraft.fromMinute}
+                onChange={(event) =>
+                  setPenaltyDraft({
+                    ...penaltyDraft,
+                    fromMinute: Number(event.target.value),
+                  })
+                }
+              />
+            </label>
+            <label>
+              Sampai menit
+              <input
+                required
+                type="number"
+                value={penaltyDraft.toMinute}
+                onChange={(event) =>
+                  setPenaltyDraft({
+                    ...penaltyDraft,
+                    toMinute: Number(event.target.value),
+                  })
+                }
+              />
+            </label>
+            <label>
+              Potongan rupiah
+              <input
+                required
+                type="number"
+                value={penaltyDraft.deduction}
+                onChange={(event) =>
+                  setPenaltyDraft({
+                    ...penaltyDraft,
+                    deduction: Number(event.target.value),
+                  })
+                }
+              />
+            </label>
+            <div className="button-row span-two">
+              <button className="primary-button" type="submit">
+                {crudModal.mode === "edit" ? "Simpan perubahan" : "Tambah data"}
+              </button>
+              <button className="ghost-button" onClick={closeCrudModal} type="button">
+                Batal
+              </button>
+            </div>
+          </form>
+        </CrudModalShell>
+      ) : null}
+
+      {crudModal?.type === "delete" ? (
+        <CrudModalShell title="Konfirmasi perubahan status" onClose={closeCrudModal}>
+          <div className="modal-confirm">
+            <p>
+              Data <strong>{crudModal.label}</strong> akan dinonaktifkan atau
+              dihapus dari daftar demo.
+            </p>
+            <div className="button-row">
+              <button className="mini-button danger" onClick={confirmDelete} type="button">
+                Ya, lanjutkan
+              </button>
+              <button className="ghost-button" onClick={closeCrudModal} type="button">
+                Batal
+              </button>
+            </div>
+          </div>
+        </CrudModalShell>
+      ) : null}
     </main>
   );
 }
@@ -1510,52 +1725,47 @@ function Metric({
 function DataPanel({
   title,
   children,
+  actions,
 }: {
   title: string;
   children: React.ReactNode;
+  actions?: React.ReactNode;
 }) {
   return (
     <section className="panel">
       <div className="section-title">
         <h3>{title}</h3>
+        {actions}
       </div>
       {children}
     </section>
   );
 }
 
-function FormPanel({
+function CrudModalShell({
   title,
   children,
-  onSubmit,
-  onCancel,
-  isEditing,
+  onClose,
 }: {
   title: string;
   children: React.ReactNode;
-  onSubmit: (event: FormEvent<HTMLFormElement>) => void;
-  onCancel: () => void;
-  isEditing: boolean;
+  onClose: () => void;
 }) {
   return (
-    <section className="panel">
-      <div className="section-title">
-        <h3>{title}</h3>
-      </div>
-      <form className="form-grid" onSubmit={onSubmit}>
-        {children}
-        <div className="button-row span-two">
-          <button className="primary-button" type="submit">
-            {isEditing ? "Simpan perubahan" : "Tambah data"}
+    <div className="modal-backdrop" role="presentation">
+      <section className="crud-modal" aria-modal="true" role="dialog">
+        <div className="modal-header">
+          <div>
+            <p className="eyebrow">CRUD modal</p>
+            <h3>{title}</h3>
+          </div>
+          <button aria-label="Tutup modal" className="modal-close" onClick={onClose} type="button">
+            ×
           </button>
-          {isEditing ? (
-            <button className="ghost-button" onClick={onCancel} type="button">
-              Batal
-            </button>
-          ) : null}
         </div>
-      </form>
-    </section>
+        {children}
+      </section>
+    </div>
   );
 }
 

@@ -49,6 +49,18 @@ test("attendance app includes requested product modules", async () => {
   assert.match(app, /Aturan potongan telat/);
   assert.match(app, /Link Absensi/);
   assert.match(app, /anti-photo\/video spoofing/);
+  assert.match(app, /CrudModalShell/);
+  assert.match(app, /CRUD modal/);
+  assert.match(app, /Tambah karyawan/);
+  assert.match(app, /Tambah outlet/);
+  assert.match(app, /Tambah admin/);
+  assert.match(app, /Tambah aturan/);
+  assert.match(app, /openEmployeeModal/);
+  assert.match(app, /openOutletModal/);
+  assert.match(app, /openAdminModal/);
+  assert.match(app, /openPenaltyModal/);
+  assert.match(app, /confirmDelete/);
+  assert.doesNotMatch(app, /function FormPanel/);
 });
 
 test("server-renders the standalone mobile attendance page", async () => {

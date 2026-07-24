@@ -1,25 +1,21 @@
 "use client";
 
-import { FormEvent, useEffect, useRef, useState } from "react";
+import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 
 type MobileStep = "login" | "home" | "success";
 type AttendanceMode = "Masuk" | "Pulang";
 type AttendancePhase = "belum_masuk" | "sudah_masuk" | "sudah_pulang";
-type FaceDetectorResult = {
-  boundingBox?: DOMRectReadOnly;
-};
-type FaceDetectorLike = {
-  detect: (source: HTMLVideoElement) => Promise<FaceDetectorResult[]>;
+type MediaPipeFaceDetector = {
+  detectForVideo: (
+    source: HTMLVideoElement,
+    timestamp: number,
+  ) => { detections: unknown[] };
 };
 
-declare global {
-  interface Window {
-    FaceDetector?: new (options?: {
-      fastMode?: boolean;
-      maxDetectedFaces?: number;
-    }) => FaceDetectorLike;
-  }
-}
+const MEDIAPIPE_WASM_URL =
+  "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.35/wasm";
+const FACE_DETECTOR_MODEL_URL =
+  "https://storage.googleapis.com/mediapipe-models/face_detector/blaze_face_short_range/float16/latest/blaze_face_short_range.tflite";
 
 const employeeProfile = {
   name: "Dina Prameswari",
@@ -83,6 +79,7 @@ export function MobileAttendance() {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const faceScanTimerRef = useRef<number | null>(null);
+  const faceDetectorRef = useRef<MediaPipeFaceDetector | null>(null);
   const locationRequestedRef = useRef(false);
 
   const facePassed = cameraReady && faceDetected;
@@ -96,39 +93,57 @@ export function MobileAttendance() {
         ? "Sudah absen masuk, lanjut absen pulang"
         : "Absensi hari ini sudah lengkap";
 
-  function startFaceDetectionLoop() {
-    if (!window.FaceDetector) {
+  const getFaceDetector = useCallback(async () => {
+    if (faceDetectorRef.current) return faceDetectorRef.current;
+
+    const { FaceDetector, FilesetResolver } = await import(
+      "@mediapipe/tasks-vision"
+    );
+    const vision = await FilesetResolver.forVisionTasks(MEDIAPIPE_WASM_URL);
+    const detector = await FaceDetector.createFromOptions(vision, {
+      baseOptions: {
+        modelAssetPath: FACE_DETECTOR_MODEL_URL,
+        delegate: "CPU",
+      },
+      runningMode: "VIDEO",
+      minDetectionConfidence: 0.65,
+    });
+    faceDetectorRef.current = detector;
+    return detector;
+  }, []);
+
+  const startFaceDetectionLoop = useCallback(async () => {
+    if (faceScanTimerRef.current) return;
+    setFaceStatus("Memuat model deteksi wajah...");
+
+    let detector: MediaPipeFaceDetector;
+    try {
+      detector = await getFaceDetector();
+    } catch {
       setFaceDetected(false);
-      setFaceStatus("Deteksi wajah tidak didukung browser ini.");
+      setFaceStatus("Model deteksi wajah gagal dimuat.");
       setNote(
-        "Gunakan browser yang mendukung deteksi wajah, atau integrasikan SDK face detector.",
+        "Pastikan koneksi internet aktif, lalu muat ulang halaman absensi.",
       );
       return;
     }
-    if (faceScanTimerRef.current) return;
 
-    const detector = new window.FaceDetector({
-      fastMode: true,
-      maxDetectedFaces: 1,
-    });
     faceScanTimerRef.current = window.setInterval(() => {
       const video = videoRef.current;
       if (!video || video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) {
         return;
       }
-      detector
-        .detect(video)
-        .then((faces) => {
-          const hasFace = faces.length > 0;
-          setFaceDetected(hasFace);
-          setFaceStatus(hasFace ? "Wajah terdeteksi." : "Wajah belum terdeteksi.");
-        })
-        .catch(() => {
-          setFaceDetected(false);
-          setFaceStatus("Wajah belum terdeteksi.");
-        });
+      try {
+        const result = detector.detectForVideo(video, performance.now());
+        const hasFace = result.detections.length > 0;
+        setFaceDetected(hasFace);
+        setFaceStatus(hasFace ? "Wajah terdeteksi." : "Wajah belum terdeteksi.");
+      } catch {
+        setFaceDetected(false);
+        setFaceStatus("Wajah belum terdeteksi.");
+      }
     }, 900);
-  }
+  }, [getFaceDetector]);
 
   useEffect(() => {
     return () => {
@@ -164,7 +179,7 @@ export function MobileAttendance() {
     }
 
     void startCameraAndDetectFace();
-  }, [step]);
+  }, [startFaceDetectionLoop, step]);
 
   function handleLogin(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();

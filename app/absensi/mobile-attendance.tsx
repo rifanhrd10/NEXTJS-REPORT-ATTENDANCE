@@ -451,8 +451,6 @@ export function MobileAttendance() {
                 </tbody>
               </table>
             </section>
-
-            <p className="mobile-note">{note}</p>
           </section>
         ) : null}
 

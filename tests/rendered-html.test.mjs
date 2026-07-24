@@ -110,6 +110,12 @@ test("server-renders the standalone mobile attendance page", async () => {
   assert.match(mobileApp, /attendanceTimeLabel/);
   assert.match(mobileApp, /checkInAt/);
   assert.match(mobileApp, /checkOutAt/);
+  assert.match(mobileApp, /DEMO_CHECK_IN_AT_ISO/);
+  assert.match(mobileApp, /2026-07-24T08:04:00\+07:00/);
+  assert.match(mobileApp, /useState<AttendanceMode>\("Pulang"\)/);
+  assert.match(mobileApp, /useState<AttendancePhase>\("sudah_masuk"\)/);
+  assert.match(mobileApp, /Masuk sudah tercatat/);
+  assert.match(mobileApp, /Presensi Pulang/);
   assert.match(mobileApp, /MobileStep = "login" \| "menu" \| "home" \| "success"/);
   assert.match(mobileApp, /setStep\("menu"\)/);
   assert.match(mobileApp, /openPresence/);

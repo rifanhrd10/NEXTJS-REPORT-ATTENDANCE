@@ -16,6 +16,7 @@ const MEDIAPIPE_WASM_URL =
   "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.35/wasm";
 const FACE_DETECTOR_MODEL_URL =
   "https://storage.googleapis.com/mediapipe-models/face_detector/blaze_face_short_range/float16/latest/blaze_face_short_range.tflite";
+const DEMO_CHECK_IN_AT_ISO = "2026-07-24T08:04:00+07:00";
 
 const employeeProfile = {
   name: "Dina Prameswari",
@@ -91,18 +92,20 @@ export function MobileAttendance() {
   const [employeeCode, setEmployeeCode] = useState("EMP-001");
   const [password, setPassword] = useState("123456");
   const [loginError, setLoginError] = useState("");
-  const [mode, setMode] = useState<AttendanceMode>("Masuk");
+  const [mode, setMode] = useState<AttendanceMode>("Pulang");
   const [attendancePhase, setAttendancePhase] =
-    useState<AttendancePhase>("belum_masuk");
+    useState<AttendancePhase>("sudah_masuk");
   const [cameraReady, setCameraReady] = useState(false);
   const [faceDetected, setFaceDetected] = useState(false);
   const [faceStatus, setFaceStatus] = useState("Belum validasi");
   const [locationStatus, setLocationStatus] = useState("Belum ambil lokasi");
   const [distance, setDistance] = useState<number | null>(null);
-  const [note, setNote] = useState("Login untuk mulai absensi hari ini.");
+  const [note, setNote] = useState("Login untuk melanjutkan absensi hari ini.");
   const [submittedAt, setSubmittedAt] = useState("");
   const [submittedMode, setSubmittedMode] = useState<AttendanceMode>("Masuk");
-  const [checkInAt, setCheckInAt] = useState<Date | null>(null);
+  const [checkInAt, setCheckInAt] = useState<Date | null>(
+    () => new Date(DEMO_CHECK_IN_AT_ISO),
+  );
   const [checkOutAt, setCheckOutAt] = useState<Date | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -235,7 +238,11 @@ export function MobileAttendance() {
     }
     setLoginError("");
     setStep("menu");
-    setNote("Pilih menu Presensi untuk mulai absen.");
+    setNote(
+      attendancePhase === "sudah_masuk"
+        ? "Masuk sudah tercatat. Klik Presensi untuk absen pulang."
+        : "Pilih menu Presensi untuk mulai absen.",
+    );
   }
 
   function openPresence() {

@@ -934,6 +934,10 @@ td small {
   grid-template-columns: 1fr 1fr;
 }
 
+.mobile-actions.one {
+  grid-template-columns: 1fr;
+}
+
 .mobile-actions button {
   background: #edf2f6;
   font-size: 12px;

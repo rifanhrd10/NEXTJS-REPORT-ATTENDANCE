@@ -63,6 +63,7 @@ export function MobileAttendance() {
   const [submittedAt, setSubmittedAt] = useState("");
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
+  const locationRequestedRef = useRef(false);
 
   const facePassed = cameraReady && faceDetected;
   const locationPassed = distance !== null && distance <= employeeProfile.radius;
@@ -108,7 +109,7 @@ export function MobileAttendance() {
     }
     setLoginError("");
     setStep("home");
-    setNote("Kamera dan deteksi wajah berjalan otomatis.");
+    setNote("Kamera, deteksi wajah, dan lokasi berjalan otomatis.");
   }
 
   function useDemoLocation() {
@@ -122,13 +123,15 @@ export function MobileAttendance() {
     );
     setDistance(simulatedDistance);
     setLocationStatus(`Valid dalam radius, ${simulatedDistance} m dari outlet.`);
+    setNote("Lokasi demo valid. Anda bisa mengirim absensi.");
   }
 
-  function getLocation() {
+  function requestLocation() {
     if (!navigator.geolocation) {
       setLocationStatus("GPS tidak tersedia di browser ini.");
       return;
     }
+    setLocationStatus("Mengambil lokasi otomatis...");
     navigator.geolocation.getCurrentPosition(
       (position) => {
         const measuredDistance = Math.round(
@@ -145,11 +148,25 @@ export function MobileAttendance() {
             ? `Valid dalam radius, ${measuredDistance} m dari outlet.`
             : `Di luar radius, ${measuredDistance} m dari outlet.`,
         );
+        setNote(
+          measuredDistance <= employeeProfile.radius
+            ? "Wajah dan lokasi valid. Anda bisa mengirim absensi."
+            : "Lokasi di luar radius outlet. Absensi belum bisa dikirim.",
+        );
       },
-      () => setLocationStatus("Lokasi gagal diambil. Pastikan izin lokasi aktif."),
+      () => {
+        setLocationStatus("Lokasi gagal diambil. Pastikan izin lokasi aktif.");
+        setNote("Izinkan akses lokasi dari browser, atau gunakan Demo outlet.");
+      },
       { enableHighAccuracy: true, maximumAge: 0, timeout: 10000 },
     );
   }
+
+  useEffect(() => {
+    if (step !== "home" || locationRequestedRef.current) return;
+    locationRequestedRef.current = true;
+    requestLocation();
+  }, [step]);
 
   function submitAttendance() {
     if (!canSubmit) {
@@ -253,10 +270,7 @@ export function MobileAttendance() {
               </article>
             </div>
 
-            <div className="mobile-actions two">
-              <button onClick={getLocation} type="button">
-                Ambil GPS
-              </button>
+            <div className="mobile-actions one">
               <button onClick={useDemoLocation} type="button">
                 Demo outlet
               </button>

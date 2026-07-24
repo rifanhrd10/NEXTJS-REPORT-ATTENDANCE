@@ -66,6 +66,11 @@ test("server-renders the standalone mobile attendance page", async () => {
     "utf8",
   );
   assert.match(mobileApp, /startCameraAndDetectFace/);
+  assert.match(mobileApp, /requestLocation/);
   assert.match(mobileApp, /Wajah sudah terdeteksi otomatis/);
-  assert.doesNotMatch(mobileApp, /Deteksi wajah|onClick=\{startCamera\}/);
+  assert.match(mobileApp, /Mengambil lokasi otomatis/);
+  assert.doesNotMatch(
+    mobileApp,
+    /Deteksi wajah|Ambil GPS|onClick=\{startCamera\}|onClick=\{getLocation\}/,
+  );
 });

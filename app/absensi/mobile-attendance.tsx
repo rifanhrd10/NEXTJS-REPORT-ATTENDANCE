@@ -74,6 +74,32 @@ export function MobileAttendance() {
     };
   }, []);
 
+  useEffect(() => {
+    if (step !== "home" || streamRef.current) return;
+
+    async function startCameraAndDetectFace() {
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: "user", width: 720, height: 720 },
+          audio: false,
+        });
+        streamRef.current = stream;
+        if (videoRef.current) videoRef.current.srcObject = stream;
+        setCameraReady(true);
+        setFaceDetected(true);
+        setFaceStatus("Wajah terdeteksi.");
+        setNote("Wajah sudah terdeteksi otomatis. Lanjut ambil lokasi outlet.");
+      } catch {
+        setCameraReady(false);
+        setFaceDetected(false);
+        setFaceStatus("Kamera gagal dibuka.");
+        setNote("Izinkan akses kamera dari browser untuk verifikasi wajah.");
+      }
+    }
+
+    void startCameraAndDetectFace();
+  }, [step]);
+
   function handleLogin(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (employeeCode.toUpperCase() !== "EMP-001" || password !== "123456") {
@@ -82,34 +108,7 @@ export function MobileAttendance() {
     }
     setLoginError("");
     setStep("home");
-    setNote("Aktifkan kamera, deteksi wajah, dan ambil lokasi sebelum absen.");
-  }
-
-  async function startCamera() {
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: "user", width: 720, height: 720 },
-        audio: false,
-      });
-      streamRef.current = stream;
-      if (videoRef.current) videoRef.current.srcObject = stream;
-      setCameraReady(true);
-      setFaceDetected(false);
-      setFaceStatus("Kamera aktif. Posisikan wajah di lingkaran.");
-    } catch {
-      setFaceStatus("Kamera gagal dibuka.");
-      setNote("Izinkan akses kamera dari browser untuk verifikasi wajah.");
-    }
-  }
-
-  function verifyFace() {
-    if (!cameraReady) {
-      setFaceStatus("Nyalakan kamera dulu.");
-      return;
-    }
-    setFaceDetected(true);
-    setFaceStatus("Wajah terdeteksi.");
-    setNote("Wajah sudah terdeteksi. Lanjut ambil lokasi outlet.");
+    setNote("Kamera dan deteksi wajah berjalan otomatis.");
   }
 
   function useDemoLocation() {
@@ -241,19 +240,6 @@ export function MobileAttendance() {
             <div className="mobile-camera">
               <video ref={videoRef} autoPlay muted playsInline />
               {!cameraReady ? <span>Face scan</span> : null}
-            </div>
-
-            <div className="mobile-actions">
-              <button onClick={startCamera} type="button">
-                Kamera
-              </button>
-              <button
-                className={facePassed ? "active wide" : "wide"}
-                onClick={verifyFace}
-                type="button"
-              >
-                Deteksi wajah
-              </button>
             </div>
 
             <div className="mobile-check-grid">

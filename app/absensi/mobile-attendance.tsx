@@ -201,6 +201,16 @@ export function MobileAttendance() {
     void startCameraAndDetectFace();
   }, [startFaceDetectionLoop, step]);
 
+  useEffect(() => {
+    if (step !== "home" || !streamRef.current || !videoRef.current) return;
+
+    if (videoRef.current.srcObject !== streamRef.current) {
+      videoRef.current.srcObject = streamRef.current;
+    }
+
+    void startFaceDetectionLoop();
+  }, [startFaceDetectionLoop, step]);
+
   function handleLogin(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (employeeCode.toUpperCase() !== "EMP-001" || password !== "123456") {
@@ -295,6 +305,18 @@ export function MobileAttendance() {
     }
     setStep("success");
     setNote("Absensi berhasil direkam.");
+  }
+
+  function returnToAttendanceHome() {
+    setStep("home");
+    if (attendancePhase === "sudah_masuk") {
+      setMode("Pulang");
+      setNote("Silakan lakukan absen pulang.");
+      setFaceDetected(false);
+      setFaceStatus("Mencari wajah...");
+      return;
+    }
+    setNote("Absensi hari ini sudah lengkap.");
   }
 
   return (
@@ -434,7 +456,7 @@ export function MobileAttendance() {
                   : "Absensi hari ini lengkap"}
               </strong>
             </div>
-            <button className="mobile-primary" onClick={() => setStep("home")} type="button">
+            <button className="mobile-primary" onClick={returnToAttendanceHome} type="button">
               Kembali
             </button>
           </section>

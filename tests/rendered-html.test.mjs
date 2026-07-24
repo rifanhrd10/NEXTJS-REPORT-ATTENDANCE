@@ -81,6 +81,9 @@ test("server-renders the standalone mobile attendance page", async () => {
   assert.match(mobileApp, /attendanceTimeLabel/);
   assert.match(mobileApp, /checkInAt/);
   assert.match(mobileApp, /checkOutAt/);
+  assert.match(mobileApp, /returnToAttendanceHome/);
+  assert.match(mobileApp, /videoRef\.current\.srcObject !== streamRef\.current/);
+  assert.match(mobileApp, /Silakan lakukan absen pulang/);
   assert.doesNotMatch(
     mobileApp,
     /Jl\. Jend\. Sudirman|shiftTime|Deteksi wajah tidak didukung browser ini|Wajah sudah terdeteksi otomatis|setFaceDetected\(true\)|Ambil GPS|onClick=\{startCamera\}|onClick=\{getLocation\}/,

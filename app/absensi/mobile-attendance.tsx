@@ -22,9 +22,7 @@ const employeeProfile = {
   code: "EMP-001",
   position: "Kasir",
   outlet: "Outlet Sudirman",
-  address: "Jl. Jend. Sudirman, Jakarta",
   shift: "Shift 1",
-  shiftTime: "08:00 - 16:00",
   outletLat: -6.2088,
   outletLng: 106.8456,
   radius: 120,
@@ -60,6 +58,25 @@ function nowLabel() {
   }).format(new Date());
 }
 
+function dateLabel() {
+  return new Intl.DateTimeFormat("id-ID", {
+    weekday: "long",
+    day: "2-digit",
+    month: "long",
+    year: "numeric",
+    timeZone: "Asia/Jakarta",
+  }).format(new Date());
+}
+
+function clockLabel(value: Date | null) {
+  if (!value) return "--:--";
+  return new Intl.DateTimeFormat("id-ID", {
+    hour: "2-digit",
+    minute: "2-digit",
+    timeZone: "Asia/Jakarta",
+  }).format(value);
+}
+
 export function MobileAttendance() {
   const [step, setStep] = useState<MobileStep>("login");
   const [employeeCode, setEmployeeCode] = useState("EMP-001");
@@ -76,6 +93,8 @@ export function MobileAttendance() {
   const [note, setNote] = useState("Login untuk mulai absensi hari ini.");
   const [submittedAt, setSubmittedAt] = useState("");
   const [submittedMode, setSubmittedMode] = useState<AttendanceMode>("Masuk");
+  const [checkInAt, setCheckInAt] = useState<Date | null>(null);
+  const [checkOutAt, setCheckOutAt] = useState<Date | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const faceScanTimerRef = useRef<number | null>(null);
@@ -92,6 +111,7 @@ export function MobileAttendance() {
       : attendancePhase === "sudah_masuk"
         ? "Sudah absen masuk, lanjut absen pulang"
         : "Absensi hari ini sudah lengkap";
+  const attendanceTimeLabel = `Masuk ${clockLabel(checkInAt)} - Pulang ${clockLabel(checkOutAt)}`;
 
   const getFaceDetector = useCallback(async () => {
     if (faceDetectorRef.current) return faceDetectorRef.current;
@@ -262,12 +282,15 @@ export function MobileAttendance() {
       setNote("Absensi belum bisa dikirim. Lengkapi wajah dan lokasi dulu.");
       return;
     }
+    const submittedDate = new Date();
     setSubmittedAt(nowLabel());
     setSubmittedMode(mode);
     if (mode === "Masuk") {
+      setCheckInAt(submittedDate);
       setAttendancePhase("sudah_masuk");
       setMode("Pulang");
     } else {
+      setCheckOutAt(submittedDate);
       setAttendancePhase("sudah_pulang");
     }
     setStep("success");
@@ -332,9 +355,8 @@ export function MobileAttendance() {
 
             <article className="mobile-shift-card">
               <span>{employeeProfile.outlet}</span>
-              <h2>{employeeProfile.shift}</h2>
-              <p>{employeeProfile.shiftTime}</p>
-              <small>{employeeProfile.address}</small>
+              <h2>{dateLabel()}</h2>
+              <p>{attendanceTimeLabel}</p>
             </article>
 
             <div className="mobile-segment">
@@ -403,8 +425,8 @@ export function MobileAttendance() {
             <div className="success-summary">
               <span>Outlet</span>
               <strong>{employeeProfile.outlet}</strong>
-              <span>Shift</span>
-              <strong>{employeeProfile.shiftTime}</strong>
+              <span>Jam absen</span>
+              <strong>{attendanceTimeLabel}</strong>
               <span>Status</span>
               <strong>
                 {attendancePhase === "sudah_masuk"

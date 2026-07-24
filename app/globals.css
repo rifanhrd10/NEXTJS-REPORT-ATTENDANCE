@@ -856,18 +856,18 @@ td small {
   box-shadow: 0 16px 34px rgba(20, 52, 60, 0.18);
 }
 
-.mobile-shift-card span,
-.mobile-shift-card small {
+.mobile-shift-card span {
   color: #d9e7ec;
 }
 
 .mobile-shift-card h2 {
-  font-size: 28px;
+  font-size: 22px;
+  line-height: 1.22;
 }
 
 .mobile-shift-card p {
   margin: 0;
-  font-size: 18px;
+  font-size: 16px;
   font-weight: 900;
 }
 

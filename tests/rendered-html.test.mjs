@@ -77,8 +77,12 @@ test("server-renders the standalone mobile attendance page", async () => {
   assert.match(mobileApp, /Sudah absen masuk, lanjut absen pulang/);
   assert.match(mobileApp, /setMode\("Pulang"\)/);
   assert.match(mobileApp, /disabled=\{!canSubmit\}/);
+  assert.match(mobileApp, /dateLabel/);
+  assert.match(mobileApp, /attendanceTimeLabel/);
+  assert.match(mobileApp, /checkInAt/);
+  assert.match(mobileApp, /checkOutAt/);
   assert.doesNotMatch(
     mobileApp,
-    /Deteksi wajah tidak didukung browser ini|Wajah sudah terdeteksi otomatis|setFaceDetected\(true\)|Ambil GPS|onClick=\{startCamera\}|onClick=\{getLocation\}/,
+    /Jl\. Jend\. Sudirman|shiftTime|Deteksi wajah tidak didukung browser ini|Wajah sudah terdeteksi otomatis|setFaceDetected\(true\)|Ambil GPS|onClick=\{startCamera\}|onClick=\{getLocation\}/,
   );
 });

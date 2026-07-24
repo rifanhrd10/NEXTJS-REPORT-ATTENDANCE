@@ -60,4 +60,9 @@ test("server-renders the standalone mobile attendance page", async () => {
   assert.match(html, /Welcome Back/);
   assert.match(html, /Sign in untuk melanjutkan absensi karyawan/);
   assert.match(html, /Demo: EMP-001 \/ 123456/);
+  assert.doesNotMatch(html, /Kedip|Toleh|Senyum|liveness/i);
+  assert.match(
+    await readFile(new URL("../app/absensi/mobile-attendance.tsx", import.meta.url), "utf8"),
+    /Deteksi wajah/,
+  );
 });

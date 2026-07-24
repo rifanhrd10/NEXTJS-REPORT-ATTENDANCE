@@ -18,12 +18,6 @@ const employeeProfile = {
   radius: 120,
 };
 
-const initialChecks = {
-  blink: false,
-  turn: false,
-  smile: false,
-};
-
 function distanceMeters(
   lat1: number,
   lon1: number,
@@ -60,8 +54,8 @@ export function MobileAttendance() {
   const [password, setPassword] = useState("123456");
   const [loginError, setLoginError] = useState("");
   const [mode, setMode] = useState<AttendanceMode>("Masuk");
-  const [checks, setChecks] = useState(initialChecks);
   const [cameraReady, setCameraReady] = useState(false);
+  const [faceDetected, setFaceDetected] = useState(false);
   const [faceStatus, setFaceStatus] = useState("Belum validasi");
   const [locationStatus, setLocationStatus] = useState("Belum ambil lokasi");
   const [distance, setDistance] = useState<number | null>(null);
@@ -70,8 +64,7 @@ export function MobileAttendance() {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
 
-  const allChecksPassed = Object.values(checks).every(Boolean);
-  const facePassed = cameraReady && allChecksPassed;
+  const facePassed = cameraReady && faceDetected;
   const locationPassed = distance !== null && distance <= employeeProfile.radius;
   const canSubmit = facePassed && locationPassed;
 
@@ -89,7 +82,7 @@ export function MobileAttendance() {
     }
     setLoginError("");
     setStep("home");
-    setNote("Lengkapi verifikasi wajah dan lokasi sebelum menekan tombol absen.");
+    setNote("Aktifkan kamera, deteksi wajah, dan ambil lokasi sebelum absen.");
   }
 
   async function startCamera() {
@@ -101,7 +94,8 @@ export function MobileAttendance() {
       streamRef.current = stream;
       if (videoRef.current) videoRef.current.srcObject = stream;
       setCameraReady(true);
-      setFaceStatus("Kamera aktif, lanjutkan liveness.");
+      setFaceDetected(false);
+      setFaceStatus("Kamera aktif. Posisikan wajah di lingkaran.");
     } catch {
       setFaceStatus("Kamera gagal dibuka.");
       setNote("Izinkan akses kamera dari browser untuk verifikasi wajah.");
@@ -113,11 +107,9 @@ export function MobileAttendance() {
       setFaceStatus("Nyalakan kamera dulu.");
       return;
     }
-    if (!allChecksPassed) {
-      setFaceStatus("Liveness belum lengkap.");
-      return;
-    }
-    setFaceStatus("Wajah dan liveness valid.");
+    setFaceDetected(true);
+    setFaceStatus("Wajah terdeteksi.");
+    setNote("Wajah sudah terdeteksi. Lanjut ambil lokasi outlet.");
   }
 
   function useDemoLocation() {
@@ -255,21 +247,14 @@ export function MobileAttendance() {
               <button onClick={startCamera} type="button">
                 Kamera
               </button>
-              {(["blink", "turn", "smile"] as const).map((key) => (
-                <button
-                  className={checks[key] ? "active" : ""}
-                  key={key}
-                  onClick={() => setChecks((value) => ({ ...value, [key]: !value[key] }))}
-                  type="button"
-                >
-                  {key === "blink" ? "Kedip" : key === "turn" ? "Toleh" : "Senyum"}
-                </button>
-              ))}
+              <button
+                className={facePassed ? "active wide" : "wide"}
+                onClick={verifyFace}
+                type="button"
+              >
+                Deteksi wajah
+              </button>
             </div>
-
-            <button className="mobile-outline" onClick={verifyFace} type="button">
-              Validasi wajah
-            </button>
 
             <div className="mobile-check-grid">
               <article className={facePassed ? "ok" : ""}>
@@ -311,7 +296,7 @@ export function MobileAttendance() {
               <span>Shift</span>
               <strong>{employeeProfile.shiftTime}</strong>
               <span>Status</span>
-              <strong>Wajah dan lokasi valid</strong>
+              <strong>Wajah terdeteksi dan lokasi valid</strong>
             </div>
             <button className="mobile-primary" onClick={() => setStep("home")} type="button">
               Kembali

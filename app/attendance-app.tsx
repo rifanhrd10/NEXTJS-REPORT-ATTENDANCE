@@ -333,6 +333,43 @@ function timeLabel(value: string) {
   }).format(new Date(value));
 }
 
+function dateKey(value: string) {
+  return new Intl.DateTimeFormat("en-CA", {
+    day: "2-digit",
+    month: "2-digit",
+    timeZone: "Asia/Jakarta",
+    year: "numeric",
+  }).format(new Date(value));
+}
+
+function dateOnlyLabel(value: string) {
+  return new Intl.DateTimeFormat("id-ID", {
+    dateStyle: "medium",
+    timeZone: "Asia/Jakarta",
+  }).format(new Date(value));
+}
+
+function clockOnlyLabel(value?: string) {
+  if (!value) return "-";
+  return new Intl.DateTimeFormat("id-ID", {
+    hour: "2-digit",
+    minute: "2-digit",
+    timeZone: "Asia/Jakarta",
+  }).format(new Date(value));
+}
+
+function minutesFromIso(value: string) {
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    hour: "2-digit",
+    hour12: false,
+    minute: "2-digit",
+    timeZone: "Asia/Jakarta",
+  }).formatToParts(new Date(value));
+  const hour = Number(parts.find((part) => part.type === "hour")?.value ?? 0);
+  const minute = Number(parts.find((part) => part.type === "minute")?.value ?? 0);
+  return hour * 60 + minute;
+}
+
 function minutesFromTime(time: string) {
   const [hour, minute] = time.split(":").map(Number);
   return hour * 60 + minute;
@@ -377,7 +414,14 @@ function nextId(prefix: string) {
 
 function statusTone(status: string) {
   if (status.includes("Ditolak") || status.includes("Nonaktif")) return "danger";
-  if (status.includes("Terlambat") || status.includes("Cuti")) return "warn";
+  if (
+    status.includes("Terlambat") ||
+    status.includes("Cuti") ||
+    status.includes("Belum") ||
+    status.includes("Pulang cepat")
+  ) {
+    return "warn";
+  }
   return "good";
 }
 
@@ -404,6 +448,9 @@ export function AttendanceApp() {
   const [editingPenalty, setEditingPenalty] = useState<string | null>(null);
   const [crudModal, setCrudModal] = useState<CrudModal>(null);
   const [selectedEmployeeId, setSelectedEmployeeId] = useState("emp-1");
+  const [reportMode, setReportMode] = useState<"employee" | "outlet">("employee");
+  const [reportEmployeeId, setReportEmployeeId] = useState("emp-1");
+  const [reportOutletId, setReportOutletId] = useState("outlet-1");
   const [attendanceType, setAttendanceType] = useState<"Masuk" | "Pulang">(
     "Masuk",
   );
@@ -838,6 +885,7 @@ export function AttendanceApp() {
         <nav aria-label="Navigasi admin">
           {[
             ["dashboard", "Dashboard"],
+            ["laporan", "Laporan Absensi"],
             ["karyawan", "Karyawan"],
             ["outlet", "Outlet & Shift"],
             ["admin", "Admin"],
@@ -879,6 +927,20 @@ export function AttendanceApp() {
             employees={employees}
             metrics={metrics}
             outlets={outletSummary}
+          />
+        ) : null}
+
+        {activeTab === "laporan" ? (
+          <AttendanceReport
+            attendance={attendance}
+            employees={employees}
+            outlets={outlets}
+            reportEmployeeId={reportEmployeeId}
+            reportMode={reportMode}
+            reportOutletId={reportOutletId}
+            setReportEmployeeId={setReportEmployeeId}
+            setReportMode={setReportMode}
+            setReportOutletId={setReportOutletId}
           />
         ) : null}
 
@@ -1642,6 +1704,7 @@ export function AttendanceApp() {
 function tabTitle(tab: string) {
   const titles: Record<string, string> = {
     dashboard: "Monitoring absensi",
+    laporan: "Laporan absensi",
     absensi: "Absensi wajah dan lokasi",
     karyawan: "CRUD karyawan",
     outlet: "CRUD outlet dan dua shift",
@@ -1701,6 +1764,193 @@ function Dashboard({
           title="Aktivitas hari ini"
         />
       </section>
+    </section>
+  );
+}
+
+function AttendanceReport({
+  attendance,
+  employees,
+  outlets,
+  reportEmployeeId,
+  reportMode,
+  reportOutletId,
+  setReportEmployeeId,
+  setReportMode,
+  setReportOutletId,
+}: {
+  attendance: AttendanceRecord[];
+  employees: Employee[];
+  outlets: Outlet[];
+  reportEmployeeId: string;
+  reportMode: "employee" | "outlet";
+  reportOutletId: string;
+  setReportEmployeeId: (value: string) => void;
+  setReportMode: (value: "employee" | "outlet") => void;
+  setReportOutletId: (value: string) => void;
+}) {
+  const rows = useMemo(() => {
+    const employeeIds =
+      reportMode === "employee"
+        ? [reportEmployeeId]
+        : employees
+            .filter((employee) => employee.outletId === reportOutletId)
+            .map((employee) => employee.id);
+    const groups = new Map<string, AttendanceRecord[]>();
+
+    attendance
+      .filter((record) => employeeIds.includes(record.employeeId))
+      .forEach((record) => {
+        const key = `${record.employeeId}-${dateKey(record.time)}`;
+        groups.set(key, [...(groups.get(key) ?? []), record]);
+      });
+
+    return Array.from(groups.values())
+      .map((records) => {
+        const sortedRecords = [...records].sort(
+          (first, second) =>
+            new Date(first.time).getTime() - new Date(second.time).getTime(),
+        );
+        const inRecord = sortedRecords.find((record) => record.type === "Masuk");
+        const outRecord = [...sortedRecords]
+          .reverse()
+          .find((record) => record.type === "Pulang");
+        const baseRecord = inRecord ?? outRecord ?? sortedRecords[0];
+        const employee = employees.find((item) => item.id === baseRecord.employeeId);
+        const outlet = outlets.find((item) => item.id === baseRecord.outletId);
+        const shift = outlet?.shifts[baseRecord.shiftKey];
+        const shiftStart = shift ? minutesFromTime(shift.start) : 0;
+        let shiftEnd = shift ? minutesFromTime(shift.end) : 0;
+        let outMinutes = outRecord ? minutesFromIso(outRecord.time) : 0;
+
+        if (shift && shiftEnd <= shiftStart) shiftEnd += 24 * 60;
+        if (outRecord && outMinutes < shiftStart) outMinutes += 24 * 60;
+
+        const earlyLeaveMinutes = outRecord
+          ? Math.max(0, shiftEnd - outMinutes)
+          : null;
+        const rejectedRecord = sortedRecords.find(
+          (record) => record.status === "Ditolak",
+        );
+        const lateMinutes = inRecord?.lateMinutes ?? 0;
+        const note = rejectedRecord
+          ? rejectedRecord.faceStatus
+          : !outRecord
+            ? "Belum absen pulang"
+            : earlyLeaveMinutes && earlyLeaveMinutes > 0
+              ? "Pulang cepat"
+              : lateMinutes > 0
+                ? "Terlambat"
+                : "Lengkap";
+
+        return {
+          date: dateOnlyLabel(baseRecord.time),
+          dateSort: dateKey(baseRecord.time),
+          employeeName: employee?.name ?? "-",
+          inTime: clockOnlyLabel(inRecord?.time),
+          lateMinutes,
+          note,
+          outTime: clockOnlyLabel(outRecord?.time),
+          earlyLeaveMinutes,
+        };
+      })
+      .sort((first, second) => second.dateSort.localeCompare(first.dateSort));
+  }, [attendance, employees, outlets, reportEmployeeId, reportMode, reportOutletId]);
+
+  return (
+    <section className="content-grid">
+      <DataPanel title="Filter laporan absensi">
+        <div className="report-filter">
+          <label>
+            Berdasarkan
+            <select
+              value={reportMode}
+              onChange={(event) =>
+                setReportMode(event.target.value as "employee" | "outlet")
+              }
+            >
+              <option value="employee">Karyawan</option>
+              <option value="outlet">Outlet</option>
+            </select>
+          </label>
+          {reportMode === "employee" ? (
+            <label>
+              Pilih karyawan
+              <select
+                value={reportEmployeeId}
+                onChange={(event) => setReportEmployeeId(event.target.value)}
+              >
+                {employees.map((employee) => (
+                  <option key={employee.id} value={employee.id}>
+                    {employee.code} - {employee.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : (
+            <label>
+              Pilih outlet
+              <select
+                value={reportOutletId}
+                onChange={(event) => setReportOutletId(event.target.value)}
+              >
+                {outlets.map((outlet) => (
+                  <option key={outlet.id} value={outlet.id}>
+                    {outlet.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+        </div>
+      </DataPanel>
+
+      <DataPanel title={reportMode === "employee" ? "Laporan per karyawan" : "Laporan per outlet"}>
+        <div className="table-wrap">
+          <table className="report-table">
+            <thead>
+              <tr>
+                {reportMode === "outlet" ? <th>Karyawan</th> : null}
+                <th>Tanggal</th>
+                <th>In</th>
+                <th>Out</th>
+                <th>Telat</th>
+                <th>Pulang Cepat</th>
+                <th>Keterangan</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.length ? (
+                rows.map((row) => (
+                  <tr key={`${row.employeeName}-${row.date}`}>
+                    {reportMode === "outlet" ? <td>{row.employeeName}</td> : null}
+                    <td>{row.date}</td>
+                    <td>{row.inTime}</td>
+                    <td>{row.outTime}</td>
+                    <td>{row.lateMinutes} menit</td>
+                    <td>
+                      {row.earlyLeaveMinutes === null
+                        ? "-"
+                        : `${row.earlyLeaveMinutes} menit`}
+                    </td>
+                    <td>
+                      <span className={`badge ${statusTone(row.note)}`}>
+                        {row.note}
+                      </span>
+                    </td>
+                  </tr>
+                ))
+              ) : (
+                <tr>
+                  <td colSpan={reportMode === "outlet" ? 7 : 6}>
+                    Belum ada data absensi untuk filter ini.
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </DataPanel>
     </section>
   );
 }

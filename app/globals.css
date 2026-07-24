@@ -439,6 +439,16 @@ small {
   font-weight: 700;
 }
 
+.report-filter {
+  display: grid;
+  grid-template-columns: minmax(220px, 0.45fr) minmax(280px, 0.55fr);
+  gap: 14px;
+}
+
+.report-table {
+  min-width: 760px;
+}
+
 .camera-box {
   position: relative;
   display: grid;
@@ -761,6 +771,7 @@ td small {
   }
 
   .form-grid,
+  .report-filter,
   .sidebar nav,
   .penalty-row,
   .outlet-row {

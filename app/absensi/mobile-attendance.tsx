@@ -2,6 +2,11 @@
 
 import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 
+import {
+  readDemoAttendanceRecords,
+  writeDemoAttendanceRecord,
+} from "../demo-attendance-storage";
+
 type MobileStep = "login" | "menu" | "home" | "success";
 type AttendanceMode = "Masuk" | "Pulang";
 type AttendancePhase = "belum_masuk" | "sudah_masuk" | "sudah_pulang";
@@ -17,6 +22,10 @@ const MEDIAPIPE_WASM_URL =
 const FACE_DETECTOR_MODEL_URL =
   "https://storage.googleapis.com/mediapipe-models/face_detector/blaze_face_short_range/float16/latest/blaze_face_short_range.tflite";
 const DEMO_CHECK_IN_AT_ISO = "2026-07-24T08:04:00+07:00";
+const DEMO_EMPLOYEE_ID = "emp-1";
+const DEMO_OUTLET_ID = "outlet-1";
+const DEMO_SHIFT_KEY = "shift1";
+const DEMO_WORK_DATE = "2026-07-24";
 
 const employeeProfile = {
   name: "Dina Prameswari",
@@ -194,6 +203,27 @@ export function MobileAttendance() {
   }, []);
 
   useEffect(() => {
+    const syncTimer = window.setTimeout(() => {
+      const storedRecords = readDemoAttendanceRecords().filter(
+        (record) => record.employeeId === DEMO_EMPLOYEE_ID,
+      );
+      const storedCheckOut = storedRecords.find(
+        (record) =>
+          record.type === "Pulang" &&
+          record.id === `att-demo-${DEMO_EMPLOYEE_ID}-pulang-${DEMO_WORK_DATE}`,
+      );
+
+      if (!storedCheckOut) return;
+      setCheckOutAt(new Date(storedCheckOut.time));
+      setAttendancePhase("sudah_pulang");
+      setMode("Pulang");
+      setNote("Absensi hari ini sudah lengkap.");
+    }, 0);
+
+    return () => window.clearTimeout(syncTimer);
+  }, []);
+
+  useEffect(() => {
     if (step !== "home" || streamRef.current) return;
 
     async function startCameraAndDetectFace() {
@@ -337,9 +367,37 @@ export function MobileAttendance() {
       setCheckInAt(submittedDate);
       setAttendancePhase("sudah_masuk");
       setMode("Pulang");
+      writeDemoAttendanceRecord({
+        id: `att-demo-${DEMO_EMPLOYEE_ID}-masuk-${DEMO_WORK_DATE}`,
+        employeeId: DEMO_EMPLOYEE_ID,
+        outletId: DEMO_OUTLET_ID,
+        shiftKey: DEMO_SHIFT_KEY,
+        type: "Masuk",
+        time: submittedDate.toISOString(),
+        lateMinutes: 0,
+        deduction: 0,
+        status: "Tepat waktu",
+        faceStatus: "Wajah valid",
+        locationStatus: "Dalam radius",
+        antiSpoofScore: 95,
+      });
     } else {
       setCheckOutAt(submittedDate);
       setAttendancePhase("sudah_pulang");
+      writeDemoAttendanceRecord({
+        id: `att-demo-${DEMO_EMPLOYEE_ID}-pulang-${DEMO_WORK_DATE}`,
+        employeeId: DEMO_EMPLOYEE_ID,
+        outletId: DEMO_OUTLET_ID,
+        shiftKey: DEMO_SHIFT_KEY,
+        type: "Pulang",
+        time: submittedDate.toISOString(),
+        lateMinutes: 0,
+        deduction: 0,
+        status: "Tepat waktu",
+        faceStatus: "Wajah valid",
+        locationStatus: "Dalam radius",
+        antiSpoofScore: 95,
+      });
     }
     setStep("success");
     setNote("Absensi berhasil direkam.");

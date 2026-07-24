@@ -2,6 +2,13 @@
 
 import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 
+import {
+  DEMO_ATTENDANCE_CHANGED_EVENT,
+  DEMO_ATTENDANCE_STORAGE_KEY,
+  mergeDemoAttendanceRecords,
+  readDemoAttendanceRecords,
+} from "./demo-attendance-storage";
+
 type ShiftKey = "shift1" | "shift2";
 type AttendanceStatus = "Tepat waktu" | "Terlambat" | "Ditolak";
 type AdminRole = "Super Admin" | "HR Admin" | "Outlet Manager";
@@ -457,6 +464,14 @@ function statusTone(status: string) {
   return "good";
 }
 
+function storedDemoRecordsForAdmin() {
+  return readDemoAttendanceRecords().map((record) => ({
+    ...record,
+    shiftKey: record.shiftKey as ShiftKey,
+    status: record.status as AttendanceStatus,
+  }));
+}
+
 export function AttendanceApp() {
   const [isLoggedIn, setIsLoggedIn] = useState(false);
   const [activeTab, setActiveTab] = useState("dashboard");
@@ -536,6 +551,27 @@ export function AttendanceApp() {
   useEffect(() => {
     return () => {
       streamRef.current?.getTracks().forEach((track) => track.stop());
+    };
+  }, []);
+
+  useEffect(() => {
+    function syncDemoAttendance() {
+      setAttendance(
+        mergeDemoAttendanceRecords(attendanceSeed, storedDemoRecordsForAdmin()),
+      );
+    }
+
+    function handleStorage(event: StorageEvent) {
+      if (event.key && event.key !== DEMO_ATTENDANCE_STORAGE_KEY) return;
+      syncDemoAttendance();
+    }
+
+    syncDemoAttendance();
+    window.addEventListener("storage", handleStorage);
+    window.addEventListener(DEMO_ATTENDANCE_CHANGED_EVENT, syncDemoAttendance);
+    return () => {
+      window.removeEventListener("storage", handleStorage);
+      window.removeEventListener(DEMO_ATTENDANCE_CHANGED_EVENT, syncDemoAttendance);
     };
   }, []);
 

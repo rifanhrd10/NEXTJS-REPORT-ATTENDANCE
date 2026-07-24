@@ -49,6 +49,10 @@ test("attendance app includes requested product modules", async () => {
   assert.match(app, /Aturan potongan telat/);
   assert.match(app, /Link Absensi/);
   assert.match(app, /anti-photo\/video spoofing/);
+  assert.match(app, /DEMO_ATTENDANCE_STORAGE_KEY/);
+  assert.match(app, /DEMO_ATTENDANCE_CHANGED_EVENT/);
+  assert.match(app, /mergeDemoAttendanceRecords/);
+  assert.match(app, /storedDemoRecordsForAdmin/);
   assert.match(app, /Laporan Absensi/);
   assert.match(app, /Sheet 1 · Karyawan/);
   assert.match(app, /Sheet 2 · Outlet/);
@@ -111,6 +115,9 @@ test("server-renders the standalone mobile attendance page", async () => {
   assert.match(mobileApp, /checkInAt/);
   assert.match(mobileApp, /checkOutAt/);
   assert.match(mobileApp, /DEMO_CHECK_IN_AT_ISO/);
+  assert.match(mobileApp, /writeDemoAttendanceRecord/);
+  assert.match(mobileApp, /readDemoAttendanceRecords/);
+  assert.match(mobileApp, /att-demo-\$\{DEMO_EMPLOYEE_ID\}-pulang-\$\{DEMO_WORK_DATE\}/);
   assert.match(mobileApp, /2026-07-24T08:04:00\+07:00/);
   assert.match(mobileApp, /useState<AttendanceMode>\("Pulang"\)/);
   assert.match(mobileApp, /useState<AttendancePhase>\("sudah_masuk"\)/);

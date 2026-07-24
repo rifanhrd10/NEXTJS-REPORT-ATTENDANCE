@@ -1,0 +1,1634 @@
+"use client";
+
+import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
+
+type ShiftKey = "shift1" | "shift2";
+type AttendanceStatus = "Tepat waktu" | "Terlambat" | "Ditolak";
+type AdminRole = "Super Admin" | "HR Admin" | "Outlet Manager";
+type EmploymentStatus = "Aktif" | "Cuti" | "Nonaktif";
+
+type Shift = {
+  name: string;
+  start: string;
+  end: string;
+};
+
+type Outlet = {
+  id: string;
+  name: string;
+  address: string;
+  latitude: number;
+  longitude: number;
+  radius: number;
+  timezone: string;
+  status: "Aktif" | "Nonaktif";
+  shifts: Record<ShiftKey, Shift>;
+};
+
+type Employee = {
+  id: string;
+  name: string;
+  code: string;
+  outletId: string;
+  shiftKey: ShiftKey;
+  position: string;
+  status: EmploymentStatus;
+  faceEnrollment: "Terdaftar" | "Belum";
+};
+
+type Admin = {
+  id: string;
+  name: string;
+  email: string;
+  role: AdminRole;
+  outletScope: string;
+  status: "Aktif" | "Nonaktif";
+};
+
+type PenaltyRule = {
+  id: string;
+  label: string;
+  fromMinute: number;
+  toMinute: number;
+  deduction: number;
+};
+
+type AttendanceRecord = {
+  id: string;
+  employeeId: string;
+  outletId: string;
+  shiftKey: ShiftKey;
+  type: "Masuk" | "Pulang";
+  time: string;
+  lateMinutes: number;
+  deduction: number;
+  status: AttendanceStatus;
+  faceStatus: string;
+  locationStatus: string;
+  antiSpoofScore: number;
+};
+
+type LocationCheck = {
+  latitude: number;
+  longitude: number;
+  accuracy: number;
+  distance: number;
+  status: "valid" | "warning" | "blocked";
+  label: string;
+  signals: string[];
+};
+
+const outletsSeed: Outlet[] = [
+  {
+    id: "outlet-1",
+    name: "Outlet Sudirman",
+    address: "Jl. Jend. Sudirman, Jakarta",
+    latitude: -6.2088,
+    longitude: 106.8456,
+    radius: 120,
+    timezone: "Asia/Jakarta",
+    status: "Aktif",
+    shifts: {
+      shift1: { name: "Pagi", start: "08:00", end: "16:00" },
+      shift2: { name: "Sore", start: "14:00", end: "22:00" },
+    },
+  },
+  {
+    id: "outlet-2",
+    name: "Outlet Bandung",
+    address: "Jl. Asia Afrika, Bandung",
+    latitude: -6.9219,
+    longitude: 107.6071,
+    radius: 100,
+    timezone: "Asia/Jakarta",
+    status: "Aktif",
+    shifts: {
+      shift1: { name: "Pagi", start: "07:30", end: "15:30" },
+      shift2: { name: "Malam", start: "15:00", end: "23:00" },
+    },
+  },
+  {
+    id: "outlet-3",
+    name: "Outlet Bekasi",
+    address: "Jl. Ahmad Yani, Bekasi",
+    latitude: -6.2383,
+    longitude: 106.9756,
+    radius: 90,
+    timezone: "Asia/Jakarta",
+    status: "Aktif",
+    shifts: {
+      shift1: { name: "Pagi", start: "09:00", end: "17:00" },
+      shift2: { name: "Sore", start: "16:00", end: "00:00" },
+    },
+  },
+  {
+    id: "outlet-4",
+    name: "Outlet Depok",
+    address: "Jl. Margonda Raya, Depok",
+    latitude: -6.4025,
+    longitude: 106.7942,
+    radius: 110,
+    timezone: "Asia/Jakarta",
+    status: "Aktif",
+    shifts: {
+      shift1: { name: "Pagi", start: "08:30", end: "16:30" },
+      shift2: { name: "Malam", start: "18:00", end: "02:00" },
+    },
+  },
+  {
+    id: "outlet-5",
+    name: "Outlet Tangerang",
+    address: "Jl. BSD Raya, Tangerang",
+    latitude: -6.3016,
+    longitude: 106.6527,
+    radius: 130,
+    timezone: "Asia/Jakarta",
+    status: "Aktif",
+    shifts: {
+      shift1: { name: "Pagi", start: "07:00", end: "15:00" },
+      shift2: { name: "Sore", start: "13:00", end: "21:00" },
+    },
+  },
+];
+
+const employeesSeed: Employee[] = [
+  {
+    id: "emp-1",
+    name: "Dina Prameswari",
+    code: "EMP-001",
+    outletId: "outlet-1",
+    shiftKey: "shift1",
+    position: "Kasir",
+    status: "Aktif",
+    faceEnrollment: "Terdaftar",
+  },
+  {
+    id: "emp-2",
+    name: "Rafi Nugraha",
+    code: "EMP-002",
+    outletId: "outlet-2",
+    shiftKey: "shift2",
+    position: "Supervisor",
+    status: "Aktif",
+    faceEnrollment: "Terdaftar",
+  },
+  {
+    id: "emp-3",
+    name: "Maya Lestari",
+    code: "EMP-003",
+    outletId: "outlet-3",
+    shiftKey: "shift1",
+    position: "Barista",
+    status: "Aktif",
+    faceEnrollment: "Belum",
+  },
+  {
+    id: "emp-4",
+    name: "Bima Pratama",
+    code: "EMP-004",
+    outletId: "outlet-4",
+    shiftKey: "shift2",
+    position: "Crew",
+    status: "Cuti",
+    faceEnrollment: "Terdaftar",
+  },
+];
+
+const adminsSeed: Admin[] = [
+  {
+    id: "adm-1",
+    name: "Super Admin",
+    email: "admin@attendance.local",
+    role: "Super Admin",
+    outletScope: "Semua outlet",
+    status: "Aktif",
+  },
+  {
+    id: "adm-2",
+    name: "Manager Sudirman",
+    email: "sudirman@attendance.local",
+    role: "Outlet Manager",
+    outletScope: "Outlet Sudirman",
+    status: "Aktif",
+  },
+];
+
+const penaltiesSeed: PenaltyRule[] = [
+  { id: "pen-1", label: "Toleransi", fromMinute: 1, toMinute: 10, deduction: 0 },
+  { id: "pen-2", label: "Telat ringan", fromMinute: 11, toMinute: 30, deduction: 10000 },
+  { id: "pen-3", label: "Telat sedang", fromMinute: 31, toMinute: 60, deduction: 25000 },
+  { id: "pen-4", label: "Telat berat", fromMinute: 61, toMinute: 240, deduction: 50000 },
+];
+
+const attendanceSeed: AttendanceRecord[] = [
+  {
+    id: "att-1",
+    employeeId: "emp-1",
+    outletId: "outlet-1",
+    shiftKey: "shift1",
+    type: "Masuk",
+    time: "2026-07-24T08:04:00+07:00",
+    lateMinutes: 4,
+    deduction: 0,
+    status: "Tepat waktu",
+    faceStatus: "Liveness valid",
+    locationStatus: "Dalam radius",
+    antiSpoofScore: 92,
+  },
+  {
+    id: "att-2",
+    employeeId: "emp-2",
+    outletId: "outlet-2",
+    shiftKey: "shift2",
+    type: "Masuk",
+    time: "2026-07-24T15:42:00+07:00",
+    lateMinutes: 42,
+    deduction: 25000,
+    status: "Terlambat",
+    faceStatus: "Liveness valid",
+    locationStatus: "Dalam radius",
+    antiSpoofScore: 88,
+  },
+  {
+    id: "att-3",
+    employeeId: "emp-3",
+    outletId: "outlet-3",
+    shiftKey: "shift1",
+    type: "Masuk",
+    time: "2026-07-24T09:11:00+07:00",
+    lateMinutes: 11,
+    deduction: 10000,
+    status: "Ditolak",
+    faceStatus: "Belum enrollment",
+    locationStatus: "Dalam radius",
+    antiSpoofScore: 61,
+  },
+];
+
+const emptyEmployee: Omit<Employee, "id"> = {
+  name: "",
+  code: "",
+  outletId: "outlet-1",
+  shiftKey: "shift1",
+  position: "",
+  status: "Aktif",
+  faceEnrollment: "Belum",
+};
+
+const emptyAdmin: Omit<Admin, "id"> = {
+  name: "",
+  email: "",
+  role: "HR Admin",
+  outletScope: "Semua outlet",
+  status: "Aktif",
+};
+
+const emptyOutlet: Omit<Outlet, "id"> = {
+  name: "",
+  address: "",
+  latitude: -6.2088,
+  longitude: 106.8456,
+  radius: 100,
+  timezone: "Asia/Jakarta",
+  status: "Aktif",
+  shifts: {
+    shift1: { name: "Pagi", start: "08:00", end: "16:00" },
+    shift2: { name: "Sore", start: "14:00", end: "22:00" },
+  },
+};
+
+function currency(value: number) {
+  return new Intl.NumberFormat("id-ID", {
+    style: "currency",
+    currency: "IDR",
+    maximumFractionDigits: 0,
+  }).format(value);
+}
+
+function timeLabel(value: string) {
+  return new Intl.DateTimeFormat("id-ID", {
+    dateStyle: "medium",
+    timeStyle: "short",
+    timeZone: "Asia/Jakarta",
+  }).format(new Date(value));
+}
+
+function minutesFromTime(time: string) {
+  const [hour, minute] = time.split(":").map(Number);
+  return hour * 60 + minute;
+}
+
+function getLateMinutes(now: Date, shift: Shift) {
+  const nowMinutes = now.getHours() * 60 + now.getMinutes();
+  const startMinutes = minutesFromTime(shift.start);
+  return Math.max(0, nowMinutes - startMinutes);
+}
+
+function getPenalty(lateMinutes: number, rules: PenaltyRule[]) {
+  if (lateMinutes <= 0) return 0;
+  const rule = rules.find(
+    (item) => lateMinutes >= item.fromMinute && lateMinutes <= item.toMinute,
+  );
+  return rule?.deduction ?? rules.at(-1)?.deduction ?? 0;
+}
+
+function distanceMeters(
+  lat1: number,
+  lon1: number,
+  lat2: number,
+  lon2: number,
+) {
+  const earthRadius = 6371000;
+  const rad = Math.PI / 180;
+  const dLat = (lat2 - lat1) * rad;
+  const dLon = (lon2 - lon1) * rad;
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos(lat1 * rad) *
+      Math.cos(lat2 * rad) *
+      Math.sin(dLon / 2) *
+      Math.sin(dLon / 2);
+  return earthRadius * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+function nextId(prefix: string) {
+  return `${prefix}-${crypto.randomUUID().slice(0, 8)}`;
+}
+
+function statusTone(status: string) {
+  if (status.includes("Ditolak") || status.includes("Nonaktif")) return "danger";
+  if (status.includes("Terlambat") || status.includes("Cuti")) return "warn";
+  return "good";
+}
+
+export function AttendanceApp() {
+  const [isLoggedIn, setIsLoggedIn] = useState(false);
+  const [activeTab, setActiveTab] = useState("dashboard");
+  const [loginEmail, setLoginEmail] = useState("admin@attendance.local");
+  const [loginPassword, setLoginPassword] = useState("admin123");
+  const [loginError, setLoginError] = useState("");
+  const [outlets, setOutlets] = useState(outletsSeed);
+  const [employees, setEmployees] = useState(employeesSeed);
+  const [admins, setAdmins] = useState(adminsSeed);
+  const [penalties, setPenalties] = useState(penaltiesSeed);
+  const [attendance, setAttendance] = useState(attendanceSeed);
+  const [employeeDraft, setEmployeeDraft] =
+    useState<Omit<Employee, "id">>(emptyEmployee);
+  const [adminDraft, setAdminDraft] = useState<Omit<Admin, "id">>(emptyAdmin);
+  const [outletDraft, setOutletDraft] = useState<Omit<Outlet, "id">>(emptyOutlet);
+  const [editingEmployee, setEditingEmployee] = useState<string | null>(null);
+  const [editingAdmin, setEditingAdmin] = useState<string | null>(null);
+  const [editingOutlet, setEditingOutlet] = useState<string | null>(null);
+  const [selectedEmployeeId, setSelectedEmployeeId] = useState("emp-1");
+  const [attendanceType, setAttendanceType] = useState<"Masuk" | "Pulang">(
+    "Masuk",
+  );
+  const [cameraReady, setCameraReady] = useState(false);
+  const [faceVerified, setFaceVerified] = useState(false);
+  const [liveness, setLiveness] = useState({
+    blink: false,
+    turn: false,
+    smile: false,
+  });
+  const [locationCheck, setLocationCheck] = useState<LocationCheck | null>(null);
+  const [scanNote, setScanNote] = useState(
+    "Nyalakan kamera dan ambil lokasi untuk memulai validasi.",
+  );
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const streamRef = useRef<MediaStream | null>(null);
+
+  const selectedEmployee = employees.find((item) => item.id === selectedEmployeeId);
+  const selectedOutlet = outlets.find(
+    (item) => item.id === selectedEmployee?.outletId,
+  );
+  const selectedShift = selectedOutlet?.shifts[selectedEmployee?.shiftKey ?? "shift1"];
+
+  const metrics = useMemo(() => {
+    const today = attendance.filter((item) => item.type === "Masuk");
+    return {
+      present: today.filter((item) => item.status !== "Ditolak").length,
+      late: today.filter((item) => item.status === "Terlambat").length,
+      rejected: today.filter((item) => item.status === "Ditolak").length,
+      deduction: today.reduce((sum, item) => sum + item.deduction, 0),
+    };
+  }, [attendance]);
+
+  const outletSummary = useMemo(() => {
+    return outlets.map((outlet) => {
+      const outletEmployees = employees.filter(
+        (employee) => employee.outletId === outlet.id && employee.status === "Aktif",
+      );
+      const records = attendance.filter((item) => item.outletId === outlet.id);
+      return {
+        ...outlet,
+        employees: outletEmployees.length,
+        late: records.filter((item) => item.status === "Terlambat").length,
+        rejected: records.filter((item) => item.status === "Ditolak").length,
+      };
+    });
+  }, [attendance, employees, outlets]);
+
+  useEffect(() => {
+    return () => {
+      streamRef.current?.getTracks().forEach((track) => track.stop());
+    };
+  }, []);
+
+  function handleLogin(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const admin = admins.find(
+      (item) =>
+        item.email.toLowerCase() === loginEmail.toLowerCase() &&
+        item.status === "Aktif",
+    );
+    if (!admin || loginPassword !== "admin123") {
+      setLoginError("Email admin atau password demo tidak cocok.");
+      return;
+    }
+    setLoginError("");
+    setIsLoggedIn(true);
+  }
+
+  async function startCamera() {
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: "user", width: 720, height: 720 },
+        audio: false,
+      });
+      streamRef.current = stream;
+      if (videoRef.current) {
+        videoRef.current.srcObject = stream;
+      }
+      setCameraReady(true);
+      setScanNote("Kamera aktif. Lanjutkan liveness: kedip, toleh, dan senyum.");
+    } catch {
+      setScanNote("Kamera tidak dapat diakses. Izinkan akses kamera di browser.");
+    }
+  }
+
+  function verifyFace() {
+    const passed = cameraReady && Object.values(liveness).every(Boolean);
+    setFaceVerified(passed);
+    setScanNote(
+      passed
+        ? "Wajah dan liveness valid untuk demo. Produksi harus memakai face embedding dan anti-photo/video spoofing."
+        : "Lengkapi semua instruksi liveness sebelum absen.",
+    );
+  }
+
+  function simulateAtOutlet() {
+    if (!selectedOutlet) return;
+    assessLocation({
+      latitude: selectedOutlet.latitude + 0.00018,
+      longitude: selectedOutlet.longitude + 0.00012,
+      accuracy: 18,
+      timestamp: 1,
+    });
+  }
+
+  function getLocation() {
+    if (!navigator.geolocation) {
+      setScanNote("Geolocation tidak tersedia di browser ini.");
+      return;
+    }
+    navigator.geolocation.getCurrentPosition(
+      (position) =>
+        assessLocation({
+          latitude: position.coords.latitude,
+          longitude: position.coords.longitude,
+          accuracy: position.coords.accuracy,
+          timestamp: position.timestamp,
+        }),
+      () => setScanNote("Lokasi gagal diambil. Pastikan izin lokasi aktif."),
+      { enableHighAccuracy: true, maximumAge: 0, timeout: 10000 },
+    );
+  }
+
+  function assessLocation(position: {
+    latitude: number;
+    longitude: number;
+    accuracy: number;
+    timestamp: number;
+  }) {
+    if (!selectedOutlet) return;
+    const distance = distanceMeters(
+      position.latitude,
+      position.longitude,
+      selectedOutlet.latitude,
+      selectedOutlet.longitude,
+    );
+    const signals: string[] = [];
+    if (distance <= selectedOutlet.radius) signals.push("Koordinat dalam radius outlet");
+    if (position.accuracy <= 80) signals.push("Akurasi GPS memadai");
+    if (position.timestamp > 0) signals.push("Timestamp lokasi tersedia");
+    if (Intl.DateTimeFormat().resolvedOptions().timeZone === selectedOutlet.timezone) {
+      signals.push("Timezone perangkat sesuai outlet");
+    }
+    const score = signals.length * 25;
+    const status =
+      distance > selectedOutlet.radius || position.accuracy > 150
+        ? "blocked"
+        : score < 75
+          ? "warning"
+          : "valid";
+    setLocationCheck({
+      latitude: position.latitude,
+      longitude: position.longitude,
+      accuracy: position.accuracy,
+      distance,
+      status,
+      label:
+        status === "valid"
+          ? "Valid"
+          : status === "warning"
+            ? "Perlu review"
+            : "Ditolak",
+      signals,
+    });
+    setScanNote(
+      status === "valid"
+        ? "Lokasi valid dan siap dipakai untuk absensi."
+        : "Lokasi belum aman. Sistem produksi perlu blokir jika GPS palsu, akurasi buruk, atau di luar radius.",
+    );
+  }
+
+  function submitAttendance() {
+    if (!selectedEmployee || !selectedOutlet || !selectedShift) return;
+    const lateMinutes =
+      attendanceType === "Masuk" ? getLateMinutes(new Date(), selectedShift) : 0;
+    const deduction = attendanceType === "Masuk" ? getPenalty(lateMinutes, penalties) : 0;
+    const blocked =
+      !faceVerified ||
+      selectedEmployee.faceEnrollment !== "Terdaftar" ||
+      locationCheck?.status === "blocked" ||
+      !locationCheck;
+    const status: AttendanceStatus = blocked
+      ? "Ditolak"
+      : lateMinutes > 10
+        ? "Terlambat"
+        : "Tepat waktu";
+
+    setAttendance((items) => [
+      {
+        id: nextId("att"),
+        employeeId: selectedEmployee.id,
+        outletId: selectedOutlet.id,
+        shiftKey: selectedEmployee.shiftKey,
+        type: attendanceType,
+        time: new Date().toISOString(),
+        lateMinutes,
+        deduction: status === "Ditolak" ? 0 : deduction,
+        status,
+        faceStatus:
+          selectedEmployee.faceEnrollment === "Terdaftar" && faceVerified
+            ? "Liveness valid"
+            : "Wajah ditolak",
+        locationStatus: locationCheck?.label ?? "Belum dicek",
+        antiSpoofScore:
+          (faceVerified ? 35 : 0) +
+          (locationCheck?.signals.length ?? 0) * 15 +
+          (selectedEmployee.faceEnrollment === "Terdaftar" ? 20 : 0),
+      },
+      ...items,
+    ]);
+    setScanNote(
+      status === "Ditolak"
+        ? "Absensi ditolak karena validasi wajah/lokasi belum memenuhi aturan."
+        : "Absensi berhasil direkam.",
+    );
+  }
+
+  function saveEmployee(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (editingEmployee) {
+      setEmployees((items) =>
+        items.map((item) =>
+          item.id === editingEmployee ? { ...employeeDraft, id: editingEmployee } : item,
+        ),
+      );
+      setEditingEmployee(null);
+    } else {
+      setEmployees((items) => [{ ...employeeDraft, id: nextId("emp") }, ...items]);
+    }
+    setEmployeeDraft(emptyEmployee);
+  }
+
+  function saveAdmin(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (editingAdmin) {
+      setAdmins((items) =>
+        items.map((item) =>
+          item.id === editingAdmin ? { ...adminDraft, id: editingAdmin } : item,
+        ),
+      );
+      setEditingAdmin(null);
+    } else {
+      setAdmins((items) => [{ ...adminDraft, id: nextId("adm") }, ...items]);
+    }
+    setAdminDraft(emptyAdmin);
+  }
+
+  function saveOutlet(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (editingOutlet) {
+      setOutlets((items) =>
+        items.map((item) =>
+          item.id === editingOutlet ? { ...outletDraft, id: editingOutlet } : item,
+        ),
+      );
+      setEditingOutlet(null);
+    } else {
+      setOutlets((items) => [{ ...outletDraft, id: nextId("outlet") }, ...items]);
+    }
+    setOutletDraft(emptyOutlet);
+  }
+
+  function updatePenalty(id: string, key: keyof PenaltyRule, value: string) {
+    setPenalties((items) =>
+      items.map((item) =>
+        item.id === id
+          ? {
+              ...item,
+              [key]:
+                key === "label" ? value : Number.parseInt(value || "0", 10),
+            }
+          : item,
+      ),
+    );
+  }
+
+  if (!isLoggedIn) {
+    return (
+      <main className="login-shell">
+        <section className="login-panel" aria-label="Login admin">
+          <div>
+            <p className="eyebrow">Attendance Control</p>
+            <h1>Login admin absensi</h1>
+            <p className="muted">
+              Masuk sebagai admin untuk memonitor absensi, mengelola outlet,
+              karyawan, shift, dan aturan potongan telat.
+            </p>
+          </div>
+          <form className="login-form" onSubmit={handleLogin}>
+            <label>
+              Email admin
+              <input
+                value={loginEmail}
+                onChange={(event) => setLoginEmail(event.target.value)}
+                type="email"
+              />
+            </label>
+            <label>
+              Password
+              <input
+                value={loginPassword}
+                onChange={(event) => setLoginPassword(event.target.value)}
+                type="password"
+              />
+            </label>
+            {loginError ? <p className="form-error">{loginError}</p> : null}
+            <button className="primary-button" type="submit">
+              Masuk dashboard
+            </button>
+            <p className="hint">Demo: admin@attendance.local / admin123</p>
+          </form>
+        </section>
+        <aside className="login-aside" aria-label="Ringkasan keamanan">
+          <h2>Guardrail absensi</h2>
+          <p>
+            Verifikasi harus menggabungkan wajah hidup, enrollment karyawan,
+            radius outlet, akurasi GPS, timestamp segar, dan audit trail.
+          </p>
+          <div className="security-stack">
+            <span>Liveness</span>
+            <span>Face match</span>
+            <span>GPS radius</span>
+            <span>Anti spoof</span>
+          </div>
+        </aside>
+      </main>
+    );
+  }
+
+  return (
+    <main className="app-shell">
+      <aside className="sidebar">
+        <div>
+          <p className="eyebrow">Attendance Control</p>
+          <h1>Admin Console</h1>
+        </div>
+        <nav aria-label="Navigasi admin">
+          {[
+            ["dashboard", "Dashboard"],
+            ["absensi", "Absensi"],
+            ["karyawan", "Karyawan"],
+            ["outlet", "Outlet & Shift"],
+            ["admin", "Admin"],
+            ["aturan", "Aturan Potongan"],
+          ].map(([id, label]) => (
+            <button
+              className={activeTab === id ? "nav-item active" : "nav-item"}
+              key={id}
+              onClick={() => setActiveTab(id)}
+              type="button"
+            >
+              {label}
+            </button>
+          ))}
+        </nav>
+        <button className="ghost-button" onClick={() => setIsLoggedIn(false)} type="button">
+          Keluar
+        </button>
+      </aside>
+
+      <section className="workspace">
+        <header className="topbar">
+          <div>
+            <p className="eyebrow">24 Juli 2026</p>
+            <h2>{tabTitle(activeTab)}</h2>
+          </div>
+          <div className="admin-pill">
+            <span>Super Admin</span>
+            <strong>Semua outlet</strong>
+          </div>
+        </header>
+
+        {activeTab === "dashboard" ? (
+          <Dashboard
+            attendance={attendance}
+            employees={employees}
+            metrics={metrics}
+            outlets={outletSummary}
+          />
+        ) : null}
+
+        {activeTab === "absensi" ? (
+          <section className="content-grid two">
+            <div className="panel">
+              <div className="section-title">
+                <div>
+                  <p className="eyebrow">Check-in online</p>
+                  <h3>Verifikasi wajah dan lokasi</h3>
+                </div>
+                <span className={`badge ${faceVerified ? "good" : "warn"}`}>
+                  {faceVerified ? "Face valid" : "Face pending"}
+                </span>
+              </div>
+              <div className="form-grid">
+                <label>
+                  Karyawan
+                  <select
+                    value={selectedEmployeeId}
+                    onChange={(event) => {
+                      setSelectedEmployeeId(event.target.value);
+                      setFaceVerified(false);
+                      setLocationCheck(null);
+                    }}
+                  >
+                    {employees.map((employee) => (
+                      <option key={employee.id} value={employee.id}>
+                        {employee.code} - {employee.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  Tipe absensi
+                  <select
+                    value={attendanceType}
+                    onChange={(event) =>
+                      setAttendanceType(event.target.value as "Masuk" | "Pulang")
+                    }
+                  >
+                    <option>Masuk</option>
+                    <option>Pulang</option>
+                  </select>
+                </label>
+              </div>
+              {selectedEmployee && selectedOutlet && selectedShift ? (
+                <div className="employee-context">
+                  <span>{selectedOutlet.name}</span>
+                  <span>
+                    {selectedShift.name}: {selectedShift.start}-{selectedShift.end}
+                  </span>
+                  <span>Enrollment wajah: {selectedEmployee.faceEnrollment}</span>
+                </div>
+              ) : null}
+              <div className="camera-box">
+                <video ref={videoRef} autoPlay muted playsInline />
+                {!cameraReady ? <span>Kamera belum aktif</span> : null}
+              </div>
+              <div className="button-row">
+                <button className="secondary-button" onClick={startCamera} type="button">
+                  Nyalakan kamera
+                </button>
+                {(["blink", "turn", "smile"] as const).map((key) => (
+                  <button
+                    className={liveness[key] ? "toggle active" : "toggle"}
+                    key={key}
+                    onClick={() =>
+                      setLiveness((value) => ({ ...value, [key]: !value[key] }))
+                    }
+                    type="button"
+                  >
+                    {key === "blink" ? "Kedip" : key === "turn" ? "Toleh" : "Senyum"}
+                  </button>
+                ))}
+                <button className="secondary-button" onClick={verifyFace} type="button">
+                  Validasi wajah
+                </button>
+              </div>
+              <div className="button-row">
+                <button className="secondary-button" onClick={getLocation} type="button">
+                  Ambil lokasi asli
+                </button>
+                <button className="ghost-button" onClick={simulateAtOutlet} type="button">
+                  Simulasi di outlet
+                </button>
+              </div>
+              {locationCheck ? (
+                <div className={`location-result ${locationCheck.status}`}>
+                  <strong>{locationCheck.label}</strong>
+                  <span>
+                    Jarak {Math.round(locationCheck.distance)} m, akurasi{" "}
+                    {Math.round(locationCheck.accuracy)} m
+                  </span>
+                  <small>{locationCheck.signals.join(" | ")}</small>
+                </div>
+              ) : null}
+              <p className="hint">{scanNote}</p>
+              <button className="primary-button full" onClick={submitAttendance} type="button">
+                Simpan absensi
+              </button>
+            </div>
+            <AttendanceTable
+              attendance={attendance}
+              employees={employees}
+              outlets={outlets}
+              title="Log absensi terbaru"
+            />
+          </section>
+        ) : null}
+
+        {activeTab === "karyawan" ? (
+          <section className="content-grid two">
+            <FormPanel
+              title={editingEmployee ? "Edit karyawan" : "Tambah karyawan"}
+              onSubmit={saveEmployee}
+              onCancel={() => {
+                setEditingEmployee(null);
+                setEmployeeDraft(emptyEmployee);
+              }}
+              isEditing={Boolean(editingEmployee)}
+            >
+              <label>
+                Nama
+                <input
+                  required
+                  value={employeeDraft.name}
+                  onChange={(event) =>
+                    setEmployeeDraft({ ...employeeDraft, name: event.target.value })
+                  }
+                />
+              </label>
+              <label>
+                Kode
+                <input
+                  required
+                  value={employeeDraft.code}
+                  onChange={(event) =>
+                    setEmployeeDraft({ ...employeeDraft, code: event.target.value })
+                  }
+                />
+              </label>
+              <label>
+                Posisi
+                <input
+                  required
+                  value={employeeDraft.position}
+                  onChange={(event) =>
+                    setEmployeeDraft({ ...employeeDraft, position: event.target.value })
+                  }
+                />
+              </label>
+              <label>
+                Outlet
+                <select
+                  value={employeeDraft.outletId}
+                  onChange={(event) =>
+                    setEmployeeDraft({ ...employeeDraft, outletId: event.target.value })
+                  }
+                >
+                  {outlets.map((outlet) => (
+                    <option key={outlet.id} value={outlet.id}>
+                      {outlet.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                Shift
+                <select
+                  value={employeeDraft.shiftKey}
+                  onChange={(event) =>
+                    setEmployeeDraft({
+                      ...employeeDraft,
+                      shiftKey: event.target.value as ShiftKey,
+                    })
+                  }
+                >
+                  <option value="shift1">Shift 1</option>
+                  <option value="shift2">Shift 2</option>
+                </select>
+              </label>
+              <label>
+                Status
+                <select
+                  value={employeeDraft.status}
+                  onChange={(event) =>
+                    setEmployeeDraft({
+                      ...employeeDraft,
+                      status: event.target.value as EmploymentStatus,
+                    })
+                  }
+                >
+                  <option>Aktif</option>
+                  <option>Cuti</option>
+                  <option>Nonaktif</option>
+                </select>
+              </label>
+              <label>
+                Enrollment wajah
+                <select
+                  value={employeeDraft.faceEnrollment}
+                  onChange={(event) =>
+                    setEmployeeDraft({
+                      ...employeeDraft,
+                      faceEnrollment: event.target.value as "Terdaftar" | "Belum",
+                    })
+                  }
+                >
+                  <option>Terdaftar</option>
+                  <option>Belum</option>
+                </select>
+              </label>
+            </FormPanel>
+            <DataPanel title="Daftar karyawan">
+              <div className="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Karyawan</th>
+                      <th>Outlet</th>
+                      <th>Shift</th>
+                      <th>Status</th>
+                      <th>Aksi</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {employees.map((employee) => {
+                      const outlet = outlets.find((item) => item.id === employee.outletId);
+                      return (
+                        <tr key={employee.id}>
+                          <td>
+                            <strong>{employee.name}</strong>
+                            <small>
+                              {employee.code} | {employee.position}
+                            </small>
+                          </td>
+                          <td>{outlet?.name}</td>
+                          <td>{employee.shiftKey === "shift1" ? "Shift 1" : "Shift 2"}</td>
+                          <td>
+                            <span className={`badge ${statusTone(employee.status)}`}>
+                              {employee.status}
+                            </span>
+                          </td>
+                          <td>
+                            <ActionButtons
+                              onEdit={() => {
+                                setEditingEmployee(employee.id);
+                                setEmployeeDraft(employee);
+                              }}
+                              onDelete={() =>
+                                setEmployees((items) =>
+                                  items.map((item) =>
+                                    item.id === employee.id
+                                      ? { ...item, status: "Nonaktif" }
+                                      : item,
+                                  ),
+                                )
+                              }
+                            />
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </DataPanel>
+          </section>
+        ) : null}
+
+        {activeTab === "outlet" ? (
+          <section className="content-grid two">
+            <FormPanel
+              title={editingOutlet ? "Edit outlet" : "Tambah outlet"}
+              onSubmit={saveOutlet}
+              onCancel={() => {
+                setEditingOutlet(null);
+                setOutletDraft(emptyOutlet);
+              }}
+              isEditing={Boolean(editingOutlet)}
+            >
+              <label>
+                Nama outlet
+                <input
+                  required
+                  value={outletDraft.name}
+                  onChange={(event) =>
+                    setOutletDraft({ ...outletDraft, name: event.target.value })
+                  }
+                />
+              </label>
+              <label>
+                Alamat
+                <input
+                  required
+                  value={outletDraft.address}
+                  onChange={(event) =>
+                    setOutletDraft({ ...outletDraft, address: event.target.value })
+                  }
+                />
+              </label>
+              <label>
+                Latitude
+                <input
+                  type="number"
+                  step="0.000001"
+                  value={outletDraft.latitude}
+                  onChange={(event) =>
+                    setOutletDraft({
+                      ...outletDraft,
+                      latitude: Number(event.target.value),
+                    })
+                  }
+                />
+              </label>
+              <label>
+                Longitude
+                <input
+                  type="number"
+                  step="0.000001"
+                  value={outletDraft.longitude}
+                  onChange={(event) =>
+                    setOutletDraft({
+                      ...outletDraft,
+                      longitude: Number(event.target.value),
+                    })
+                  }
+                />
+              </label>
+              <label>
+                Radius absensi meter
+                <input
+                  type="number"
+                  value={outletDraft.radius}
+                  onChange={(event) =>
+                    setOutletDraft({ ...outletDraft, radius: Number(event.target.value) })
+                  }
+                />
+              </label>
+              <label>
+                Shift 1 masuk
+                <input
+                  type="time"
+                  value={outletDraft.shifts.shift1.start}
+                  onChange={(event) =>
+                    setOutletDraft({
+                      ...outletDraft,
+                      shifts: {
+                        ...outletDraft.shifts,
+                        shift1: {
+                          ...outletDraft.shifts.shift1,
+                          start: event.target.value,
+                        },
+                      },
+                    })
+                  }
+                />
+              </label>
+              <label>
+                Shift 1 pulang
+                <input
+                  type="time"
+                  value={outletDraft.shifts.shift1.end}
+                  onChange={(event) =>
+                    setOutletDraft({
+                      ...outletDraft,
+                      shifts: {
+                        ...outletDraft.shifts,
+                        shift1: {
+                          ...outletDraft.shifts.shift1,
+                          end: event.target.value,
+                        },
+                      },
+                    })
+                  }
+                />
+              </label>
+              <label>
+                Shift 2 masuk
+                <input
+                  type="time"
+                  value={outletDraft.shifts.shift2.start}
+                  onChange={(event) =>
+                    setOutletDraft({
+                      ...outletDraft,
+                      shifts: {
+                        ...outletDraft.shifts,
+                        shift2: {
+                          ...outletDraft.shifts.shift2,
+                          start: event.target.value,
+                        },
+                      },
+                    })
+                  }
+                />
+              </label>
+              <label>
+                Shift 2 pulang
+                <input
+                  type="time"
+                  value={outletDraft.shifts.shift2.end}
+                  onChange={(event) =>
+                    setOutletDraft({
+                      ...outletDraft,
+                      shifts: {
+                        ...outletDraft.shifts,
+                        shift2: {
+                          ...outletDraft.shifts.shift2,
+                          end: event.target.value,
+                        },
+                      },
+                    })
+                  }
+                />
+              </label>
+            </FormPanel>
+            <DataPanel title="Outlet dan jam kerja">
+              <div className="outlet-list">
+                {outlets.map((outlet) => (
+                  <article className="outlet-row" key={outlet.id}>
+                    <div>
+                      <strong>{outlet.name}</strong>
+                      <span>{outlet.address}</span>
+                      <small>
+                        Radius {outlet.radius} m | {outlet.latitude}, {outlet.longitude}
+                      </small>
+                    </div>
+                    <div className="shift-stack">
+                      <span>
+                        Shift 1 {outlet.shifts.shift1.start}-{outlet.shifts.shift1.end}
+                      </span>
+                      <span>
+                        Shift 2 {outlet.shifts.shift2.start}-{outlet.shifts.shift2.end}
+                      </span>
+                    </div>
+                    <ActionButtons
+                      onEdit={() => {
+                        setEditingOutlet(outlet.id);
+                        setOutletDraft(outlet);
+                      }}
+                      onDelete={() =>
+                        setOutlets((items) =>
+                          items.map((item) =>
+                            item.id === outlet.id
+                              ? { ...item, status: "Nonaktif" }
+                              : item,
+                          ),
+                        )
+                      }
+                    />
+                  </article>
+                ))}
+              </div>
+            </DataPanel>
+          </section>
+        ) : null}
+
+        {activeTab === "admin" ? (
+          <section className="content-grid two">
+            <FormPanel
+              title={editingAdmin ? "Edit admin" : "Tambah admin"}
+              onSubmit={saveAdmin}
+              onCancel={() => {
+                setEditingAdmin(null);
+                setAdminDraft(emptyAdmin);
+              }}
+              isEditing={Boolean(editingAdmin)}
+            >
+              <label>
+                Nama
+                <input
+                  required
+                  value={adminDraft.name}
+                  onChange={(event) =>
+                    setAdminDraft({ ...adminDraft, name: event.target.value })
+                  }
+                />
+              </label>
+              <label>
+                Email
+                <input
+                  required
+                  type="email"
+                  value={adminDraft.email}
+                  onChange={(event) =>
+                    setAdminDraft({ ...adminDraft, email: event.target.value })
+                  }
+                />
+              </label>
+              <label>
+                Role
+                <select
+                  value={adminDraft.role}
+                  onChange={(event) =>
+                    setAdminDraft({ ...adminDraft, role: event.target.value as AdminRole })
+                  }
+                >
+                  <option>Super Admin</option>
+                  <option>HR Admin</option>
+                  <option>Outlet Manager</option>
+                </select>
+              </label>
+              <label>
+                Scope outlet
+                <select
+                  value={adminDraft.outletScope}
+                  onChange={(event) =>
+                    setAdminDraft({ ...adminDraft, outletScope: event.target.value })
+                  }
+                >
+                  <option>Semua outlet</option>
+                  {outlets.map((outlet) => (
+                    <option key={outlet.id}>{outlet.name}</option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                Status
+                <select
+                  value={adminDraft.status}
+                  onChange={(event) =>
+                    setAdminDraft({
+                      ...adminDraft,
+                      status: event.target.value as "Aktif" | "Nonaktif",
+                    })
+                  }
+                >
+                  <option>Aktif</option>
+                  <option>Nonaktif</option>
+                </select>
+              </label>
+            </FormPanel>
+            <DataPanel title="Daftar admin">
+              <div className="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Admin</th>
+                      <th>Role</th>
+                      <th>Scope</th>
+                      <th>Status</th>
+                      <th>Aksi</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {admins.map((admin) => (
+                      <tr key={admin.id}>
+                        <td>
+                          <strong>{admin.name}</strong>
+                          <small>{admin.email}</small>
+                        </td>
+                        <td>{admin.role}</td>
+                        <td>{admin.outletScope}</td>
+                        <td>
+                          <span className={`badge ${statusTone(admin.status)}`}>
+                            {admin.status}
+                          </span>
+                        </td>
+                        <td>
+                          <ActionButtons
+                            onEdit={() => {
+                              setEditingAdmin(admin.id);
+                              setAdminDraft(admin);
+                            }}
+                            onDelete={() =>
+                              setAdmins((items) =>
+                                items.map((item) =>
+                                  item.id === admin.id
+                                    ? { ...item, status: "Nonaktif" }
+                                    : item,
+                                ),
+                              )
+                            }
+                          />
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </DataPanel>
+          </section>
+        ) : null}
+
+        {activeTab === "aturan" ? (
+          <section className="content-grid two">
+            <DataPanel title="Potongan keterlambatan">
+              <div className="penalty-list">
+                {penalties.map((rule) => (
+                  <div className="penalty-row" key={rule.id}>
+                    <input
+                      aria-label="Nama aturan"
+                      value={rule.label}
+                      onChange={(event) => updatePenalty(rule.id, "label", event.target.value)}
+                    />
+                    <input
+                      aria-label="Dari menit"
+                      type="number"
+                      value={rule.fromMinute}
+                      onChange={(event) =>
+                        updatePenalty(rule.id, "fromMinute", event.target.value)
+                      }
+                    />
+                    <input
+                      aria-label="Sampai menit"
+                      type="number"
+                      value={rule.toMinute}
+                      onChange={(event) =>
+                        updatePenalty(rule.id, "toMinute", event.target.value)
+                      }
+                    />
+                    <input
+                      aria-label="Potongan rupiah"
+                      type="number"
+                      value={rule.deduction}
+                      onChange={(event) =>
+                        updatePenalty(rule.id, "deduction", event.target.value)
+                      }
+                    />
+                  </div>
+                ))}
+              </div>
+              <button
+                className="secondary-button"
+                onClick={() =>
+                  setPenalties((items) => [
+                    ...items,
+                    {
+                      id: nextId("pen"),
+                      label: "Aturan baru",
+                      fromMinute: 241,
+                      toMinute: 480,
+                      deduction: 75000,
+                    },
+                  ])
+                }
+                type="button"
+              >
+                Tambah aturan
+              </button>
+            </DataPanel>
+            <div className="panel">
+              <div className="section-title">
+                <div>
+                  <p className="eyebrow">Policy engine</p>
+                  <h3>Catatan implementasi produksi</h3>
+                </div>
+              </div>
+              <ul className="plain-list">
+                <li>Aturan telat dihitung dari jam masuk shift karyawan.</li>
+                <li>Shift malam perlu work date khusus agar pulang lewat tengah malam tetap satu jadwal.</li>
+                <li>Potongan harus tersimpan sebagai snapshot di record absensi, bukan dihitung ulang dari aturan terbaru.</li>
+                <li>Lokasi palsu tidak bisa dijamin 100 persen dari web saja; gunakan server validation, device integrity, audit anomali, dan blokir GPS akurasi buruk.</li>
+              </ul>
+            </div>
+          </section>
+        ) : null}
+      </section>
+    </main>
+  );
+}
+
+function tabTitle(tab: string) {
+  const titles: Record<string, string> = {
+    dashboard: "Monitoring absensi",
+    absensi: "Absensi wajah dan lokasi",
+    karyawan: "CRUD karyawan",
+    outlet: "CRUD outlet dan dua shift",
+    admin: "Login dan CRUD admin",
+    aturan: "Aturan potongan telat",
+  };
+  return titles[tab] ?? "Attendance Control";
+}
+
+function Dashboard({
+  metrics,
+  outlets,
+  attendance,
+  employees,
+}: {
+  metrics: { present: number; late: number; rejected: number; deduction: number };
+  outlets: Array<Outlet & { employees: number; late: number; rejected: number }>;
+  attendance: AttendanceRecord[];
+  employees: Employee[];
+}) {
+  return (
+    <section className="dashboard-flow">
+      <div className="metric-grid">
+        <Metric label="Masuk valid" value={metrics.present.toString()} tone="good" />
+        <Metric label="Terlambat" value={metrics.late.toString()} tone="warn" />
+        <Metric label="Ditolak" value={metrics.rejected.toString()} tone="danger" />
+        <Metric label="Total potongan" value={currency(metrics.deduction)} tone="neutral" />
+      </div>
+      <section className="content-grid two">
+        <DataPanel title="Monitoring per outlet">
+          <div className="outlet-monitor">
+            {outlets.map((outlet) => (
+              <article key={outlet.id}>
+                <div>
+                  <strong>{outlet.name}</strong>
+                  <span>{outlet.employees} karyawan aktif</span>
+                </div>
+                <div className="monitor-bars">
+                  <span style={{ width: `${Math.min(outlet.employees * 18, 100)}%` }} />
+                  <span className="warn" style={{ width: `${Math.min(outlet.late * 28, 100)}%` }} />
+                  <span
+                    className="danger"
+                    style={{ width: `${Math.min(outlet.rejected * 28, 100)}%` }}
+                  />
+                </div>
+                <small>
+                  Telat {outlet.late} | Ditolak {outlet.rejected} | Radius {outlet.radius} m
+                </small>
+              </article>
+            ))}
+          </div>
+        </DataPanel>
+        <AttendanceTable
+          attendance={attendance}
+          employees={employees}
+          outlets={outlets}
+          title="Aktivitas hari ini"
+        />
+      </section>
+    </section>
+  );
+}
+
+function Metric({
+  label,
+  value,
+  tone,
+}: {
+  label: string;
+  value: string;
+  tone: "good" | "warn" | "danger" | "neutral";
+}) {
+  return (
+    <article className={`metric ${tone}`}>
+      <span>{label}</span>
+      <strong>{value}</strong>
+    </article>
+  );
+}
+
+function DataPanel({
+  title,
+  children,
+}: {
+  title: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <section className="panel">
+      <div className="section-title">
+        <h3>{title}</h3>
+      </div>
+      {children}
+    </section>
+  );
+}
+
+function FormPanel({
+  title,
+  children,
+  onSubmit,
+  onCancel,
+  isEditing,
+}: {
+  title: string;
+  children: React.ReactNode;
+  onSubmit: (event: FormEvent<HTMLFormElement>) => void;
+  onCancel: () => void;
+  isEditing: boolean;
+}) {
+  return (
+    <section className="panel">
+      <div className="section-title">
+        <h3>{title}</h3>
+      </div>
+      <form className="form-grid" onSubmit={onSubmit}>
+        {children}
+        <div className="button-row span-two">
+          <button className="primary-button" type="submit">
+            {isEditing ? "Simpan perubahan" : "Tambah data"}
+          </button>
+          {isEditing ? (
+            <button className="ghost-button" onClick={onCancel} type="button">
+              Batal
+            </button>
+          ) : null}
+        </div>
+      </form>
+    </section>
+  );
+}
+
+function ActionButtons({
+  onEdit,
+  onDelete,
+}: {
+  onEdit: () => void;
+  onDelete: () => void;
+}) {
+  return (
+    <div className="row-actions">
+      <button className="mini-button" onClick={onEdit} type="button">
+        Edit
+      </button>
+      <button className="mini-button danger" onClick={onDelete} type="button">
+        Nonaktif
+      </button>
+    </div>
+  );
+}
+
+function AttendanceTable({
+  attendance,
+  employees,
+  outlets,
+  title,
+}: {
+  attendance: AttendanceRecord[];
+  employees: Employee[];
+  outlets: Outlet[];
+  title: string;
+}) {
+  return (
+    <DataPanel title={title}>
+      <div className="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Karyawan</th>
+              <th>Outlet</th>
+              <th>Waktu</th>
+              <th>Status</th>
+              <th>Potongan</th>
+            </tr>
+          </thead>
+          <tbody>
+            {attendance.map((record) => {
+              const employee = employees.find((item) => item.id === record.employeeId);
+              const outlet = outlets.find((item) => item.id === record.outletId);
+              return (
+                <tr key={record.id}>
+                  <td>
+                    <strong>{employee?.name}</strong>
+                    <small>
+                      {record.type} | {record.shiftKey === "shift1" ? "Shift 1" : "Shift 2"}
+                    </small>
+                  </td>
+                  <td>{outlet?.name}</td>
+                  <td>{timeLabel(record.time)}</td>
+                  <td>
+                    <span className={`badge ${statusTone(record.status)}`}>
+                      {record.status}
+                    </span>
+                    <small>
+                      Telat {record.lateMinutes} menit | skor {record.antiSpoofScore}
+                    </small>
+                  </td>
+                  <td>{currency(record.deduction)}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    </DataPanel>
+  );
+}

@@ -5,6 +5,21 @@ import { FormEvent, useEffect, useRef, useState } from "react";
 type MobileStep = "login" | "home" | "success";
 type AttendanceMode = "Masuk" | "Pulang";
 type AttendancePhase = "belum_masuk" | "sudah_masuk" | "sudah_pulang";
+type FaceDetectorResult = {
+  boundingBox?: DOMRectReadOnly;
+};
+type FaceDetectorLike = {
+  detect: (source: HTMLVideoElement) => Promise<FaceDetectorResult[]>;
+};
+
+declare global {
+  interface Window {
+    FaceDetector?: new (options?: {
+      fastMode?: boolean;
+      maxDetectedFaces?: number;
+    }) => FaceDetectorLike;
+  }
+}
 
 const employeeProfile = {
   name: "Dina Prameswari",
@@ -67,6 +82,7 @@ export function MobileAttendance() {
   const [submittedMode, setSubmittedMode] = useState<AttendanceMode>("Masuk");
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
+  const faceScanTimerRef = useRef<number | null>(null);
   const locationRequestedRef = useRef(false);
 
   const facePassed = cameraReady && faceDetected;
@@ -80,8 +96,45 @@ export function MobileAttendance() {
         ? "Sudah absen masuk, lanjut absen pulang"
         : "Absensi hari ini sudah lengkap";
 
+  function startFaceDetectionLoop() {
+    if (!window.FaceDetector) {
+      setFaceDetected(false);
+      setFaceStatus("Deteksi wajah tidak didukung browser ini.");
+      setNote(
+        "Gunakan browser yang mendukung deteksi wajah, atau integrasikan SDK face detector.",
+      );
+      return;
+    }
+    if (faceScanTimerRef.current) return;
+
+    const detector = new window.FaceDetector({
+      fastMode: true,
+      maxDetectedFaces: 1,
+    });
+    faceScanTimerRef.current = window.setInterval(() => {
+      const video = videoRef.current;
+      if (!video || video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) {
+        return;
+      }
+      detector
+        .detect(video)
+        .then((faces) => {
+          const hasFace = faces.length > 0;
+          setFaceDetected(hasFace);
+          setFaceStatus(hasFace ? "Wajah terdeteksi." : "Wajah belum terdeteksi.");
+        })
+        .catch(() => {
+          setFaceDetected(false);
+          setFaceStatus("Wajah belum terdeteksi.");
+        });
+    }, 900);
+  }
+
   useEffect(() => {
     return () => {
+      if (faceScanTimerRef.current) {
+        window.clearInterval(faceScanTimerRef.current);
+      }
       streamRef.current?.getTracks().forEach((track) => track.stop());
     };
   }, []);
@@ -98,9 +151,10 @@ export function MobileAttendance() {
         streamRef.current = stream;
         if (videoRef.current) videoRef.current.srcObject = stream;
         setCameraReady(true);
-        setFaceDetected(true);
-        setFaceStatus("Wajah terdeteksi.");
-        setNote("Wajah sudah terdeteksi otomatis. Lanjut ambil lokasi outlet.");
+        setFaceDetected(false);
+        setFaceStatus("Mencari wajah...");
+        setNote("Kamera aktif. Posisikan wajah di dalam lingkaran.");
+        startFaceDetectionLoop();
       } catch {
         setCameraReady(false);
         setFaceDetected(false);

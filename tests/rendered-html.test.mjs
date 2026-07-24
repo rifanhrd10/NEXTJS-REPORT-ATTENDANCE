@@ -66,8 +66,11 @@ test("server-renders the standalone mobile attendance page", async () => {
     "utf8",
   );
   assert.match(mobileApp, /startCameraAndDetectFace/);
+  assert.match(mobileApp, /startFaceDetectionLoop/);
+  assert.match(mobileApp, /FaceDetector/);
   assert.match(mobileApp, /requestLocation/);
-  assert.match(mobileApp, /Wajah sudah terdeteksi otomatis/);
+  assert.match(mobileApp, /Mencari wajah/);
+  assert.match(mobileApp, /faces\.length > 0/);
   assert.match(mobileApp, /Mengambil lokasi otomatis/);
   assert.match(mobileApp, /AttendancePhase/);
   assert.match(mobileApp, /Sudah absen masuk, lanjut absen pulang/);
@@ -75,6 +78,6 @@ test("server-renders the standalone mobile attendance page", async () => {
   assert.match(mobileApp, /disabled=\{!canSubmit\}/);
   assert.doesNotMatch(
     mobileApp,
-    /Deteksi wajah|Ambil GPS|onClick=\{startCamera\}|onClick=\{getLocation\}/,
+    /Wajah sudah terdeteksi otomatis|setFaceDetected\(true\)|Ambil GPS|onClick=\{startCamera\}|onClick=\{getLocation\}/,
   );
 });

@@ -77,6 +77,17 @@ test("attendance app includes requested product modules", async () => {
   assert.match(app, /CRUD modal/);
   assert.match(app, /Tambah karyawan/);
   assert.match(app, /Tambah outlet/);
+  assert.match(app, /latitude: string/);
+  assert.match(app, /longitude: string/);
+  assert.match(app, /coordinateNumber/);
+  assert.match(app, /coordinateIsValid/);
+  assert.match(app, /outletCoordinates/);
+  assert.match(app, /Preview maps radius outlet/);
+  assert.match(app, /outlet-map-preview/);
+  assert.match(app, /inputMode="decimal"/);
+  assert.match(app, /Maps outlet/);
+  assert.doesNotMatch(app, /latitude: Number\(event\.target\.value\)/);
+  assert.doesNotMatch(app, /longitude: Number\(event\.target\.value\)/);
   assert.match(app, /Tambah admin/);
   assert.match(app, /Tambah aturan/);
   assert.match(app, /openEmployeeModal/);
@@ -187,6 +198,10 @@ test("server-renders the standalone mobile attendance page", async () => {
   );
   assert.match(styles, /--primary: #0ea5e9/);
   assert.match(styles, /mobile-footer-nav/);
+  assert.match(styles, /outlet-map-preview/);
+  assert.match(styles, /outlet-map-canvas/);
+  assert.match(styles, /map-radius/);
+  assert.match(styles, /map-pin/);
   assert.match(styles, /mobile-current-time/);
   assert.match(styles, /width: min\(100%, 330px\)/);
   assert.match(styles, /aspect-ratio: 1/);

@@ -24,8 +24,8 @@ type Outlet = {
   id: string;
   name: string;
   address: string;
-  latitude: number;
-  longitude: number;
+  latitude: string;
+  longitude: string;
   radius: number;
   timezone: string;
   status: "Aktif" | "Nonaktif";
@@ -104,8 +104,8 @@ const outletsSeed: Outlet[] = [
     id: "outlet-1",
     name: "Outlet Sudirman",
     address: "Jl. Jend. Sudirman, Jakarta",
-    latitude: -6.2088,
-    longitude: 106.8456,
+    latitude: "-6.2088",
+    longitude: "106.8456",
     radius: 120,
     timezone: "Asia/Jakarta",
     status: "Aktif",
@@ -118,8 +118,8 @@ const outletsSeed: Outlet[] = [
     id: "outlet-2",
     name: "Outlet Bandung",
     address: "Jl. Asia Afrika, Bandung",
-    latitude: -6.9219,
-    longitude: 107.6071,
+    latitude: "-6.9219",
+    longitude: "107.6071",
     radius: 100,
     timezone: "Asia/Jakarta",
     status: "Aktif",
@@ -132,8 +132,8 @@ const outletsSeed: Outlet[] = [
     id: "outlet-3",
     name: "Outlet Bekasi",
     address: "Jl. Ahmad Yani, Bekasi",
-    latitude: -6.2383,
-    longitude: 106.9756,
+    latitude: "-6.2383",
+    longitude: "106.9756",
     radius: 90,
     timezone: "Asia/Jakarta",
     status: "Aktif",
@@ -146,8 +146,8 @@ const outletsSeed: Outlet[] = [
     id: "outlet-4",
     name: "Outlet Depok",
     address: "Jl. Margonda Raya, Depok",
-    latitude: -6.4025,
-    longitude: 106.7942,
+    latitude: "-6.4025",
+    longitude: "106.7942",
     radius: 110,
     timezone: "Asia/Jakarta",
     status: "Aktif",
@@ -160,8 +160,8 @@ const outletsSeed: Outlet[] = [
     id: "outlet-5",
     name: "Outlet Tangerang",
     address: "Jl. BSD Raya, Tangerang",
-    latitude: -6.3016,
-    longitude: 106.6527,
+    latitude: "-6.3016",
+    longitude: "106.6527",
     radius: 130,
     timezone: "Asia/Jakarta",
     status: "Aktif",
@@ -312,8 +312,8 @@ const emptyAdmin: Omit<Admin, "id"> = {
 const emptyOutlet: Omit<Outlet, "id"> = {
   name: "",
   address: "",
-  latitude: -6.2088,
-  longitude: 106.8456,
+  latitude: "-6.2088",
+  longitude: "106.8456",
   radius: 100,
   timezone: "Asia/Jakarta",
   status: "Aktif",
@@ -453,6 +453,28 @@ function distanceMeters(
   return earthRadius * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
 
+function coordinateNumber(value: string) {
+  const parsed = Number(value.trim().replace(",", "."));
+  return Number.isFinite(parsed) ? parsed : 0;
+}
+
+function coordinateIsValid(value: string) {
+  const normalized = value.trim().replace(",", ".");
+  return normalized.length > 0 && Number.isFinite(Number(normalized));
+}
+
+function outletCoordinates(outlet: Pick<Outlet, "latitude" | "longitude">) {
+  return {
+    latitude: coordinateNumber(outlet.latitude),
+    longitude: coordinateNumber(outlet.longitude),
+  };
+}
+
+function coordinatePreviewPercentage(value: number, multiplier: number) {
+  const fraction = Math.abs(value * multiplier) % 1;
+  return 18 + fraction * 64;
+}
+
 function nextId(prefix: string) {
   return `${prefix}-${crypto.randomUUID().slice(0, 8)}`;
 }
@@ -528,6 +550,25 @@ export function AttendanceApp() {
     (item) => item.id === selectedEmployee?.outletId,
   );
   const selectedShift = selectedOutlet?.shifts[selectedEmployee?.shiftKey ?? "shift1"];
+  const outletDraftCoordinatesValid =
+    coordinateIsValid(outletDraft.latitude) && coordinateIsValid(outletDraft.longitude);
+  const outletDraftCoordinates = outletCoordinates(outletDraft);
+  const outletMapPinStyle = {
+    left: `${
+      outletDraftCoordinatesValid
+        ? coordinatePreviewPercentage(outletDraftCoordinates.longitude, 19)
+        : 50
+    }%`,
+    top: `${
+      outletDraftCoordinatesValid
+        ? coordinatePreviewPercentage(outletDraftCoordinates.latitude, 23)
+        : 50
+    }%`,
+  };
+  const outletMapRadiusSize = Math.min(
+    220,
+    Math.max(54, Number.isFinite(outletDraft.radius) ? outletDraft.radius * 1.12 : 54),
+  );
 
   const metrics = useMemo(() => {
     const today = attendance.filter((item) => item.type === "Masuk");
@@ -625,9 +666,10 @@ export function AttendanceApp() {
 
   function simulateAtOutlet() {
     if (!selectedOutlet) return;
+    const coordinates = outletCoordinates(selectedOutlet);
     assessLocation({
-      latitude: selectedOutlet.latitude + 0.00018,
-      longitude: selectedOutlet.longitude + 0.00012,
+      latitude: coordinates.latitude + 0.00018,
+      longitude: coordinates.longitude + 0.00012,
       accuracy: 18,
       timestamp: 1,
     });
@@ -658,11 +700,12 @@ export function AttendanceApp() {
     timestamp: number;
   }) {
     if (!selectedOutlet) return;
+    const coordinates = outletCoordinates(selectedOutlet);
     const distance = distanceMeters(
       position.latitude,
       position.longitude,
-      selectedOutlet.latitude,
-      selectedOutlet.longitude,
+      coordinates.latitude,
+      coordinates.longitude,
     );
     const signals: string[] = [];
     if (distance <= selectedOutlet.radius) signals.push("Koordinat dalam radius outlet");
@@ -1505,13 +1548,13 @@ export function AttendanceApp() {
             <label>
               Latitude
               <input
-                type="number"
-                step="0.000001"
+                inputMode="decimal"
+                placeholder="-6.2088"
                 value={outletDraft.latitude}
                 onChange={(event) =>
                   setOutletDraft({
                     ...outletDraft,
-                    latitude: Number(event.target.value),
+                    latitude: event.target.value,
                   })
                 }
               />
@@ -1519,13 +1562,13 @@ export function AttendanceApp() {
             <label>
               Longitude
               <input
-                type="number"
-                step="0.000001"
+                inputMode="decimal"
+                placeholder="106.8456"
                 value={outletDraft.longitude}
                 onChange={(event) =>
                   setOutletDraft({
                     ...outletDraft,
-                    longitude: Number(event.target.value),
+                    longitude: event.target.value,
                   })
                 }
               />
@@ -1540,6 +1583,36 @@ export function AttendanceApp() {
                 }
               />
             </label>
+            <div className="outlet-map-preview span-two">
+              <div aria-label="Preview maps radius outlet" className="outlet-map-canvas">
+                <span className="map-road map-road-one" />
+                <span className="map-road map-road-two" />
+                <span
+                  className="map-radius"
+                  style={{
+                    height: `${outletMapRadiusSize}px`,
+                    width: `${outletMapRadiusSize}px`,
+                    ...outletMapPinStyle,
+                  }}
+                />
+                <span className="map-pin" style={outletMapPinStyle}>
+                  <span />
+                </span>
+              </div>
+              <div className="outlet-map-copy">
+                <small>Maps outlet</small>
+                <strong>{outletDraft.name || "Titik outlet"}</strong>
+                <span>
+                  Lat {outletDraft.latitude || "-"} · Long{" "}
+                  {outletDraft.longitude || "-"} · Radius {outletDraft.radius || 0} m
+                </span>
+                <p>
+                  {outletDraftCoordinatesValid
+                    ? "Titik dan lingkar radius menyesuaikan input latitude, longitude, dan radius."
+                    : "Isi latitude dan longitude valid agar titik maps bisa ditampilkan."}
+                </p>
+              </div>
+            </div>
             <label>
               Shift 1 masuk
               <input

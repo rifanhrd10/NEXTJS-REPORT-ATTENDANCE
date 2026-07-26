@@ -1322,15 +1322,15 @@ td small {
 }
 
 .mobile-scan-time {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
+  display: grid;
+  justify-items: center;
+  gap: 4px;
   border: 1px solid rgba(125, 211, 252, 0.48);
   border-radius: 18px;
   background: rgba(255, 255, 255, 0.72);
-  padding: 10px 14px;
+  padding: 12px 14px;
   box-shadow: 0 10px 24px rgba(14, 165, 233, 0.08);
+  text-align: center;
 }
 
 .mobile-scan-time span {
@@ -1341,7 +1341,7 @@ td small {
 
 .mobile-scan-time strong {
   color: var(--primary-dark);
-  font-size: 18px;
+  font-size: 24px;
   font-weight: 900;
   letter-spacing: 0.02em;
   white-space: nowrap;

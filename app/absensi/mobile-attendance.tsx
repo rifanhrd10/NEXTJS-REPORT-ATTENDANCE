@@ -723,8 +723,8 @@ export function MobileAttendance() {
               ))}
             </div>
             <div className="mobile-scan-time">
-              <span>{currentDateLabel}</span>
               <strong>{currentTimeLabel}</strong>
+              <span>{currentDateLabel}</span>
             </div>
             <div className="mobile-camera">
               <video ref={videoRef} autoPlay muted playsInline />

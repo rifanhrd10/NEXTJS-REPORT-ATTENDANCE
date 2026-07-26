@@ -120,7 +120,6 @@ test("server-renders the standalone mobile attendance page", async () => {
   assert.match(mobileApp, /Sudah absen masuk, lanjut absen pulang/);
   assert.match(mobileApp, /setMode\("Pulang"\)/);
   assert.match(mobileApp, /disabled=\{!canSubmit\}/);
-  assert.match(mobileApp, /dateLabel/);
   assert.match(mobileApp, /attendanceTimeLabel/);
   assert.match(mobileApp, /liveClockLabel/);
   assert.match(mobileApp, /currentTimeLabel/);
@@ -163,6 +162,8 @@ test("server-renders the standalone mobile attendance page", async () => {
   assert.doesNotMatch(mobileApp, /mobile-avatar/);
   assert.doesNotMatch(mobileApp, />\\s*DP\\s*</);
   assert.doesNotMatch(mobileApp, /mobile-menu-card/);
+  assert.doesNotMatch(mobileApp, /mobile-shift-card/);
+  assert.doesNotMatch(mobileApp, /function dateLabel/);
   assert.doesNotMatch(mobileApp, /Menu Absensi/);
   assert.match(mobileApp, /Presensi Masuk/);
   assert.match(mobileApp, /Riwayat/);

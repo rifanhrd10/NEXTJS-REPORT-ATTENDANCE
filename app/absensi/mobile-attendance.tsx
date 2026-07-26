@@ -72,16 +72,6 @@ function nowLabel() {
   }).format(new Date());
 }
 
-function dateLabel() {
-  return new Intl.DateTimeFormat("id-ID", {
-    weekday: "long",
-    day: "2-digit",
-    month: "long",
-    year: "numeric",
-    timeZone: "Asia/Jakarta",
-  }).format(new Date());
-}
-
 function compactDateLabel() {
   return new Intl.DateTimeFormat("id-ID", {
     day: "2-digit",
@@ -693,12 +683,6 @@ export function MobileAttendance() {
                 <h1>{employeeProfile.name}</h1>
               </div>
             </header>
-
-            <article className="mobile-shift-card">
-              <span>{employeeProfile.outlet}</span>
-              <h2>{dateLabel()}</h2>
-              <p>{attendanceTimeLabel}</p>
-            </article>
 
             <div className="mobile-segment">
               {(["Masuk", "Pulang"] as const).map((item) => (

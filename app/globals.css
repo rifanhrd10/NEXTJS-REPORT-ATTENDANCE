@@ -907,7 +907,6 @@ td small {
 
 .mobile-login-copy h1,
 .mobile-header h1,
-.mobile-shift-card h2,
 .mobile-success-screen h1 {
   margin: 0;
   letter-spacing: 0;
@@ -983,33 +982,6 @@ td small {
 .mobile-header h1 {
   margin-top: 4px;
   font-size: 22px;
-}
-
-.mobile-shift-card {
-  display: grid;
-  gap: 4px;
-  border-radius: 22px;
-  padding: 18px;
-  background:
-    linear-gradient(135deg, rgba(255, 255, 255, 0.16), transparent),
-    #0284c7;
-  color: #ffffff;
-  box-shadow: 0 16px 34px rgba(3, 105, 161, 0.2);
-}
-
-.mobile-shift-card span {
-  color: #e0f2fe;
-}
-
-.mobile-shift-card h2 {
-  font-size: 22px;
-  line-height: 1.22;
-}
-
-.mobile-shift-card p {
-  margin: 0;
-  font-size: 16px;
-  font-weight: 900;
 }
 
 .mobile-home-card {

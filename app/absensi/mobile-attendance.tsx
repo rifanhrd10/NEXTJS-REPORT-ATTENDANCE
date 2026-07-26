@@ -31,6 +31,12 @@ type MobileOutletProfile = {
   outletLng: number;
   radius: number;
 };
+type LocationSnapshot = {
+  latitude: number;
+  longitude: number;
+  accuracy: number;
+  distance: number;
+};
 
 const MEDIAPIPE_WASM_URL =
   "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.35/wasm";
@@ -182,6 +188,9 @@ export function MobileAttendance() {
   const [checkInAt, setCheckInAt] = useState<Date | null>(null);
   const [checkOutAt, setCheckOutAt] = useState<Date | null>(null);
   const [outletProfile, setOutletProfile] = useState(() => readMobileOutletProfile());
+  const [locationSnapshot, setLocationSnapshot] = useState<LocationSnapshot | null>(
+    null,
+  );
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const faceScanTimerRef = useRef<number | null>(null);
@@ -190,7 +199,7 @@ export function MobileAttendance() {
 
   const facePassed = cameraReady && faceDetected;
   const locationPassed =
-    distance !== null && distance <= outletProfile.radius;
+    locationSnapshot !== null && distance !== null && distance <= outletProfile.radius;
   const attendanceComplete = attendancePhase === "sudah_pulang";
   const canSubmit = facePassed && locationPassed && !attendanceComplete;
   const phaseLabel =
@@ -425,6 +434,7 @@ export function MobileAttendance() {
     setFaceDetected(false);
     setFaceStatus("Mencari wajah...");
     setDistance(null);
+    setLocationSnapshot(null);
     setLocationStatus("Mengambil lokasi otomatis...");
     locationRequestKeyRef.current = "";
     setStep("home");
@@ -447,6 +457,12 @@ export function MobileAttendance() {
           ),
         );
         setDistance(measuredDistance);
+        setLocationSnapshot({
+          accuracy: Math.round(position.coords.accuracy),
+          distance: measuredDistance,
+          latitude: position.coords.latitude,
+          longitude: position.coords.longitude,
+        });
         setLocationStatus(
           measuredDistance <= outletProfile.radius
             ? `Valid dalam radius, ${measuredDistance} m dari outlet.`
@@ -466,8 +482,40 @@ export function MobileAttendance() {
     if (locationRequestKeyRef.current === requestKey) return;
     locationRequestKeyRef.current = requestKey;
     setDistance(null);
+    setLocationSnapshot(null);
     requestLocation();
   }, [outletProfile.outletLat, outletProfile.outletLng, outletProfile.radius, requestLocation, step]);
+
+  function captureFacePhoto() {
+    const video = videoRef.current;
+    if (!video || !video.videoWidth || !video.videoHeight) return "";
+
+    const canvas = document.createElement("canvas");
+    const size = 360;
+    const sourceSize = Math.min(video.videoWidth, video.videoHeight);
+    const sourceX = (video.videoWidth - sourceSize) / 2;
+    const sourceY = (video.videoHeight - sourceSize) / 2;
+    const context = canvas.getContext("2d");
+    if (!context) return "";
+
+    canvas.width = size;
+    canvas.height = size;
+    context.translate(size, 0);
+    context.scale(-1, 1);
+    context.drawImage(
+      video,
+      sourceX,
+      sourceY,
+      sourceSize,
+      sourceSize,
+      0,
+      0,
+      size,
+      size,
+    );
+
+    return canvas.toDataURL("image/jpeg", 0.72);
+  }
 
   function submitAttendance() {
     if (attendanceComplete) {
@@ -481,6 +529,17 @@ export function MobileAttendance() {
       return;
     }
     const submittedDate = new Date();
+    const facePhoto = captureFacePhoto();
+    const locationEvidence = locationSnapshot
+      ? {
+          accuracy: locationSnapshot.accuracy,
+          distance: locationSnapshot.distance,
+          latitude: locationSnapshot.latitude,
+          longitude: locationSnapshot.longitude,
+          outletLatitude: outletProfile.outletLat,
+          outletLongitude: outletProfile.outletLng,
+        }
+      : {};
     setSubmittedAt(nowLabel());
     setSubmittedMode(mode);
     if (mode === "Masuk") {
@@ -498,8 +557,10 @@ export function MobileAttendance() {
         deduction: 0,
         status: "Tepat waktu",
         faceStatus: "Wajah valid",
-        locationStatus: "Dalam radius",
+        locationStatus: locationStatus,
         antiSpoofScore: 95,
+        facePhoto,
+        ...locationEvidence,
       });
     } else {
       setCheckOutAt(submittedDate);
@@ -515,8 +576,10 @@ export function MobileAttendance() {
         deduction: 0,
         status: "Tepat waktu",
         faceStatus: "Wajah valid",
-        locationStatus: "Dalam radius",
+        locationStatus: locationStatus,
         antiSpoofScore: 95,
+        facePhoto,
+        ...locationEvidence,
       });
     }
     setStep("success");

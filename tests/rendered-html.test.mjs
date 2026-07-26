@@ -68,6 +68,10 @@ test("attendance app includes requested product modules", async () => {
     new URL("../app/demo-outlet-storage.ts", import.meta.url),
     "utf8",
   );
+  const attendanceStorage = await readFile(
+    new URL("../app/demo-attendance-storage.ts", import.meta.url),
+    "utf8",
+  );
 
   assert.match(app, /Data karyawan/);
   assert.match(app, /Outlet dan dua shift/);
@@ -117,6 +121,13 @@ test("attendance app includes requested product modules", async () => {
   assert.match(app, /Outlet/);
   assert.match(app, /Pulang Cepat/);
   assert.match(app, /Keterangan/);
+  assert.match(app, /Bukti In/);
+  assert.match(app, /Bukti Out/);
+  assert.match(app, /AttendanceEvidence/);
+  assert.match(app, /attendance-evidence/);
+  assert.match(app, /evidenceLocationLabel/);
+  assert.match(attendanceStorage, /facePhoto/);
+  assert.match(attendanceStorage, /outletLatitude/);
   assert.match(app, /CrudModalShell/);
   assert.match(app, /Form data/);
   assert.match(app, /Tambah karyawan/);
@@ -198,8 +209,12 @@ test("server-renders the standalone mobile attendance page", async () => {
   assert.match(mobileApp, /readMobileOutletProfile/);
   assert.match(mobileApp, /outletProfile/);
   assert.match(mobileApp, /locationRequestKeyRef/);
-  assert.doesNotMatch(mobileApp, /locationSnapshot/);
+  assert.match(mobileApp, /locationSnapshot/);
   assert.doesNotMatch(mobileApp, /coordinateLabel/);
+  assert.match(mobileApp, /captureFacePhoto/);
+  assert.match(mobileApp, /canvas\.toDataURL\("image\/jpeg", 0\.72\)/);
+  assert.match(mobileApp, /facePhoto/);
+  assert.match(mobileApp, /outletLatitude/);
   assert.match(mobileApp, /DEMO_OUTLETS_STORAGE_KEY/);
   assert.match(mobileApp, /DEMO_OUTLETS_CHANGED_EVENT/);
   assert.match(mobileApp, /Mencari wajah/);
@@ -286,6 +301,8 @@ test("server-renders the standalone mobile attendance page", async () => {
   assert.match(styles, /--primary: #0ea5e9/);
   assert.match(styles, /mobile-footer-nav/);
   assert.match(styles, /outlet-location-tools/);
+  assert.match(styles, /attendance-evidence/);
+  assert.match(styles, /evidence-empty/);
   assert.match(styles, /min-height: 84px/);
   assert.doesNotMatch(styles, /mobile-check-grid small/);
   assert.doesNotMatch(styles, /mobile-check-grid article::before/);

@@ -14,6 +14,13 @@ export type DemoAttendanceRecord = {
   faceStatus: string;
   locationStatus: string;
   antiSpoofScore: number;
+  facePhoto?: string;
+  latitude?: number;
+  longitude?: number;
+  accuracy?: number;
+  distance?: number;
+  outletLatitude?: number;
+  outletLongitude?: number;
 };
 
 export function readDemoAttendanceRecords() {

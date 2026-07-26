@@ -101,6 +101,13 @@ type AttendanceRecord = {
   faceStatus: string;
   locationStatus: string;
   antiSpoofScore: number;
+  facePhoto?: string;
+  latitude?: number;
+  longitude?: number;
+  accuracy?: number;
+  distance?: number;
+  outletLatitude?: number;
+  outletLongitude?: number;
 };
 
 type LocationCheck = {
@@ -522,6 +529,21 @@ function statusTone(status: string) {
     return "warn";
   }
   return "good";
+}
+
+function evidenceLocationLabel(record?: AttendanceRecord) {
+  if (
+    !record ||
+    typeof record.latitude !== "number" ||
+    typeof record.longitude !== "number"
+  ) {
+    return "-";
+  }
+
+  const distance = typeof record.distance === "number"
+    ? ` · ${Math.round(record.distance)} m`
+    : "";
+  return `${record.latitude.toFixed(6)}, ${record.longitude.toFixed(6)}${distance}`;
 }
 
 function storedDemoRecordsForAdmin() {
@@ -2209,9 +2231,11 @@ function AttendanceReport({
         return {
           date: day.label,
           earlyLeaveMinutes: null,
+          inRecord: undefined,
           inTime: "-",
           lateMinutes: null,
           note: "Belum ada absensi",
+          outRecord: undefined,
           outletName: "-",
           outTime: "-",
         };
@@ -2255,9 +2279,11 @@ function AttendanceReport({
       return {
         date: day.label,
         earlyLeaveMinutes,
+        inRecord,
         inTime: clockOnlyLabel(inRecord?.time),
         lateMinutes,
         note,
+        outRecord,
         outletName: outlet?.name ?? "-",
         outTime: clockOnlyLabel(outRecord?.time),
       };
@@ -2319,9 +2345,11 @@ function AttendanceReport({
           date: dateOnlyLabel(baseRecord.time),
           dateSort: dateKey(baseRecord.time),
           employeeName: employee?.name ?? "-",
+          inRecord,
           inTime: clockOnlyLabel(inRecord?.time),
           lateMinutes,
           note,
+          outRecord,
           outTime: clockOnlyLabel(outRecord?.time),
           earlyLeaveMinutes,
         };
@@ -2415,7 +2443,9 @@ function AttendanceReport({
                   <th>Tanggal</th>
                   <th>Outlet</th>
                   <th>In</th>
+                  <th>Bukti In</th>
                   <th>Out</th>
+                  <th>Bukti Out</th>
                   <th>Telat</th>
                   <th>Pulang Cepat</th>
                   <th>Keterangan</th>
@@ -2427,7 +2457,13 @@ function AttendanceReport({
                     <td>{row.date}</td>
                     <td>{row.outletName}</td>
                     <td>{row.inTime}</td>
+                    <td>
+                      <AttendanceEvidence record={row.inRecord} />
+                    </td>
                     <td>{row.outTime}</td>
+                    <td>
+                      <AttendanceEvidence record={row.outRecord} />
+                    </td>
                     <td>{row.lateMinutes === null ? "-" : `${row.lateMinutes} menit`}</td>
                     <td>
                       {row.earlyLeaveMinutes === null
@@ -2475,7 +2511,9 @@ function AttendanceReport({
                     <th>Karyawan</th>
                     <th>Tanggal</th>
                     <th>In</th>
+                    <th>Bukti In</th>
                     <th>Out</th>
+                    <th>Bukti Out</th>
                     <th>Telat</th>
                     <th>Pulang Cepat</th>
                     <th>Keterangan</th>
@@ -2488,7 +2526,13 @@ function AttendanceReport({
                         <td>{row.employeeName}</td>
                         <td>{row.date}</td>
                         <td>{row.inTime}</td>
+                        <td>
+                          <AttendanceEvidence record={row.inRecord} />
+                        </td>
                         <td>{row.outTime}</td>
+                        <td>
+                          <AttendanceEvidence record={row.outRecord} />
+                        </td>
                         <td>{row.lateMinutes} menit</td>
                         <td>
                           {row.earlyLeaveMinutes === null
@@ -2504,7 +2548,7 @@ function AttendanceReport({
                     ))
                   ) : (
                     <tr>
-                      <td colSpan={7}>
+                      <td colSpan={9}>
                         Belum ada data absensi untuk outlet ini.
                       </td>
                     </tr>
@@ -2516,6 +2560,22 @@ function AttendanceReport({
         </>
       ) : null}
     </section>
+  );
+}
+
+function AttendanceEvidence({ record }: { record?: AttendanceRecord }) {
+  if (!record?.facePhoto && evidenceLocationLabel(record) === "-") {
+    return <span className="evidence-empty">-</span>;
+  }
+
+  return (
+    <div className="attendance-evidence">
+      {record.facePhoto ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img alt={`Foto absensi ${record.type}`} src={record.facePhoto} />
+      ) : null}
+      <small>{evidenceLocationLabel(record)}</small>
+    </div>
   );
 }
 

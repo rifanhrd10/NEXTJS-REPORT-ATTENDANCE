@@ -495,6 +495,33 @@ small {
   line-height: 1;
 }
 
+.attendance-evidence {
+  display: grid;
+  gap: 6px;
+  min-width: 128px;
+}
+
+.attendance-evidence img {
+  width: 58px;
+  height: 58px;
+  border: 1px solid rgba(14, 165, 233, 0.22);
+  border-radius: 12px;
+  object-fit: cover;
+  background: #e0f2fe;
+}
+
+.attendance-evidence small {
+  color: #526173;
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 1.35;
+}
+
+.evidence-empty {
+  color: var(--muted);
+  font-weight: 800;
+}
+
 .camera-box {
   position: relative;
   display: grid;

@@ -500,6 +500,13 @@ function storedDemoRecordsForAdmin() {
   }));
 }
 
+const ADMIN_SESSION_STORAGE_KEY = "attendance-admin-session";
+
+type AdminSession = {
+  email: string;
+  loggedAt: string;
+};
+
 export function AttendanceApp() {
   const [isLoggedIn, setIsLoggedIn] = useState(false);
   const [activeTab, setActiveTab] = useState("dashboard");
@@ -602,6 +609,37 @@ export function AttendanceApp() {
   }, []);
 
   useEffect(() => {
+    const restoreAdminSession = window.setTimeout(() => {
+      const savedSession = window.localStorage.getItem(ADMIN_SESSION_STORAGE_KEY);
+      if (!savedSession) return;
+
+      try {
+        const parsedSession = JSON.parse(savedSession) as Partial<AdminSession>;
+        if (typeof parsedSession.email !== "string") {
+          throw new Error("Invalid admin session");
+        }
+        const admin = admins.find(
+          (item) =>
+            item.email.toLowerCase() === parsedSession.email?.toLowerCase() &&
+            item.status === "Aktif",
+        );
+        if (!admin) {
+          window.localStorage.removeItem(ADMIN_SESSION_STORAGE_KEY);
+          setIsLoggedIn(false);
+          return;
+        }
+        setLoginEmail(admin.email);
+        setIsLoggedIn(true);
+      } catch {
+        window.localStorage.removeItem(ADMIN_SESSION_STORAGE_KEY);
+        setIsLoggedIn(false);
+      }
+    }, 0);
+
+    return () => window.clearTimeout(restoreAdminSession);
+  }, [admins]);
+
+  useEffect(() => {
     function syncDemoAttendance() {
       setAttendance(
         mergeDemoAttendanceRecords(attendanceSeed, storedDemoRecordsForAdmin()),
@@ -634,7 +672,20 @@ export function AttendanceApp() {
       return;
     }
     setLoginError("");
+    window.localStorage.setItem(
+      ADMIN_SESSION_STORAGE_KEY,
+      JSON.stringify({
+        email: admin.email,
+        loggedAt: new Date().toISOString(),
+      } satisfies AdminSession),
+    );
     setIsLoggedIn(true);
+  }
+
+  function handleLogout() {
+    window.localStorage.removeItem(ADMIN_SESSION_STORAGE_KEY);
+    setIsLoggedIn(false);
+    setActiveTab("dashboard");
   }
 
   async function startCamera() {
@@ -1023,7 +1074,7 @@ export function AttendanceApp() {
             Link Absensi
           </a>
         </nav>
-        <button className="ghost-button" onClick={() => setIsLoggedIn(false)} type="button">
+        <button className="ghost-button" onClick={handleLogout} type="button">
           Keluar
         </button>
       </aside>

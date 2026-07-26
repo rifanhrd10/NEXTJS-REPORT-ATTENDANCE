@@ -90,6 +90,12 @@ test("attendance app includes requested product modules", async () => {
   assert.doesNotMatch(app, /longitude: Number\(event\.target\.value\)/);
   assert.match(app, /Tambah admin/);
   assert.match(app, /Tambah aturan/);
+  assert.match(app, /ADMIN_SESSION_STORAGE_KEY/);
+  assert.match(app, /attendance-admin-session/);
+  assert.match(app, /localStorage\.setItem\(\s*ADMIN_SESSION_STORAGE_KEY/);
+  assert.match(app, /localStorage\.removeItem\(ADMIN_SESSION_STORAGE_KEY/);
+  assert.match(app, /function handleLogout/);
+  assert.doesNotMatch(app, /onClick=\{\(\) => setIsLoggedIn\(false\)\}/);
   assert.match(app, /openEmployeeModal/);
   assert.match(app, /openOutletModal/);
   assert.match(app, /openAdminModal/);

@@ -7,9 +7,13 @@ import {
   writeDemoAttendanceRecord,
 } from "../demo-attendance-storage";
 
-type MobileStep = "login" | "menu" | "home" | "success";
+type MobileStep = "login" | "menu" | "home" | "history" | "success";
 type AttendanceMode = "Masuk" | "Pulang";
 type AttendancePhase = "belum_masuk" | "sudah_masuk" | "sudah_pulang";
+type FooterMenu = {
+  icon: "home" | "attendance" | "history" | "logout";
+  label: string;
+};
 type MediaPipeFaceDetector = {
   detectForVideo: (
     source: HTMLVideoElement,
@@ -26,6 +30,7 @@ const DEMO_EMPLOYEE_ID = "emp-1";
 const DEMO_OUTLET_ID = "outlet-1";
 const DEMO_SHIFT_KEY = "shift1";
 const DEMO_WORK_DATE = "2026-07-24";
+const MOBILE_SESSION_KEY = "attendance-control-mobile-session";
 
 const employeeProfile = {
   name: "Dina Prameswari",
@@ -206,6 +211,20 @@ export function MobileAttendance() {
   }, []);
 
   useEffect(() => {
+    if (window.localStorage.getItem(MOBILE_SESSION_KEY) !== employeeProfile.code) {
+      return;
+    }
+
+    const restoreTimer = window.setTimeout(() => {
+      setLoginError("");
+      setStep("menu");
+      setNote("Masuk sudah tercatat. Klik Presensi untuk absen pulang.");
+    }, 0);
+
+    return () => window.clearTimeout(restoreTimer);
+  }, []);
+
+  useEffect(() => {
     const syncTimer = window.setTimeout(() => {
       const storedRecords = readDemoAttendanceRecords().filter(
         (record) => record.employeeId === DEMO_EMPLOYEE_ID,
@@ -263,6 +282,17 @@ export function MobileAttendance() {
     void startFaceDetectionLoop();
   }, [startFaceDetectionLoop, step]);
 
+  function stopCamera() {
+    if (faceScanTimerRef.current) {
+      window.clearInterval(faceScanTimerRef.current);
+      faceScanTimerRef.current = null;
+    }
+    streamRef.current?.getTracks().forEach((track) => track.stop());
+    streamRef.current = null;
+    setCameraReady(false);
+    setFaceDetected(false);
+  }
+
   function handleLogin(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (
@@ -273,12 +303,21 @@ export function MobileAttendance() {
       return;
     }
     setLoginError("");
+    window.localStorage.setItem(MOBILE_SESSION_KEY, employeeProfile.code);
     setStep("menu");
     setNote(
       attendancePhase === "sudah_masuk"
         ? "Masuk sudah tercatat. Klik Presensi untuk absen pulang."
-        : "Pilih menu Presensi untuk mulai absen.",
+        : "Pilih menu Absensi untuk mulai absen.",
     );
+  }
+
+  function logout() {
+    window.localStorage.removeItem(MOBILE_SESSION_KEY);
+    stopCamera();
+    setStep("login");
+    setLoginError("");
+    setNote("Login untuk melanjutkan absensi hari ini.");
   }
 
   function openPresence() {
@@ -421,6 +460,49 @@ export function MobileAttendance() {
     setNote("Absensi hari ini sudah lengkap.");
   }
 
+  const footerMenus: FooterMenu[] = [
+    { icon: "home", label: "Home" },
+    { icon: "attendance", label: "Absensi" },
+    { icon: "history", label: "Riwayat" },
+    { icon: "logout", label: "Logout" },
+  ];
+
+  function renderFooterMenu() {
+    if (step === "login" || step === "success") return null;
+
+    return (
+      <nav className="mobile-footer-nav" aria-label="Menu absensi">
+        {footerMenus.map((item) => {
+          const active =
+            (item.icon === "home" && step === "menu") ||
+            (item.icon === "attendance" && step === "home") ||
+            (item.icon === "history" && step === "history");
+
+          return (
+            <button
+              aria-current={active ? "page" : undefined}
+              className={active ? "active" : ""}
+              key={item.label}
+              onClick={() => {
+                if (item.icon === "home") setStep("menu");
+                if (item.icon === "attendance") openPresence();
+                if (item.icon === "history") setStep("history");
+                if (item.icon === "logout") logout();
+              }}
+              type="button"
+            >
+              <span
+                aria-hidden="true"
+                className={`mobile-nav-icon ${item.icon}`}
+              />
+              <span>{item.label}</span>
+            </button>
+          );
+        })}
+      </nav>
+    );
+  }
+
   return (
     <main className="mobile-attendance-page">
       <section className="phone-frame" aria-label="Aplikasi absensi mobile">
@@ -477,16 +559,16 @@ export function MobileAttendance() {
                 <span>Halo,</span>
                 <h1>{employeeProfile.name}</h1>
               </div>
-              <button
-                aria-label="Keluar"
-                className="mobile-logout-button"
-                onClick={() => setStep("login")}
-                title="Keluar"
-                type="button"
-              >
-                <span aria-hidden="true" className="logout-icon" />
-              </button>
             </header>
+
+            <section className="mobile-home-card">
+              <span>{compactDateLabel()}</span>
+              <h2>{employeeProfile.outlet}</h2>
+              <p>{phaseLabel}</p>
+              <div>
+                <strong>{attendanceTimeLabel}</strong>
+              </div>
+            </section>
 
             <button
               className="mobile-presence-menu"
@@ -500,7 +582,17 @@ export function MobileAttendance() {
                   ? "Presensi Selesai"
                   : "Presensi Masuk"}
             </button>
+          </section>
+        ) : null}
 
+        {step === "history" ? (
+          <section className="mobile-menu-screen">
+            <header className="mobile-header">
+              <div>
+                <span>Riwayat</span>
+                <h1>Absensi Saya</h1>
+              </div>
+            </header>
             <section className="mobile-history-card">
               <div className="mobile-history-heading">
                 <div>
@@ -538,15 +630,6 @@ export function MobileAttendance() {
                 <span>Halo,</span>
                 <h1>{employeeProfile.name}</h1>
               </div>
-              <button
-                aria-label="Keluar"
-                className="mobile-logout-button"
-                onClick={() => setStep("login")}
-                title="Keluar"
-                type="button"
-              >
-                <span aria-hidden="true" className="logout-icon" />
-              </button>
             </header>
 
             <article className="mobile-shift-card">
@@ -639,6 +722,8 @@ export function MobileAttendance() {
             </button>
           </section>
         ) : null}
+
+        {renderFooterMenu()}
       </section>
     </main>
   );

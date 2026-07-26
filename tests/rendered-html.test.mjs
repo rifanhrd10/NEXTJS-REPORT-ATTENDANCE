@@ -133,12 +133,25 @@ test("server-renders the standalone mobile attendance page", async () => {
   assert.match(mobileApp, /useState<AttendancePhase>\("sudah_masuk"\)/);
   assert.match(mobileApp, /Masuk sudah tercatat/);
   assert.match(mobileApp, /Presensi Pulang/);
-  assert.match(mobileApp, /MobileStep = "login" \| "menu" \| "home" \| "success"/);
+  assert.match(
+    mobileApp,
+    /MobileStep = "login" \| "menu" \| "home" \| "history" \| "success"/,
+  );
   assert.match(mobileApp, /setStep\("menu"\)/);
   assert.match(mobileApp, /openPresence/);
-  assert.match(mobileApp, /aria-label="Keluar"/);
-  assert.match(mobileApp, /mobile-logout-button/);
-  assert.match(mobileApp, /logout-icon/);
+  assert.match(mobileApp, /MOBILE_SESSION_KEY/);
+  assert.match(mobileApp, /localStorage\.setItem\(MOBILE_SESSION_KEY/);
+  assert.match(mobileApp, /localStorage\.removeItem\(MOBILE_SESSION_KEY/);
+  assert.match(mobileApp, /mobile-footer-nav/);
+  assert.match(mobileApp, /FooterMenu/);
+  assert.match(mobileApp, /label: "Home"/);
+  assert.match(mobileApp, /label: "Absensi"/);
+  assert.match(mobileApp, /label: "Riwayat"/);
+  assert.match(mobileApp, /label: "Logout"/);
+  assert.match(mobileApp, /setStep\("history"\)/);
+  assert.match(mobileApp, /mobile-nav-icon/);
+  assert.doesNotMatch(mobileApp, /mobile-logout-button/);
+  assert.doesNotMatch(mobileApp, /logout-icon/);
   assert.doesNotMatch(mobileApp, /mobile-avatar/);
   assert.doesNotMatch(mobileApp, />\\s*DP\\s*</);
   assert.doesNotMatch(mobileApp, /mobile-menu-card/);
@@ -155,4 +168,13 @@ test("server-renders the standalone mobile attendance page", async () => {
     mobileApp,
     /Jl\. Jend\. Sudirman|shiftTime|Deteksi wajah tidak didukung browser ini|Wajah sudah terdeteksi otomatis|setFaceDetected\(true\)|Ambil GPS|onClick=\{startCamera\}|onClick=\{getLocation\}/,
   );
+
+  const styles = await readFile(
+    new URL("../app/globals.css", import.meta.url),
+    "utf8",
+  );
+  assert.match(styles, /--primary: #0ea5e9/);
+  assert.match(styles, /mobile-footer-nav/);
+  assert.match(styles, /mobile-nav-icon\.home/);
+  assert.match(styles, /mobile-nav-icon\.logout/);
 });

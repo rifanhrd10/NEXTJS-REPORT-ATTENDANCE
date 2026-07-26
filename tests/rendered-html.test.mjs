@@ -301,6 +301,9 @@ test("server-renders the standalone mobile attendance page", async () => {
   assert.match(styles, /width: min\(100%, 344px\)/);
   assert.match(styles, /aspect-ratio: 1/);
   assert.match(styles, /border-radius: 26px/);
+  assert.match(styles, /clip-path: inset\(0 round 26px\)/);
+  assert.match(styles, /border-radius: inherit/);
+  assert.match(styles, /-webkit-mask-image: -webkit-radial-gradient/);
   assert.doesNotMatch(styles, /\.mobile-camera::before/);
   assert.doesNotMatch(styles, /\.mobile-camera::after/);
   assert.doesNotMatch(styles, /0 0 0 10px/);

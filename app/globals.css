@@ -1045,7 +1045,8 @@ td small {
   font-weight: 800;
 }
 
-.mobile-home-card div {
+.mobile-current-time,
+.mobile-attendance-time {
   display: inline-flex;
   width: fit-content;
   border-radius: 999px;
@@ -1053,6 +1054,30 @@ td small {
   padding: 8px 12px;
   color: #ffffff;
   font-size: 13px;
+}
+
+.mobile-current-time {
+  display: grid;
+  width: 100%;
+  gap: 2px;
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.2);
+  padding: 12px 14px;
+}
+
+.mobile-current-time small {
+  color: #dff6ff;
+  font-size: 11px;
+  font-weight: 900;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+
+.mobile-current-time strong {
+  color: #ffffff;
+  font-size: 32px;
+  line-height: 1;
+  letter-spacing: 0.02em;
 }
 
 .mobile-presence-menu {

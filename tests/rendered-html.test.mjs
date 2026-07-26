@@ -122,6 +122,9 @@ test("server-renders the standalone mobile attendance page", async () => {
   assert.match(mobileApp, /disabled=\{!canSubmit\}/);
   assert.match(mobileApp, /dateLabel/);
   assert.match(mobileApp, /attendanceTimeLabel/);
+  assert.match(mobileApp, /liveClockLabel/);
+  assert.match(mobileApp, /currentTimeLabel/);
+  assert.match(mobileApp, /Jam Saat Ini/);
   assert.match(mobileApp, /checkInAt/);
   assert.match(mobileApp, /checkOutAt/);
   assert.match(mobileApp, /DEMO_CHECK_IN_AT_ISO/);
@@ -175,6 +178,7 @@ test("server-renders the standalone mobile attendance page", async () => {
   );
   assert.match(styles, /--primary: #0ea5e9/);
   assert.match(styles, /mobile-footer-nav/);
+  assert.match(styles, /mobile-current-time/);
   assert.match(styles, /position: absolute/);
   assert.match(styles, /min-height: 86px/);
   assert.match(styles, /height: 100dvh/);

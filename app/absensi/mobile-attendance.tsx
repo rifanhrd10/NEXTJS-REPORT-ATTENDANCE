@@ -102,11 +102,21 @@ function clockLabel(value: Date | null) {
   }).format(value);
 }
 
+function liveClockLabel(value: Date) {
+  return new Intl.DateTimeFormat("id-ID", {
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    timeZone: "Asia/Jakarta",
+  }).format(value);
+}
+
 export function MobileAttendance() {
   const [step, setStep] = useState<MobileStep>("login");
   const [employeeCode, setEmployeeCode] = useState(employeeProfile.code);
   const [birthDate, setBirthDate] = useState(employeeProfile.birthDate);
   const [loginError, setLoginError] = useState("");
+  const [currentTime, setCurrentTime] = useState(() => new Date());
   const [mode, setMode] = useState<AttendanceMode>("Pulang");
   const [attendancePhase, setAttendancePhase] =
     useState<AttendancePhase>("sudah_masuk");
@@ -140,6 +150,7 @@ export function MobileAttendance() {
         ? "Sudah absen masuk, lanjut absen pulang"
         : "Absensi hari ini sudah lengkap";
   const attendanceTimeLabel = `Masuk ${clockLabel(checkInAt)} - Pulang ${clockLabel(checkOutAt)}`;
+  const currentTimeLabel = liveClockLabel(currentTime);
   const attendanceRows = [
     {
       date: compactDateLabel(),
@@ -208,6 +219,14 @@ export function MobileAttendance() {
       }
       streamRef.current?.getTracks().forEach((track) => track.stop());
     };
+  }, []);
+
+  useEffect(() => {
+    const clockTimer = window.setInterval(() => {
+      setCurrentTime(new Date());
+    }, 1000);
+
+    return () => window.clearInterval(clockTimer);
   }, []);
 
   useEffect(() => {
@@ -564,8 +583,12 @@ export function MobileAttendance() {
             <section className="mobile-home-card">
               <span>{compactDateLabel()}</span>
               <h2>{employeeProfile.outlet}</h2>
+              <div className="mobile-current-time">
+                <small>Jam Saat Ini</small>
+                <strong>{currentTimeLabel}</strong>
+              </div>
               <p>{phaseLabel}</p>
-              <div>
+              <div className="mobile-attendance-time">
                 <strong>{attendanceTimeLabel}</strong>
               </div>
             </section>

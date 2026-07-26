@@ -1321,6 +1321,32 @@ td small {
   opacity: 0.62;
 }
 
+.mobile-scan-time {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  border: 1px solid rgba(125, 211, 252, 0.48);
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.72);
+  padding: 10px 14px;
+  box-shadow: 0 10px 24px rgba(14, 165, 233, 0.08);
+}
+
+.mobile-scan-time span {
+  color: #5f7185;
+  font-size: 12px;
+  font-weight: 900;
+}
+
+.mobile-scan-time strong {
+  color: var(--primary-dark);
+  font-size: 18px;
+  font-weight: 900;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+
 .mobile-camera {
   position: relative;
   display: grid;

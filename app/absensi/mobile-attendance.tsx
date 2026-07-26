@@ -152,6 +152,16 @@ function liveClockLabel(value: Date) {
   }).format(value);
 }
 
+function scanDateLabel(value: Date) {
+  return new Intl.DateTimeFormat("id-ID", {
+    weekday: "long",
+    day: "2-digit",
+    month: "long",
+    year: "numeric",
+    timeZone: "Asia/Jakarta",
+  }).format(value);
+}
+
 export function MobileAttendance() {
   const [step, setStep] = useState<MobileStep>("login");
   const [employeeCode, setEmployeeCode] = useState(employeeProfile.code);
@@ -191,6 +201,7 @@ export function MobileAttendance() {
         : "Absensi hari ini sudah lengkap";
   const attendanceTimeLabel = `Masuk ${clockLabel(checkInAt)} - Pulang ${clockLabel(checkOutAt)}`;
   const currentTimeLabel = liveClockLabel(currentTime);
+  const currentDateLabel = scanDateLabel(currentTime);
   const attendanceRows = [
     {
       date: compactDateLabel(),
@@ -710,6 +721,10 @@ export function MobileAttendance() {
                   {item}
                 </button>
               ))}
+            </div>
+            <div className="mobile-scan-time">
+              <span>{currentDateLabel}</span>
+              <strong>{currentTimeLabel}</strong>
             </div>
             <div className="mobile-camera">
               <video ref={videoRef} autoPlay muted playsInline />

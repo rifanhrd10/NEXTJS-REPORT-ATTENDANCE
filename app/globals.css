@@ -961,6 +961,10 @@ td small {
   background: #f0f9ff;
 }
 
+.mobile-home-screen.compact {
+  padding-top: 18px;
+}
+
 .mobile-menu-screen {
   gap: 18px;
   background: #f0f9ff;

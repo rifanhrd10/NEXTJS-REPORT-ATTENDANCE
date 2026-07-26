@@ -676,14 +676,7 @@ export function MobileAttendance() {
         ) : null}
 
         {step === "home" ? (
-          <section className="mobile-home-screen">
-            <header className="mobile-header">
-              <div>
-                <span>Halo,</span>
-                <h1>{employeeProfile.name}</h1>
-              </div>
-            </header>
-
+          <section className="mobile-home-screen compact">
             <div className="mobile-segment">
               {(["Masuk", "Pulang"] as const).map((item) => (
                 <button

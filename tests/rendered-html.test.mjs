@@ -151,6 +151,7 @@ test("server-renders the standalone mobile attendance page", async () => {
   assert.match(mobileApp, /localStorage\.removeItem\(MOBILE_SESSION_KEY/);
   assert.match(mobileApp, /mobile-footer-nav/);
   assert.match(mobileApp, /FooterMenu/);
+  assert.match(mobileApp, /mobile-home-screen compact/);
   assert.match(mobileApp, /label: "Home"/);
   assert.match(mobileApp, /label: "Absensi"/);
   assert.match(mobileApp, /label: "Riwayat"/);
@@ -163,6 +164,7 @@ test("server-renders the standalone mobile attendance page", async () => {
   assert.doesNotMatch(mobileApp, />\\s*DP\\s*</);
   assert.doesNotMatch(mobileApp, /mobile-menu-card/);
   assert.doesNotMatch(mobileApp, /mobile-shift-card/);
+  assert.doesNotMatch(mobileApp, /step === "home" \? \([\\s\\S]*?<header className="mobile-header"/);
   assert.doesNotMatch(mobileApp, /function dateLabel/);
   assert.doesNotMatch(mobileApp, /Menu Absensi/);
   assert.match(mobileApp, /Presensi Masuk/);

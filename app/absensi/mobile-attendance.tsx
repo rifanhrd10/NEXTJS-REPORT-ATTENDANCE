@@ -31,6 +31,11 @@ type MobileOutletProfile = {
   outletLng: number;
   radius: number;
 };
+type LocationSnapshot = {
+  latitude: number;
+  longitude: number;
+  accuracy: number;
+};
 
 const MEDIAPIPE_WASM_URL =
   "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.35/wasm";
@@ -152,6 +157,10 @@ function liveClockLabel(value: Date) {
   }).format(value);
 }
 
+function coordinateLabel(value: number) {
+  return value.toFixed(6);
+}
+
 export function MobileAttendance() {
   const [step, setStep] = useState<MobileStep>("login");
   const [employeeCode, setEmployeeCode] = useState(employeeProfile.code);
@@ -173,11 +182,14 @@ export function MobileAttendance() {
   const [checkInAt, setCheckInAt] = useState<Date | null>(null);
   const [checkOutAt, setCheckOutAt] = useState<Date | null>(null);
   const [outletProfile, setOutletProfile] = useState(() => readMobileOutletProfile());
+  const [locationSnapshot, setLocationSnapshot] = useState<LocationSnapshot | null>(
+    null,
+  );
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const faceScanTimerRef = useRef<number | null>(null);
   const faceDetectorRef = useRef<MediaPipeFaceDetector | null>(null);
-  const locationRequestedRef = useRef(false);
+  const locationRequestKeyRef = useRef("");
 
   const facePassed = cameraReady && faceDetected;
   const locationPassed =
@@ -430,8 +442,9 @@ export function MobileAttendance() {
     setFaceDetected(false);
     setFaceStatus("Mencari wajah...");
     setDistance(null);
+    setLocationSnapshot(null);
     setLocationStatus("Mengambil lokasi otomatis...");
-    locationRequestedRef.current = false;
+    locationRequestKeyRef.current = "";
     setStep("home");
     setNote("Kamera, deteksi wajah, dan lokasi berjalan otomatis.");
   }
@@ -460,6 +473,11 @@ export function MobileAttendance() {
     setLocationStatus("Mengambil lokasi otomatis...");
     navigator.geolocation.getCurrentPosition(
       (position) => {
+        setLocationSnapshot({
+          accuracy: Math.round(position.coords.accuracy),
+          latitude: position.coords.latitude,
+          longitude: position.coords.longitude,
+        });
         const measuredDistance = Math.round(
           distanceMeters(
             position.coords.latitude,
@@ -489,10 +507,14 @@ export function MobileAttendance() {
   }, [outletProfile.outletLat, outletProfile.outletLng, outletProfile.radius]);
 
   useEffect(() => {
-    if (step !== "home" || locationRequestedRef.current) return;
-    locationRequestedRef.current = true;
+    if (step !== "home") return;
+    const requestKey = `${outletProfile.outletLat}-${outletProfile.outletLng}-${outletProfile.radius}`;
+    if (locationRequestKeyRef.current === requestKey) return;
+    locationRequestKeyRef.current = requestKey;
+    setDistance(null);
+    setLocationSnapshot(null);
     requestLocation();
-  }, [requestLocation, step]);
+  }, [outletProfile.outletLat, outletProfile.outletLng, outletProfile.radius, requestLocation, step]);
 
   function submitAttendance() {
     if (attendanceComplete) {
@@ -767,6 +789,15 @@ export function MobileAttendance() {
               <article className={locationPassed ? "ok" : ""}>
                 <span>Lokasi</span>
                 <strong>{locationStatus}</strong>
+                {locationSnapshot ? (
+                  <small>
+                    GPS {coordinateLabel(locationSnapshot.latitude)},{" "}
+                    {coordinateLabel(locationSnapshot.longitude)} · Outlet{" "}
+                    {coordinateLabel(outletProfile.outletLat)},{" "}
+                    {coordinateLabel(outletProfile.outletLng)} · Radius{" "}
+                    {outletProfile.radius} m
+                  </small>
+                ) : null}
               </article>
             </div>
 

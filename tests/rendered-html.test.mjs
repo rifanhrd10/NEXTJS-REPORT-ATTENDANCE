@@ -60,6 +60,9 @@ test("attendance app includes requested product modules", async () => {
   assert.match(app, /storedDemoRecordsForAdmin/);
   assert.match(app, /storedDemoOutletsForAdmin/);
   assert.match(app, /persistDemoOutlets/);
+  assert.match(app, /useDeviceLocationForOutlet/);
+  assert.match(app, /Gunakan lokasi perangkat/);
+  assert.match(app, /outletLocationNote/);
   assert.match(app, /DEMO_OUTLETS_STORAGE_KEY/);
   assert.match(app, /DEMO_OUTLETS_CHANGED_EVENT/);
   assert.match(app, /writeDemoOutlets/);
@@ -149,6 +152,9 @@ test("server-renders the standalone mobile attendance page", async () => {
   assert.match(mobileApp, /requestLocation/);
   assert.match(mobileApp, /readMobileOutletProfile/);
   assert.match(mobileApp, /outletProfile/);
+  assert.match(mobileApp, /locationRequestKeyRef/);
+  assert.match(mobileApp, /locationSnapshot/);
+  assert.match(mobileApp, /coordinateLabel/);
   assert.match(mobileApp, /DEMO_OUTLETS_STORAGE_KEY/);
   assert.match(mobileApp, /DEMO_OUTLETS_CHANGED_EVENT/);
   assert.match(mobileApp, /Mencari wajah/);
@@ -229,6 +235,8 @@ test("server-renders the standalone mobile attendance page", async () => {
   );
   assert.match(styles, /--primary: #0ea5e9/);
   assert.match(styles, /mobile-footer-nav/);
+  assert.match(styles, /outlet-location-tools/);
+  assert.match(styles, /mobile-check-grid small/);
   assert.match(styles, /outlet-map-preview/);
   assert.match(styles, /outlet-map-canvas/);
   assert.match(styles, /map-tile-layer/);

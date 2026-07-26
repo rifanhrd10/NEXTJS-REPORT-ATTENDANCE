@@ -716,6 +716,15 @@ td small {
   font-weight: 700;
 }
 
+.outlet-location-tools {
+  align-content: end;
+  align-items: end;
+}
+
+.outlet-location-tools .hint {
+  flex-basis: 100%;
+}
+
 .outlet-map-preview {
   overflow: hidden;
   border: 1px solid rgba(14, 165, 233, 0.24);
@@ -1367,6 +1376,13 @@ td small {
   color: var(--muted);
   font-size: 12px;
   font-weight: 900;
+}
+
+.mobile-check-grid small {
+  color: #64748b;
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 1.35;
 }
 
 .mobile-check-grid strong {

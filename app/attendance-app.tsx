@@ -622,6 +622,7 @@ export function AttendanceApp() {
   const [scanNote, setScanNote] = useState(
     "Nyalakan kamera dan ambil lokasi untuk memulai validasi.",
   );
+  const [outletLocationNote, setOutletLocationNote] = useState("");
   const [outletMapZoom, setOutletMapZoom] = useState(17);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -1018,6 +1019,7 @@ export function AttendanceApp() {
 
   function closeCrudModal() {
     setCrudModal(null);
+    setOutletLocationNote("");
     setEditingEmployee(null);
     setEditingAdmin(null);
     setEditingOutlet(null);
@@ -1041,6 +1043,7 @@ export function AttendanceApp() {
   }
 
   function openOutletModal(outlet?: Outlet) {
+    setOutletLocationNote("");
     if (outlet) {
       setEditingOutlet(outlet.id);
       setOutletDraft(outlet);
@@ -1050,6 +1053,33 @@ export function AttendanceApp() {
     setEditingOutlet(null);
     setOutletDraft(emptyOutlet);
     setCrudModal({ type: "outlet", mode: "create" });
+  }
+
+  function useDeviceLocationForOutlet() {
+    if (!navigator.geolocation) {
+      setOutletLocationNote("GPS tidak tersedia di browser ini.");
+      return;
+    }
+
+    setOutletLocationNote("Mengambil lokasi perangkat...");
+    navigator.geolocation.getCurrentPosition(
+      (position) => {
+        const latitude = position.coords.latitude.toFixed(6);
+        const longitude = position.coords.longitude.toFixed(6);
+        setOutletDraft((draft) => ({
+          ...draft,
+          latitude,
+          longitude,
+        }));
+        setOutletLocationNote(
+          `Titik outlet diisi dari GPS perangkat: ${latitude}, ${longitude}. Klik Simpan perubahan.`,
+        );
+      },
+      () => {
+        setOutletLocationNote("Gagal mengambil lokasi. Pastikan izin lokasi aktif.");
+      },
+      { enableHighAccuracy: true, maximumAge: 0, timeout: 10000 },
+    );
   }
 
   function openAdminModal(admin?: Admin) {
@@ -1747,6 +1777,12 @@ export function AttendanceApp() {
                 }
               />
             </label>
+            <div className="button-row outlet-location-tools">
+              <button className="secondary-button" onClick={useDeviceLocationForOutlet} type="button">
+                Gunakan lokasi perangkat
+              </button>
+              {outletLocationNote ? <p className="hint">{outletLocationNote}</p> : null}
+            </div>
             <div className="outlet-map-preview span-two">
               <div aria-label="Preview maps radius outlet" className="outlet-map-canvas">
                 <div aria-hidden="true" className="map-tile-layer" style={outletMapLayerStyle}>

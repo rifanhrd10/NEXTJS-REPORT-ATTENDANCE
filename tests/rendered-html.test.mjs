@@ -43,9 +43,10 @@ test("attendance app includes requested product modules", async () => {
     "utf8",
   );
 
-  assert.match(app, /CRUD karyawan/);
-  assert.match(app, /CRUD outlet dan dua shift/);
-  assert.match(app, /Login dan CRUD admin/);
+  assert.match(app, /Data karyawan/);
+  assert.match(app, /Outlet dan dua shift/);
+  assert.match(app, /Data admin/);
+  assert.doesNotMatch(app, /CRUD karyawan|CRUD outlet dan dua shift|Login dan CRUD admin|CRUD modal/);
   assert.match(app, /Aturan potongan telat/);
   assert.match(app, /Link Absensi/);
   assert.match(app, /anti-photo\/video spoofing/);
@@ -74,7 +75,7 @@ test("attendance app includes requested product modules", async () => {
   assert.match(app, /Pulang Cepat/);
   assert.match(app, /Keterangan/);
   assert.match(app, /CrudModalShell/);
-  assert.match(app, /CRUD modal/);
+  assert.match(app, /Form data/);
   assert.match(app, /Tambah karyawan/);
   assert.match(app, /Tambah outlet/);
   assert.match(app, /latitude: string/);

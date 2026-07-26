@@ -1930,9 +1930,9 @@ function tabTitle(tab: string) {
     dashboard: "Monitoring absensi",
     laporan: "Laporan absensi",
     absensi: "Absensi wajah dan lokasi",
-    karyawan: "CRUD karyawan",
-    outlet: "CRUD outlet dan dua shift",
-    admin: "Login dan CRUD admin",
+    karyawan: "Data karyawan",
+    outlet: "Outlet dan dua shift",
+    admin: "Data admin",
     aturan: "Aturan potongan telat",
   };
   return titles[tab] ?? "Attendance Control";
@@ -2396,7 +2396,7 @@ function CrudModalShell({
       <section className="crud-modal" aria-modal="true" role="dialog">
         <div className="modal-header">
           <div>
-            <p className="eyebrow">CRUD modal</p>
+            <p className="eyebrow">Form data</p>
             <h3>{title}</h3>
           </div>
           <button aria-label="Tutup modal" className="modal-close" onClick={onClose} type="button">

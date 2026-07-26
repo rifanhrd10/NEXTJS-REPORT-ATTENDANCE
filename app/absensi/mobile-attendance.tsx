@@ -185,6 +185,8 @@ export function MobileAttendance() {
   const [distance, setDistance] = useState<number | null>(null);
   const [submittedAt, setSubmittedAt] = useState("");
   const [submittedMode, setSubmittedMode] = useState<AttendanceMode>("Masuk");
+  const [submittedFacePhoto, setSubmittedFacePhoto] = useState("");
+  const [submittedLocation, setSubmittedLocation] = useState<LocationSnapshot | null>(null);
   const [checkInAt, setCheckInAt] = useState<Date | null>(null);
   const [checkOutAt, setCheckOutAt] = useState<Date | null>(null);
   const [outletProfile, setOutletProfile] = useState(() => readMobileOutletProfile());
@@ -530,6 +532,7 @@ export function MobileAttendance() {
     }
     const submittedDate = new Date();
     const facePhoto = captureFacePhoto();
+    const submittedLocationSnapshot = locationSnapshot;
     const locationEvidence = locationSnapshot
       ? {
           accuracy: locationSnapshot.accuracy,
@@ -542,6 +545,8 @@ export function MobileAttendance() {
       : {};
     setSubmittedAt(nowLabel());
     setSubmittedMode(mode);
+    setSubmittedFacePhoto(facePhoto);
+    setSubmittedLocation(submittedLocationSnapshot);
     if (mode === "Masuk") {
       setCheckInAt(submittedDate);
       setAttendancePhase("sudah_masuk");
@@ -835,6 +840,33 @@ export function MobileAttendance() {
                   ? "Masuk tersimpan, lanjut absen pulang"
                   : "Absensi hari ini lengkap"}
               </strong>
+            </div>
+            <div className="success-evidence-card">
+              <div
+                aria-label="Foto absensi tersimpan"
+                className="success-photo"
+                role="img"
+                style={
+                  submittedFacePhoto
+                    ? { backgroundImage: `url(${submittedFacePhoto})` }
+                    : undefined
+                }
+              >
+                {!submittedFacePhoto ? "Foto" : null}
+              </div>
+              <div>
+                <span>Bukti lokasi</span>
+                <strong>
+                  {submittedLocation
+                    ? `${submittedLocation.latitude.toFixed(6)}, ${submittedLocation.longitude.toFixed(6)}`
+                    : "-"}
+                </strong>
+                <small>
+                  {submittedLocation
+                    ? `Jarak ${submittedLocation.distance} m · Akurasi ${submittedLocation.accuracy} m`
+                    : "Lokasi tidak tersedia"}
+                </small>
+              </div>
             </div>
             <button
               className="mobile-primary"

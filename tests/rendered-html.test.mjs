@@ -214,6 +214,10 @@ test("server-renders the standalone mobile attendance page", async () => {
   assert.match(mobileApp, /captureFacePhoto/);
   assert.match(mobileApp, /canvas\.toDataURL\("image\/jpeg", 0\.72\)/);
   assert.match(mobileApp, /facePhoto/);
+  assert.match(mobileApp, /submittedFacePhoto/);
+  assert.match(mobileApp, /submittedLocation/);
+  assert.match(mobileApp, /success-evidence-card/);
+  assert.match(mobileApp, /Bukti lokasi/);
   assert.match(mobileApp, /outletLatitude/);
   assert.match(mobileApp, /DEMO_OUTLETS_STORAGE_KEY/);
   assert.match(mobileApp, /DEMO_OUTLETS_CHANGED_EVENT/);
@@ -303,6 +307,8 @@ test("server-renders the standalone mobile attendance page", async () => {
   assert.match(styles, /outlet-location-tools/);
   assert.match(styles, /attendance-evidence/);
   assert.match(styles, /evidence-empty/);
+  assert.match(styles, /success-evidence-card/);
+  assert.match(styles, /success-photo/);
   assert.match(styles, /min-height: 84px/);
   assert.doesNotMatch(styles, /mobile-check-grid small/);
   assert.doesNotMatch(styles, /mobile-check-grid article::before/);

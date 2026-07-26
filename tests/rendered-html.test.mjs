@@ -208,6 +208,8 @@ test("server-renders the standalone mobile attendance page", async () => {
   assert.match(styles, /outlet-map-canvas/);
   assert.match(styles, /map-radius/);
   assert.match(styles, /map-pin/);
+  assert.match(styles, /width: min\(96vw, 1240px\)/);
+  assert.match(styles, /max-height: min\(94vh, 1040px\)/);
   assert.match(styles, /mobile-current-time/);
   assert.match(styles, /width: min\(100%, 330px\)/);
   assert.match(styles, /aspect-ratio: 1/);

@@ -971,14 +971,57 @@ td small {
   font-size: 22px;
 }
 
-.mobile-avatar {
+.mobile-logout-button {
+  display: grid;
+  place-items: center;
   width: 48px;
   height: 48px;
   border: 0;
   border-radius: 16px;
   background: #d9f5ef;
   color: var(--primary-dark);
-  font-weight: 900;
+  cursor: pointer;
+  transition:
+    transform 0.18s ease,
+    background 0.18s ease;
+}
+
+.mobile-logout-button:hover {
+  background: #c6eee6;
+  transform: translateY(-1px);
+}
+
+.logout-icon {
+  position: relative;
+  width: 22px;
+  height: 22px;
+  border: 2px solid currentColor;
+  border-right: 0;
+  border-radius: 7px 0 0 7px;
+}
+
+.logout-icon::before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  right: -9px;
+  width: 14px;
+  height: 2px;
+  border-radius: 999px;
+  background: currentColor;
+  transform: translateY(-50%);
+}
+
+.logout-icon::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  right: -10px;
+  width: 8px;
+  height: 8px;
+  border-top: 2px solid currentColor;
+  border-right: 2px solid currentColor;
+  transform: translateY(-50%) rotate(45deg);
 }
 
 .mobile-shift-card {

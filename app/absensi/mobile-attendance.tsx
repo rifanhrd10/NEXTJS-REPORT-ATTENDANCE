@@ -124,7 +124,8 @@ export function MobileAttendance() {
   const locationRequestedRef = useRef(false);
 
   const facePassed = cameraReady && faceDetected;
-  const locationPassed = distance !== null && distance <= employeeProfile.radius;
+  const locationPassed =
+    distance !== null && distance <= employeeProfile.radius;
   const attendanceComplete = attendancePhase === "sudah_pulang";
   const canSubmit = facePassed && locationPassed && !attendanceComplete;
   const phaseLabel =
@@ -145,9 +146,8 @@ export function MobileAttendance() {
   const getFaceDetector = useCallback(async () => {
     if (faceDetectorRef.current) return faceDetectorRef.current;
 
-    const { FaceDetector, FilesetResolver } = await import(
-      "@mediapipe/tasks-vision"
-    );
+    const { FaceDetector, FilesetResolver } =
+      await import("@mediapipe/tasks-vision");
     const vision = await FilesetResolver.forVisionTasks(MEDIAPIPE_WASM_URL);
     const detector = await FaceDetector.createFromOptions(vision, {
       baseOptions: {
@@ -186,7 +186,9 @@ export function MobileAttendance() {
         const result = detector.detectForVideo(video, performance.now());
         const hasFace = result.detections.length > 0;
         setFaceDetected(hasFace);
-        setFaceStatus(hasFace ? "Wajah terdeteksi." : "Wajah belum terdeteksi.");
+        setFaceStatus(
+          hasFace ? "Wajah terdeteksi." : "Wajah belum terdeteksi.",
+        );
       } catch {
         setFaceDetected(false);
         setFaceStatus("Wajah belum terdeteksi.");
@@ -304,7 +306,9 @@ export function MobileAttendance() {
       ),
     );
     setDistance(simulatedDistance);
-    setLocationStatus(`Valid dalam radius, ${simulatedDistance} m dari outlet.`);
+    setLocationStatus(
+      `Valid dalam radius, ${simulatedDistance} m dari outlet.`,
+    );
     setNote("Lokasi demo valid. Anda bisa mengirim absensi.");
   }
 
@@ -436,7 +440,9 @@ export function MobileAttendance() {
                 <input
                   value={employeeCode}
                   onChange={(event) =>
-                    setEmployeeCode(event.target.value.replace(/\D/g, "").slice(0, 4))
+                    setEmployeeCode(
+                      event.target.value.replace(/\D/g, "").slice(0, 4),
+                    )
                   }
                   inputMode="numeric"
                   maxLength={4}
@@ -471,8 +477,14 @@ export function MobileAttendance() {
                 <span>Halo,</span>
                 <h1>{employeeProfile.name}</h1>
               </div>
-              <button className="mobile-avatar" onClick={() => setStep("login")} type="button">
-                DP
+              <button
+                aria-label="Keluar"
+                className="mobile-logout-button"
+                onClick={() => setStep("login")}
+                title="Keluar"
+                type="button"
+              >
+                <span aria-hidden="true" className="logout-icon" />
               </button>
             </header>
 
@@ -492,8 +504,7 @@ export function MobileAttendance() {
             <section className="mobile-history-card">
               <div className="mobile-history-heading">
                 <div>
-                  <span>Riwayat</span>
-                  <h2>Absensi Saya</h2>
+                  <span>Riwayat Absensi</span>
                 </div>
                 <small>{employeeProfile.code}</small>
               </div>
@@ -527,8 +538,14 @@ export function MobileAttendance() {
                 <span>Halo,</span>
                 <h1>{employeeProfile.name}</h1>
               </div>
-              <button className="mobile-avatar" onClick={() => setStep("login")} type="button">
-                DP
+              <button
+                aria-label="Keluar"
+                className="mobile-logout-button"
+                onClick={() => setStep("login")}
+                title="Keluar"
+                type="button"
+              >
+                <span aria-hidden="true" className="logout-icon" />
               </button>
             </header>
 
@@ -613,7 +630,11 @@ export function MobileAttendance() {
                   : "Absensi hari ini lengkap"}
               </strong>
             </div>
-            <button className="mobile-primary" onClick={returnToAttendanceMenu} type="button">
+            <button
+              className="mobile-primary"
+              onClick={returnToAttendanceMenu}
+              type="button"
+            >
               Kembali ke menu
             </button>
           </section>

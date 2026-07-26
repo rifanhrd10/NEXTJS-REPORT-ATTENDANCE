@@ -58,6 +58,12 @@ test("attendance app includes requested product modules", async () => {
   assert.match(app, /DEMO_ATTENDANCE_CHANGED_EVENT/);
   assert.match(app, /mergeDemoAttendanceRecords/);
   assert.match(app, /storedDemoRecordsForAdmin/);
+  assert.match(app, /storedDemoOutletsForAdmin/);
+  assert.match(app, /persistDemoOutlets/);
+  assert.match(app, /DEMO_OUTLETS_STORAGE_KEY/);
+  assert.match(app, /DEMO_OUTLETS_CHANGED_EVENT/);
+  assert.match(app, /writeDemoOutlets/);
+  assert.match(app, /readDemoOutlets/);
   assert.match(app, /Laporan Absensi/);
   assert.match(app, /Sheet 1 · Karyawan/);
   assert.match(app, /Sheet 2 · Outlet/);
@@ -128,6 +134,10 @@ test("server-renders the standalone mobile attendance page", async () => {
     new URL("../app/absensi/mobile-attendance.tsx", import.meta.url),
     "utf8",
   );
+  const outletStorage = await readFile(
+    new URL("../app/demo-outlet-storage.ts", import.meta.url),
+    "utf8",
+  );
   assert.match(mobileApp, /startCameraAndDetectFace/);
   assert.match(mobileApp, /birthDate/);
   assert.match(mobileApp, /Kode karyawan 4 digit/);
@@ -137,6 +147,10 @@ test("server-renders the standalone mobile attendance page", async () => {
   assert.match(mobileApp, /@mediapipe\/tasks-vision/);
   assert.match(mobileApp, /blaze_face_short_range/);
   assert.match(mobileApp, /requestLocation/);
+  assert.match(mobileApp, /readMobileOutletProfile/);
+  assert.match(mobileApp, /outletProfile/);
+  assert.match(mobileApp, /DEMO_OUTLETS_STORAGE_KEY/);
+  assert.match(mobileApp, /DEMO_OUTLETS_CHANGED_EVENT/);
   assert.match(mobileApp, /Mencari wajah/);
   assert.match(mobileApp, /detections\.length > 0/);
   assert.match(mobileApp, /Mengambil lokasi otomatis/);
@@ -202,8 +216,12 @@ test("server-renders the standalone mobile attendance page", async () => {
   assert.match(mobileApp, /Klik Presensi untuk absen pulang/);
   assert.doesNotMatch(
     mobileApp,
-    /Jl\. Jend\. Sudirman|shiftTime|Deteksi wajah tidak didukung browser ini|Wajah sudah terdeteksi otomatis|setFaceDetected\(true\)|Ambil GPS|onClick=\{startCamera\}|onClick=\{getLocation\}/,
+    /Jl\. Jend\. Sudirman|shiftTime|Deteksi wajah tidak didukung browser ini|Wajah sudah terdeteksi otomatis|setFaceDetected\(true\)|Ambil GPS|onClick=\{startCamera\}|onClick=\{getLocation\}|distance <= employeeProfile\.radius|employeeProfile\.outletLat,\s*employeeProfile\.outletLng/,
   );
+
+  assert.match(outletStorage, /attendance-control-demo-outlets/);
+  assert.match(outletStorage, /readDemoOutlets/);
+  assert.match(outletStorage, /writeDemoOutlets/);
 
   const styles = await readFile(
     new URL("../app/globals.css", import.meta.url),

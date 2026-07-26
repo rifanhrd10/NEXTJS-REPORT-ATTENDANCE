@@ -6,6 +6,11 @@ import {
   readDemoAttendanceRecords,
   writeDemoAttendanceRecord,
 } from "../demo-attendance-storage";
+import {
+  DEMO_OUTLETS_CHANGED_EVENT,
+  DEMO_OUTLETS_STORAGE_KEY,
+  readDemoOutlets,
+} from "../demo-outlet-storage";
 
 type MobileStep = "login" | "menu" | "home" | "history" | "success";
 type AttendanceMode = "Masuk" | "Pulang";
@@ -19,6 +24,12 @@ type MediaPipeFaceDetector = {
     source: HTMLVideoElement,
     timestamp: number,
   ) => { detections: unknown[] };
+};
+type MobileOutletProfile = {
+  name: string;
+  outletLat: number;
+  outletLng: number;
+  radius: number;
 };
 
 const MEDIAPIPE_WASM_URL =
@@ -41,6 +52,32 @@ const employeeProfile = {
   outletLng: 106.8456,
   radius: 120,
 };
+
+function coordinateNumber(value: string | number, fallback: number) {
+  const parsed = Number(String(value).trim().replace(",", "."));
+  return Number.isFinite(parsed) ? parsed : fallback;
+}
+
+function readMobileOutletProfile(): MobileOutletProfile {
+  const storedOutlet = readDemoOutlets().find((outlet) => outlet.id === DEMO_OUTLET_ID);
+  if (!storedOutlet) {
+    return {
+      name: employeeProfile.outlet,
+      outletLat: employeeProfile.outletLat,
+      outletLng: employeeProfile.outletLng,
+      radius: employeeProfile.radius,
+    };
+  }
+
+  return {
+    name: storedOutlet.name || employeeProfile.outlet,
+    outletLat: coordinateNumber(storedOutlet.latitude, employeeProfile.outletLat),
+    outletLng: coordinateNumber(storedOutlet.longitude, employeeProfile.outletLng),
+    radius: Number.isFinite(storedOutlet.radius)
+      ? storedOutlet.radius
+      : employeeProfile.radius,
+  };
+}
 
 function distanceMeters(
   lat1: number,
@@ -135,6 +172,7 @@ export function MobileAttendance() {
   const [submittedMode, setSubmittedMode] = useState<AttendanceMode>("Masuk");
   const [checkInAt, setCheckInAt] = useState<Date | null>(null);
   const [checkOutAt, setCheckOutAt] = useState<Date | null>(null);
+  const [outletProfile, setOutletProfile] = useState(() => readMobileOutletProfile());
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const faceScanTimerRef = useRef<number | null>(null);
@@ -143,7 +181,7 @@ export function MobileAttendance() {
 
   const facePassed = cameraReady && faceDetected;
   const locationPassed =
-    distance !== null && distance <= employeeProfile.radius;
+    distance !== null && distance <= outletProfile.radius;
   const attendanceComplete = attendancePhase === "sudah_pulang";
   const canSubmit = facePassed && locationPassed && !attendanceComplete;
   const phaseLabel =
@@ -287,6 +325,26 @@ export function MobileAttendance() {
   }, []);
 
   useEffect(() => {
+    function syncOutletProfile() {
+      setOutletProfile(readMobileOutletProfile());
+    }
+
+    function handleStorage(event: StorageEvent) {
+      if (event.key && event.key !== DEMO_OUTLETS_STORAGE_KEY) return;
+      syncOutletProfile();
+    }
+
+    const syncTimer = window.setTimeout(syncOutletProfile, 0);
+    window.addEventListener("storage", handleStorage);
+    window.addEventListener(DEMO_OUTLETS_CHANGED_EVENT, syncOutletProfile);
+    return () => {
+      window.clearTimeout(syncTimer);
+      window.removeEventListener("storage", handleStorage);
+      window.removeEventListener(DEMO_OUTLETS_CHANGED_EVENT, syncOutletProfile);
+    };
+  }, []);
+
+  useEffect(() => {
     if (step !== "home" || streamRef.current) return;
 
     async function startCameraAndDetectFace() {
@@ -381,10 +439,10 @@ export function MobileAttendance() {
   function useDemoLocation() {
     const simulatedDistance = Math.round(
       distanceMeters(
-        employeeProfile.outletLat + 0.0002,
-        employeeProfile.outletLng + 0.00012,
-        employeeProfile.outletLat,
-        employeeProfile.outletLng,
+        outletProfile.outletLat + 0.0002,
+        outletProfile.outletLng + 0.00012,
+        outletProfile.outletLat,
+        outletProfile.outletLng,
       ),
     );
     setDistance(simulatedDistance);
@@ -394,7 +452,7 @@ export function MobileAttendance() {
     setNote("Lokasi demo valid. Anda bisa mengirim absensi.");
   }
 
-  function requestLocation() {
+  const requestLocation = useCallback(() => {
     if (!navigator.geolocation) {
       setLocationStatus("GPS tidak tersedia di browser ini.");
       return;
@@ -406,18 +464,18 @@ export function MobileAttendance() {
           distanceMeters(
             position.coords.latitude,
             position.coords.longitude,
-            employeeProfile.outletLat,
-            employeeProfile.outletLng,
+            outletProfile.outletLat,
+            outletProfile.outletLng,
           ),
         );
         setDistance(measuredDistance);
         setLocationStatus(
-          measuredDistance <= employeeProfile.radius
+          measuredDistance <= outletProfile.radius
             ? `Valid dalam radius, ${measuredDistance} m dari outlet.`
             : `Di luar radius, ${measuredDistance} m dari outlet.`,
         );
         setNote(
-          measuredDistance <= employeeProfile.radius
+          measuredDistance <= outletProfile.radius
             ? "Wajah dan lokasi valid. Anda bisa mengirim absensi."
             : "Lokasi di luar radius outlet. Absensi belum bisa dikirim.",
         );
@@ -428,13 +486,13 @@ export function MobileAttendance() {
       },
       { enableHighAccuracy: true, maximumAge: 0, timeout: 10000 },
     );
-  }
+  }, [outletProfile.outletLat, outletProfile.outletLng, outletProfile.radius]);
 
   useEffect(() => {
     if (step !== "home" || locationRequestedRef.current) return;
     locationRequestedRef.current = true;
     requestLocation();
-  }, [step]);
+  }, [requestLocation, step]);
 
   function submitAttendance() {
     if (attendanceComplete) {
@@ -611,7 +669,7 @@ export function MobileAttendance() {
 
             <section className="mobile-home-card">
               <span>{compactDateLabel()}</span>
-              <h2>{employeeProfile.outlet}</h2>
+              <h2>{outletProfile.name}</h2>
               <div className="mobile-current-time">
                 <small>Jam Saat Ini</small>
                 <strong>{currentTimeLabel}</strong>
@@ -740,7 +798,7 @@ export function MobileAttendance() {
             </p>
             <div className="success-summary">
               <span>Outlet</span>
-              <strong>{employeeProfile.outlet}</strong>
+              <strong>{outletProfile.name}</strong>
               <span>Jam absen</span>
               <strong>{attendanceTimeLabel}</strong>
               <span>Status</span>

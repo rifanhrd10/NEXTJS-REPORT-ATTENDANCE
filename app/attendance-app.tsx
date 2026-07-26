@@ -8,6 +8,12 @@ import {
   mergeDemoAttendanceRecords,
   readDemoAttendanceRecords,
 } from "./demo-attendance-storage";
+import {
+  DEMO_OUTLETS_CHANGED_EVENT,
+  DEMO_OUTLETS_STORAGE_KEY,
+  readDemoOutlets,
+  writeDemoOutlets,
+} from "./demo-outlet-storage";
 
 type ShiftKey = "shift1" | "shift2";
 type AttendanceStatus = "Tepat waktu" | "Terlambat" | "Ditolak";
@@ -518,6 +524,55 @@ function storedDemoRecordsForAdmin() {
   }));
 }
 
+function storedDemoOutletsForAdmin() {
+  const storedOutlets = readDemoOutlets();
+  if (storedOutlets.length === 0) return outletsSeed;
+
+  const seedIds = new Set(outletsSeed.map((outlet) => outlet.id));
+  const mergedSeedOutlets = outletsSeed.map((seedOutlet) => {
+    const storedOutlet = storedOutlets.find((item) => item.id === seedOutlet.id);
+    return storedOutlet
+      ? {
+          ...seedOutlet,
+          ...storedOutlet,
+          radius: Number.isFinite(storedOutlet.radius)
+            ? storedOutlet.radius
+            : seedOutlet.radius,
+          shifts: (storedOutlet.shifts as Record<ShiftKey, Shift> | undefined) ?? seedOutlet.shifts,
+          status: storedOutlet.status === "Nonaktif" ? "Nonaktif" : "Aktif",
+          timezone: storedOutlet.timezone ?? seedOutlet.timezone,
+        }
+      : seedOutlet;
+  });
+  const customOutlets = storedOutlets
+    .filter((outlet) => !seedIds.has(outlet.id))
+    .map((outlet) => ({
+      ...emptyOutlet,
+      ...outlet,
+      radius: Number.isFinite(outlet.radius) ? outlet.radius : emptyOutlet.radius,
+      shifts: (outlet.shifts as Record<ShiftKey, Shift> | undefined) ?? emptyOutlet.shifts,
+      status: outlet.status === "Nonaktif" ? "Nonaktif" : "Aktif",
+      timezone: outlet.timezone ?? emptyOutlet.timezone,
+    }));
+  return [...mergedSeedOutlets, ...customOutlets];
+}
+
+function persistDemoOutlets(outlets: Outlet[]) {
+  writeDemoOutlets(
+    outlets.map((outlet) => ({
+      address: outlet.address,
+      id: outlet.id,
+      latitude: outlet.latitude,
+      longitude: outlet.longitude,
+      name: outlet.name,
+      radius: outlet.radius,
+      shifts: outlet.shifts,
+      status: outlet.status,
+      timezone: outlet.timezone,
+    })),
+  );
+}
+
 const ADMIN_SESSION_STORAGE_KEY = "attendance-admin-session";
 
 type AdminSession = {
@@ -641,6 +696,26 @@ export function AttendanceApp() {
   useEffect(() => {
     return () => {
       streamRef.current?.getTracks().forEach((track) => track.stop());
+    };
+  }, []);
+
+  useEffect(() => {
+    function syncDemoOutlets() {
+      setOutlets(storedDemoOutletsForAdmin());
+    }
+
+    function handleStorage(event: StorageEvent) {
+      if (event.key && event.key !== DEMO_OUTLETS_STORAGE_KEY) return;
+      syncDemoOutlets();
+    }
+
+    const syncTimer = window.setTimeout(syncDemoOutlets, 0);
+    window.addEventListener("storage", handleStorage);
+    window.addEventListener(DEMO_OUTLETS_CHANGED_EVENT, syncDemoOutlets);
+    return () => {
+      window.clearTimeout(syncTimer);
+      window.removeEventListener("storage", handleStorage);
+      window.removeEventListener(DEMO_OUTLETS_CHANGED_EVENT, syncDemoOutlets);
     };
   }, []);
 
@@ -910,14 +985,16 @@ export function AttendanceApp() {
   function saveOutlet(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (editingOutlet) {
-      setOutlets((items) =>
-        items.map((item) =>
-          item.id === editingOutlet ? { ...outletDraft, id: editingOutlet } : item,
-        ),
+      const nextOutlets = outlets.map((item) =>
+        item.id === editingOutlet ? { ...outletDraft, id: editingOutlet } : item,
       );
+      setOutlets(nextOutlets);
+      persistDemoOutlets(nextOutlets);
       setEditingOutlet(null);
     } else {
-      setOutlets((items) => [{ ...outletDraft, id: nextId("outlet") }, ...items]);
+      const nextOutlets = [{ ...outletDraft, id: nextId("outlet") }, ...outlets];
+      setOutlets(nextOutlets);
+      persistDemoOutlets(nextOutlets);
     }
     setOutletDraft(emptyOutlet);
     setCrudModal(null);
@@ -1009,11 +1086,11 @@ export function AttendanceApp() {
       );
     }
     if (crudModal.entity === "outlet") {
-      setOutlets((items) =>
-        items.map((item) =>
-          item.id === crudModal.id ? { ...item, status: "Nonaktif" } : item,
-        ),
+      const nextOutlets = outlets.map((item) =>
+        item.id === crudModal.id ? { ...item, status: "Nonaktif" as const } : item,
       );
+      setOutlets(nextOutlets);
+      persistDemoOutlets(nextOutlets);
     }
     if (crudModal.entity === "admin") {
       setAdmins((items) =>

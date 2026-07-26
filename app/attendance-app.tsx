@@ -470,9 +470,27 @@ function outletCoordinates(outlet: Pick<Outlet, "latitude" | "longitude">) {
   };
 }
 
-function coordinatePreviewPercentage(value: number, multiplier: number) {
-  const fraction = Math.abs(value * multiplier) % 1;
-  return 18 + fraction * 64;
+function clamp(value: number, min: number, max: number) {
+  return Math.min(max, Math.max(min, value));
+}
+
+function longitudeToTileX(longitude: number, zoom: number) {
+  return ((longitude + 180) / 360) * 2 ** zoom;
+}
+
+function latitudeToTileY(latitude: number, zoom: number) {
+  const latitudeRadians = (clamp(latitude, -85.0511, 85.0511) * Math.PI) / 180;
+  return (
+    ((1 -
+      Math.log(Math.tan(latitudeRadians) + 1 / Math.cos(latitudeRadians)) /
+        Math.PI) /
+      2) *
+    2 ** zoom
+  );
+}
+
+function mapMetersPerPixel(latitude: number, zoom: number) {
+  return (156543.03392 * Math.cos((latitude * Math.PI) / 180)) / 2 ** zoom;
 }
 
 function nextId(prefix: string) {
@@ -549,6 +567,7 @@ export function AttendanceApp() {
   const [scanNote, setScanNote] = useState(
     "Nyalakan kamera dan ambil lokasi untuk memulai validasi.",
   );
+  const [outletMapZoom, setOutletMapZoom] = useState(17);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
 
@@ -560,21 +579,38 @@ export function AttendanceApp() {
   const outletDraftCoordinatesValid =
     coordinateIsValid(outletDraft.latitude) && coordinateIsValid(outletDraft.longitude);
   const outletDraftCoordinates = outletCoordinates(outletDraft);
-  const outletMapPinStyle = {
-    left: `${
-      outletDraftCoordinatesValid
-        ? coordinatePreviewPercentage(outletDraftCoordinates.longitude, 19)
-        : 50
-    }%`,
-    top: `${
-      outletDraftCoordinatesValid
-        ? coordinatePreviewPercentage(outletDraftCoordinates.latitude, 23)
-        : 50
-    }%`,
+  const outletMapCenter = outletDraftCoordinatesValid
+    ? outletDraftCoordinates
+    : { latitude: -6.2088, longitude: 106.8456 };
+  const outletMapTileX = longitudeToTileX(outletMapCenter.longitude, outletMapZoom);
+  const outletMapTileY = latitudeToTileY(outletMapCenter.latitude, outletMapZoom);
+  const outletMapBaseX = Math.floor(outletMapTileX) - 2;
+  const outletMapBaseY = Math.floor(outletMapTileY) - 2;
+  const outletMapTileCount = 2 ** outletMapZoom;
+  const outletMapTiles = Array.from({ length: 25 }, (_, index) => {
+    const column = index % 5;
+    const row = Math.floor(index / 5);
+    const rawX = outletMapBaseX + column;
+    const rawY = outletMapBaseY + row;
+    const x = ((rawX % outletMapTileCount) + outletMapTileCount) % outletMapTileCount;
+    const y = clamp(rawY, 0, outletMapTileCount - 1);
+    return {
+      column,
+      key: `${outletMapZoom}-${x}-${y}`,
+      row,
+      x,
+      y,
+    };
+  });
+  const outletMapLayerStyle = {
+    left: `calc(50% - ${2 * 256 + (outletMapTileX - Math.floor(outletMapTileX)) * 256}px)`,
+    top: `calc(50% - ${2 * 256 + (outletMapTileY - Math.floor(outletMapTileY)) * 256}px)`,
   };
-  const outletMapRadiusSize = Math.min(
-    220,
-    Math.max(54, Number.isFinite(outletDraft.radius) ? outletDraft.radius * 1.12 : 54),
+  const outletMapRadiusPixels = clamp(
+    ((Number.isFinite(outletDraft.radius) ? outletDraft.radius : 0) * 2) /
+      Math.max(mapMetersPerPixel(outletMapCenter.latitude, outletMapZoom), 0.01),
+    24,
+    920,
   );
 
   const metrics = useMemo(() => {
@@ -1636,32 +1672,53 @@ export function AttendanceApp() {
             </label>
             <div className="outlet-map-preview span-two">
               <div aria-label="Preview maps radius outlet" className="outlet-map-canvas">
-                <span className="map-road map-road-one" />
-                <span className="map-road map-road-two" />
+                <div aria-hidden="true" className="map-tile-layer" style={outletMapLayerStyle}>
+                  {outletMapTiles.map((tile) => (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      alt=""
+                      className="map-tile"
+                      key={tile.key}
+                      src={`https://tile.openstreetmap.org/${outletMapZoom}/${tile.x}/${tile.y}.png`}
+                      style={{
+                        left: `${tile.column * 256}px`,
+                        top: `${tile.row * 256}px`,
+                      }}
+                    />
+                  ))}
+                </div>
                 <span
                   className="map-radius"
                   style={{
-                    height: `${outletMapRadiusSize}px`,
-                    width: `${outletMapRadiusSize}px`,
-                    ...outletMapPinStyle,
+                    height: `${outletMapRadiusPixels}px`,
+                    width: `${outletMapRadiusPixels}px`,
                   }}
                 />
-                <span className="map-pin" style={outletMapPinStyle}>
+                <span className="map-pin">
                   <span />
                 </span>
-              </div>
-              <div className="outlet-map-copy">
-                <small>Maps outlet</small>
-                <strong>{outletDraft.name || "Titik outlet"}</strong>
-                <span>
-                  Lat {outletDraft.latitude || "-"} · Long{" "}
-                  {outletDraft.longitude || "-"} · Radius {outletDraft.radius || 0} m
-                </span>
-                <p>
-                  {outletDraftCoordinatesValid
-                    ? "Titik dan lingkar radius menyesuaikan input latitude, longitude, dan radius."
-                    : "Isi latitude dan longitude valid agar titik maps bisa ditampilkan."}
-                </p>
+                <div className="map-zoom-control" aria-label="Kontrol zoom maps outlet">
+                  <button
+                    aria-label="Zoom in maps outlet"
+                    onClick={() => setOutletMapZoom((zoom) => clamp(zoom + 1, 3, 19))}
+                    type="button"
+                  >
+                    +
+                  </button>
+                  <span>{outletMapZoom}</span>
+                  <button
+                    aria-label="Zoom out maps outlet"
+                    onClick={() => setOutletMapZoom((zoom) => clamp(zoom - 1, 3, 19))}
+                    type="button"
+                  >
+                    −
+                  </button>
+                </div>
+                {!outletDraftCoordinatesValid ? (
+                  <span className="map-invalid-note">
+                    Isi latitude dan longitude valid untuk menampilkan titik outlet.
+                  </span>
+                ) : null}
               </div>
             </div>
             <label>

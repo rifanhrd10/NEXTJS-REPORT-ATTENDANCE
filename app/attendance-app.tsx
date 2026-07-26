@@ -532,13 +532,19 @@ function storedDemoRecordsForAdmin() {
   }));
 }
 
+function outletNameKey(name: string) {
+  return name.trim().toLowerCase();
+}
+
 function storedDemoOutletsForAdmin() {
   const storedOutlets = readDemoOutlets();
   if (storedOutlets.length === 0) return outletsSeed;
 
   const seedIds = new Set(outletsSeed.map((outlet) => outlet.id));
+  const seedNames = new Set(outletsSeed.map((outlet) => outletNameKey(outlet.name)));
+  const storedOutletsById = new Map(storedOutlets.map((outlet) => [outlet.id, outlet]));
   const mergedSeedOutlets = outletsSeed.map((seedOutlet) => {
-    const storedOutlet = storedOutlets.find((item) => item.id === seedOutlet.id);
+    const storedOutlet = storedOutletsById.get(seedOutlet.id);
     return storedOutlet
       ? {
           ...seedOutlet,
@@ -554,6 +560,7 @@ function storedDemoOutletsForAdmin() {
   });
   const customOutlets = storedOutlets
     .filter((outlet) => !seedIds.has(outlet.id))
+    .filter((outlet) => !seedNames.has(outletNameKey(outlet.name)))
     .map((outlet) => ({
       ...emptyOutlet,
       ...outlet,

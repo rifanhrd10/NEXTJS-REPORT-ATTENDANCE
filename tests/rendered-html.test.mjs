@@ -64,6 +64,10 @@ test("attendance app includes requested product modules", async () => {
     new URL("../app/admin-session.ts", import.meta.url),
     "utf8",
   );
+  const storage = await readFile(
+    new URL("../app/demo-outlet-storage.ts", import.meta.url),
+    "utf8",
+  );
 
   assert.match(app, /Data karyawan/);
   assert.match(app, /Outlet dan dua shift/);
@@ -93,6 +97,10 @@ test("attendance app includes requested product modules", async () => {
   assert.match(app, /DEMO_OUTLETS_CHANGED_EVENT/);
   assert.match(app, /writeDemoOutlets/);
   assert.match(app, /readDemoOutlets/);
+  assert.match(storage, /normalizeDemoOutlets/);
+  assert.match(app, /outletNameKey/);
+  assert.match(app, /storedOutletsById/);
+  assert.match(app, /seedNames/);
   assert.match(adminSession, /Laporan Absensi/);
   assert.match(app, /Sheet 1 · Karyawan/);
   assert.match(app, /Sheet 2 · Outlet/);

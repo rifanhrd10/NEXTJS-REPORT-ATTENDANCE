@@ -420,11 +420,6 @@ export function MobileAttendance() {
   return (
     <main className="mobile-attendance-page">
       <section className="phone-frame" aria-label="Aplikasi absensi mobile">
-        <div className="phone-status">
-          <span>09:41</span>
-          <span>LTE 100%</span>
-        </div>
-
         {step === "login" ? (
           <section className="mobile-login-screen">
             <div className="mobile-brand">

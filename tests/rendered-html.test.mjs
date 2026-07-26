@@ -98,6 +98,7 @@ test("server-renders the standalone mobile attendance page", async () => {
   assert.match(html, /Sign in untuk melanjutkan absensi karyawan/);
   assert.match(html, /Demo: 1001 \/ 14\/05\/1998/);
   assert.doesNotMatch(html, /EMP-001 \/ 123456/);
+  assert.doesNotMatch(html, /09:41|LTE 100%/);
   assert.doesNotMatch(html, /Kedip|Toleh|Senyum|liveness/i);
   const mobileApp = await readFile(
     new URL("../app/absensi/mobile-attendance.tsx", import.meta.url),

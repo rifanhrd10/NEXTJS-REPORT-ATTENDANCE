@@ -849,16 +849,6 @@ td small {
   box-shadow: 0 28px 70px rgba(16, 24, 32, 0.24);
 }
 
-.phone-status {
-  display: flex;
-  justify-content: space-between;
-  padding: 12px 22px 8px;
-  background: #101820;
-  color: #ffffff;
-  font-size: 12px;
-  font-weight: 800;
-}
-
 .mobile-login-screen,
 .mobile-menu-screen,
 .mobile-home-screen,

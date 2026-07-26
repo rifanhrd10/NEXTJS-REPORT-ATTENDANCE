@@ -25,11 +25,9 @@ const MEDIAPIPE_WASM_URL =
   "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.35/wasm";
 const FACE_DETECTOR_MODEL_URL =
   "https://storage.googleapis.com/mediapipe-models/face_detector/blaze_face_short_range/float16/latest/blaze_face_short_range.tflite";
-const DEMO_CHECK_IN_AT_ISO = "2026-07-24T08:04:00+07:00";
 const DEMO_EMPLOYEE_ID = "emp-1";
 const DEMO_OUTLET_ID = "outlet-1";
 const DEMO_SHIFT_KEY = "shift1";
-const DEMO_WORK_DATE = "2026-07-24";
 const MOBILE_SESSION_KEY = "attendance-control-mobile-session";
 
 const employeeProfile = {
@@ -93,6 +91,22 @@ function compactDateLabel() {
   }).format(new Date());
 }
 
+function workDateKey(value = new Date()) {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    day: "2-digit",
+    month: "2-digit",
+    timeZone: "Asia/Jakarta",
+    year: "numeric",
+  }).formatToParts(value);
+  const dateParts = Object.fromEntries(
+    parts
+      .filter((part) => part.type !== "literal")
+      .map((part) => [part.type, part.value]),
+  );
+
+  return `${dateParts.year}-${dateParts.month}-${dateParts.day}`;
+}
+
 function clockLabel(value: Date | null) {
   if (!value) return "--:--";
   return new Intl.DateTimeFormat("id-ID", {
@@ -117,9 +131,10 @@ export function MobileAttendance() {
   const [birthDate, setBirthDate] = useState(employeeProfile.birthDate);
   const [loginError, setLoginError] = useState("");
   const [currentTime, setCurrentTime] = useState(() => new Date());
-  const [mode, setMode] = useState<AttendanceMode>("Pulang");
+  const [workDate, setWorkDate] = useState(() => workDateKey());
+  const [mode, setMode] = useState<AttendanceMode>("Masuk");
   const [attendancePhase, setAttendancePhase] =
-    useState<AttendancePhase>("sudah_masuk");
+    useState<AttendancePhase>("belum_masuk");
   const [cameraReady, setCameraReady] = useState(false);
   const [faceDetected, setFaceDetected] = useState(false);
   const [faceStatus, setFaceStatus] = useState("Belum validasi");
@@ -128,9 +143,7 @@ export function MobileAttendance() {
   const [note, setNote] = useState("Login untuk melanjutkan absensi hari ini.");
   const [submittedAt, setSubmittedAt] = useState("");
   const [submittedMode, setSubmittedMode] = useState<AttendanceMode>("Masuk");
-  const [checkInAt, setCheckInAt] = useState<Date | null>(
-    () => new Date(DEMO_CHECK_IN_AT_ISO),
-  );
+  const [checkInAt, setCheckInAt] = useState<Date | null>(null);
   const [checkOutAt, setCheckOutAt] = useState<Date | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -223,11 +236,51 @@ export function MobileAttendance() {
 
   useEffect(() => {
     const clockTimer = window.setInterval(() => {
-      setCurrentTime(new Date());
+      const nextTime = new Date();
+      setCurrentTime(nextTime);
+      setWorkDate(workDateKey(nextTime));
     }, 1000);
 
     return () => window.clearInterval(clockTimer);
   }, []);
+
+  useEffect(() => {
+    const syncTimer = window.setTimeout(() => {
+      const storedRecords = readDemoAttendanceRecords().filter(
+        (record) => record.employeeId === DEMO_EMPLOYEE_ID,
+      );
+      const storedCheckIn = storedRecords.find(
+        (record) =>
+          record.type === "Masuk" &&
+          record.id === `att-demo-${DEMO_EMPLOYEE_ID}-masuk-${workDate}`,
+      );
+      const storedCheckOut = storedRecords.find(
+        (record) =>
+          record.type === "Pulang" &&
+          record.id === `att-demo-${DEMO_EMPLOYEE_ID}-pulang-${workDate}`,
+      );
+
+      setCheckInAt(storedCheckIn ? new Date(storedCheckIn.time) : null);
+      setCheckOutAt(storedCheckOut ? new Date(storedCheckOut.time) : null);
+
+      if (storedCheckOut) {
+        setAttendancePhase("sudah_pulang");
+        setMode("Pulang");
+        return;
+      }
+
+      if (storedCheckIn) {
+        setAttendancePhase("sudah_masuk");
+        setMode("Pulang");
+        return;
+      }
+
+      setAttendancePhase("belum_masuk");
+      setMode("Masuk");
+    }, 0);
+
+    return () => window.clearTimeout(syncTimer);
+  }, [workDate]);
 
   useEffect(() => {
     if (window.localStorage.getItem(MOBILE_SESSION_KEY) !== employeeProfile.code) {
@@ -237,31 +290,10 @@ export function MobileAttendance() {
     const restoreTimer = window.setTimeout(() => {
       setLoginError("");
       setStep("menu");
-      setNote("Masuk sudah tercatat. Klik Presensi untuk absen pulang.");
+      setNote("Pilih menu Absensi untuk mulai absen.");
     }, 0);
 
     return () => window.clearTimeout(restoreTimer);
-  }, []);
-
-  useEffect(() => {
-    const syncTimer = window.setTimeout(() => {
-      const storedRecords = readDemoAttendanceRecords().filter(
-        (record) => record.employeeId === DEMO_EMPLOYEE_ID,
-      );
-      const storedCheckOut = storedRecords.find(
-        (record) =>
-          record.type === "Pulang" &&
-          record.id === `att-demo-${DEMO_EMPLOYEE_ID}-pulang-${DEMO_WORK_DATE}`,
-      );
-
-      if (!storedCheckOut) return;
-      setCheckOutAt(new Date(storedCheckOut.time));
-      setAttendancePhase("sudah_pulang");
-      setMode("Pulang");
-      setNote("Absensi hari ini sudah lengkap.");
-    }, 0);
-
-    return () => window.clearTimeout(syncTimer);
   }, []);
 
   useEffect(() => {
@@ -327,6 +359,8 @@ export function MobileAttendance() {
     setNote(
       attendancePhase === "sudah_masuk"
         ? "Masuk sudah tercatat. Klik Presensi untuk absen pulang."
+        : attendancePhase === "sudah_pulang"
+          ? "Absensi hari ini sudah lengkap."
         : "Pilih menu Absensi untuk mulai absen.",
     );
   }
@@ -434,7 +468,7 @@ export function MobileAttendance() {
       setAttendancePhase("sudah_masuk");
       setMode("Pulang");
       writeDemoAttendanceRecord({
-        id: `att-demo-${DEMO_EMPLOYEE_ID}-masuk-${DEMO_WORK_DATE}`,
+        id: `att-demo-${DEMO_EMPLOYEE_ID}-masuk-${workDate}`,
         employeeId: DEMO_EMPLOYEE_ID,
         outletId: DEMO_OUTLET_ID,
         shiftKey: DEMO_SHIFT_KEY,
@@ -451,7 +485,7 @@ export function MobileAttendance() {
       setCheckOutAt(submittedDate);
       setAttendancePhase("sudah_pulang");
       writeDemoAttendanceRecord({
-        id: `att-demo-${DEMO_EMPLOYEE_ID}-pulang-${DEMO_WORK_DATE}`,
+        id: `att-demo-${DEMO_EMPLOYEE_ID}-pulang-${workDate}`,
         employeeId: DEMO_EMPLOYEE_ID,
         outletId: DEMO_OUTLET_ID,
         shiftKey: DEMO_SHIFT_KEY,
@@ -471,6 +505,11 @@ export function MobileAttendance() {
 
   function returnToAttendanceMenu() {
     setStep("menu");
+    if (attendancePhase === "belum_masuk") {
+      setMode("Masuk");
+      setNote("Pilih menu Absensi untuk mulai absen.");
+      return;
+    }
     if (attendancePhase === "sudah_masuk") {
       setMode("Pulang");
       setNote("Masuk sudah tercatat. Klik Presensi untuk absen pulang.");

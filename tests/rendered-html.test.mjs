@@ -127,15 +127,20 @@ test("server-renders the standalone mobile attendance page", async () => {
   assert.match(mobileApp, /Jam Saat Ini/);
   assert.match(mobileApp, /checkInAt/);
   assert.match(mobileApp, /checkOutAt/);
-  assert.match(mobileApp, /DEMO_CHECK_IN_AT_ISO/);
+  assert.match(mobileApp, /workDateKey/);
+  assert.match(mobileApp, /workDate/);
   assert.match(mobileApp, /writeDemoAttendanceRecord/);
   assert.match(mobileApp, /readDemoAttendanceRecords/);
-  assert.match(mobileApp, /att-demo-\$\{DEMO_EMPLOYEE_ID\}-pulang-\$\{DEMO_WORK_DATE\}/);
-  assert.match(mobileApp, /2026-07-24T08:04:00\+07:00/);
-  assert.match(mobileApp, /useState<AttendanceMode>\("Pulang"\)/);
-  assert.match(mobileApp, /useState<AttendancePhase>\("sudah_masuk"\)/);
+  assert.match(mobileApp, /att-demo-\$\{DEMO_EMPLOYEE_ID\}-masuk-\$\{workDate\}/);
+  assert.match(mobileApp, /att-demo-\$\{DEMO_EMPLOYEE_ID\}-pulang-\$\{workDate\}/);
+  assert.match(mobileApp, /useState<AttendanceMode>\("Masuk"\)/);
+  assert.match(mobileApp, /useState<AttendancePhase>\("belum_masuk"\)/);
+  assert.match(mobileApp, /Belum absen masuk/);
   assert.match(mobileApp, /Masuk sudah tercatat/);
   assert.match(mobileApp, /Presensi Pulang/);
+  assert.doesNotMatch(mobileApp, /DEMO_CHECK_IN_AT_ISO/);
+  assert.doesNotMatch(mobileApp, /DEMO_WORK_DATE/);
+  assert.doesNotMatch(mobileApp, /2026-07-24T08:04:00\+07:00/);
   assert.match(
     mobileApp,
     /MobileStep = "login" \| "menu" \| "home" \| "history" \| "success"/,

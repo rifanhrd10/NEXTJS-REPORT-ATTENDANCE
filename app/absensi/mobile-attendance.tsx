@@ -176,7 +176,6 @@ export function MobileAttendance() {
   const [faceStatus, setFaceStatus] = useState("Belum validasi");
   const [locationStatus, setLocationStatus] = useState("Belum ambil lokasi");
   const [distance, setDistance] = useState<number | null>(null);
-  const [note, setNote] = useState("Login untuk melanjutkan absensi hari ini.");
   const [submittedAt, setSubmittedAt] = useState("");
   const [submittedMode, setSubmittedMode] = useState<AttendanceMode>("Masuk");
   const [checkInAt, setCheckInAt] = useState<Date | null>(null);
@@ -240,9 +239,6 @@ export function MobileAttendance() {
     } catch {
       setFaceDetected(false);
       setFaceStatus("Model deteksi wajah gagal dimuat.");
-      setNote(
-        "Pastikan koneksi internet aktif, lalu muat ulang halaman absensi.",
-      );
       return;
     }
 
@@ -330,7 +326,6 @@ export function MobileAttendance() {
     const restoreTimer = window.setTimeout(() => {
       setLoginError("");
       setStep("menu");
-      setNote("Pilih menu Absensi untuk mulai absen.");
     }, 0);
 
     return () => window.clearTimeout(restoreTimer);
@@ -370,13 +365,11 @@ export function MobileAttendance() {
         setCameraReady(true);
         setFaceDetected(false);
         setFaceStatus("Mencari wajah...");
-        setNote("Kamera aktif. Posisikan wajah di dalam lingkaran.");
         startFaceDetectionLoop();
       } catch {
         setCameraReady(false);
         setFaceDetected(false);
         setFaceStatus("Kamera gagal dibuka.");
-        setNote("Izinkan akses kamera dari browser untuk verifikasi wajah.");
       }
     }
 
@@ -416,13 +409,6 @@ export function MobileAttendance() {
     setLoginError("");
     window.localStorage.setItem(MOBILE_SESSION_KEY, employeeProfile.code);
     setStep("menu");
-    setNote(
-      attendancePhase === "sudah_masuk"
-        ? "Masuk sudah tercatat. Klik Presensi untuk absen pulang."
-        : attendancePhase === "sudah_pulang"
-          ? "Absensi hari ini sudah lengkap."
-        : "Pilih menu Absensi untuk mulai absen.",
-    );
   }
 
   function logout() {
@@ -430,12 +416,10 @@ export function MobileAttendance() {
     stopCamera();
     setStep("login");
     setLoginError("");
-    setNote("Login untuk melanjutkan absensi hari ini.");
   }
 
   function openPresence() {
     if (attendanceComplete) {
-      setNote("Absensi hari ini sudah lengkap.");
       return;
     }
     setMode(attendancePhase === "sudah_masuk" ? "Pulang" : "Masuk");
@@ -446,23 +430,6 @@ export function MobileAttendance() {
     setLocationStatus("Mengambil lokasi otomatis...");
     locationRequestKeyRef.current = "";
     setStep("home");
-    setNote("Kamera, deteksi wajah, dan lokasi berjalan otomatis.");
-  }
-
-  function useDemoLocation() {
-    const simulatedDistance = Math.round(
-      distanceMeters(
-        outletProfile.outletLat + 0.0002,
-        outletProfile.outletLng + 0.00012,
-        outletProfile.outletLat,
-        outletProfile.outletLng,
-      ),
-    );
-    setDistance(simulatedDistance);
-    setLocationStatus(
-      `Valid dalam radius, ${simulatedDistance} m dari outlet.`,
-    );
-    setNote("Lokasi demo valid. Anda bisa mengirim absensi.");
   }
 
   const requestLocation = useCallback(() => {
@@ -492,15 +459,9 @@ export function MobileAttendance() {
             ? `Valid dalam radius, ${measuredDistance} m dari outlet.`
             : `Di luar radius, ${measuredDistance} m dari outlet.`,
         );
-        setNote(
-          measuredDistance <= outletProfile.radius
-            ? "Wajah dan lokasi valid. Anda bisa mengirim absensi."
-            : "Lokasi di luar radius outlet. Absensi belum bisa dikirim.",
-        );
       },
       () => {
         setLocationStatus("Lokasi gagal diambil. Pastikan izin lokasi aktif.");
-        setNote("Izinkan akses lokasi dari browser, atau gunakan Demo outlet.");
       },
       { enableHighAccuracy: true, maximumAge: 0, timeout: 10000 },
     );
@@ -518,16 +479,13 @@ export function MobileAttendance() {
 
   function submitAttendance() {
     if (attendanceComplete) {
-      setNote("Absensi hari ini sudah lengkap.");
       return;
     }
     if (attendancePhase === "sudah_masuk" && mode === "Masuk") {
       setMode("Pulang");
-      setNote("Anda sudah absen masuk. Tombol diarahkan ke absen pulang.");
       return;
     }
     if (!canSubmit) {
-      setNote("Absensi belum bisa dikirim. Lengkapi wajah dan lokasi dulu.");
       return;
     }
     const submittedDate = new Date();
@@ -570,22 +528,18 @@ export function MobileAttendance() {
       });
     }
     setStep("success");
-    setNote("Absensi berhasil direkam.");
   }
 
   function returnToAttendanceMenu() {
     setStep("menu");
     if (attendancePhase === "belum_masuk") {
       setMode("Masuk");
-      setNote("Pilih menu Absensi untuk mulai absen.");
       return;
     }
     if (attendancePhase === "sudah_masuk") {
       setMode("Pulang");
-      setNote("Masuk sudah tercatat. Klik Presensi untuk absen pulang.");
       return;
     }
-    setNote("Absensi hari ini sudah lengkap.");
   }
 
   const footerMenus: FooterMenu[] = [
@@ -801,13 +755,6 @@ export function MobileAttendance() {
               </article>
             </div>
 
-            <div className="mobile-actions one">
-              <button onClick={useDemoLocation} type="button">
-                Demo outlet
-              </button>
-            </div>
-
-            <p className="mobile-note">{note}</p>
             <button
               className="mobile-submit"
               disabled={!canSubmit}

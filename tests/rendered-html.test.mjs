@@ -224,7 +224,7 @@ test("server-renders the standalone mobile attendance page", async () => {
   assert.match(mobileApp, /useState<AttendanceMode>\("Masuk"\)/);
   assert.match(mobileApp, /useState<AttendancePhase>\("belum_masuk"\)/);
   assert.match(mobileApp, /Belum absen masuk/);
-  assert.match(mobileApp, /Masuk sudah tercatat/);
+  assert.match(mobileApp, /Sudah absen masuk, lanjut absen pulang/);
   assert.match(mobileApp, /Presensi Pulang/);
   assert.doesNotMatch(mobileApp, /DEMO_CHECK_IN_AT_ISO/);
   assert.doesNotMatch(mobileApp, /DEMO_WORK_DATE/);
@@ -254,6 +254,9 @@ test("server-renders the standalone mobile attendance page", async () => {
   assert.doesNotMatch(mobileApp, /mobile-menu-card/);
   assert.doesNotMatch(mobileApp, /mobile-shift-card/);
   assert.doesNotMatch(mobileApp, /mobile-phase/);
+  assert.doesNotMatch(mobileApp, /Demo outlet/);
+  assert.doesNotMatch(mobileApp, /mobile-note/);
+  assert.doesNotMatch(mobileApp, /Wajah dan lokasi valid\. Anda bisa mengirim absensi\./);
   assert.doesNotMatch(mobileApp, /step === "home" \? \([\\s\\S]*?<header className="mobile-header"/);
   assert.doesNotMatch(mobileApp, /function dateLabel/);
   assert.doesNotMatch(mobileApp, /Menu Absensi/);
@@ -264,7 +267,6 @@ test("server-renders the standalone mobile attendance page", async () => {
   assert.match(mobileApp, /Pulang/);
   assert.match(mobileApp, /returnToAttendanceMenu/);
   assert.match(mobileApp, /videoRef\.current\.srcObject !== streamRef\.current/);
-  assert.match(mobileApp, /Klik Presensi untuk absen pulang/);
   assert.doesNotMatch(
     mobileApp,
     /Jl\. Jend\. Sudirman|shiftTime|Deteksi wajah tidak didukung browser ini|Wajah sudah terdeteksi otomatis|setFaceDetected\(true\)|Ambil GPS|onClick=\{startCamera\}|onClick=\{getLocation\}|distance <= employeeProfile\.radius|employeeProfile\.outletLat,\s*employeeProfile\.outletLng/,

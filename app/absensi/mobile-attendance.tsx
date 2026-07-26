@@ -696,8 +696,6 @@ export function MobileAttendance() {
                 </button>
               ))}
             </div>
-            <p className="mobile-phase">{phaseLabel}</p>
-
             <div className="mobile-camera">
               <video ref={videoRef} autoPlay muted playsInline />
               {!cameraReady ? <span>Face scan</span> : null}

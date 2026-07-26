@@ -1171,14 +1171,6 @@ td small {
   opacity: 0.62;
 }
 
-.mobile-phase {
-  margin: -6px 0 0;
-  color: var(--primary-dark);
-  font-size: 12px;
-  font-weight: 900;
-  text-align: center;
-}
-
 .mobile-camera {
   position: relative;
   display: grid;

@@ -49,6 +49,10 @@ test("attendance app includes requested product modules", async () => {
   assert.match(app, /Aturan potongan telat/);
   assert.match(app, /Link Absensi/);
   assert.match(app, /anti-photo\/video spoofing/);
+  assert.match(app, /birthDate/);
+  assert.match(app, /Kode login 4 digit/);
+  assert.match(app, /Tanggal lahir/);
+  assert.match(app, /14\/05\/1998/);
   assert.match(app, /DEMO_ATTENDANCE_STORAGE_KEY/);
   assert.match(app, /DEMO_ATTENDANCE_CHANGED_EVENT/);
   assert.match(app, /mergeDemoAttendanceRecords/);
@@ -92,13 +96,18 @@ test("server-renders the standalone mobile attendance page", async () => {
   assert.match(html, /<title>Absensi Karyawan<\/title>/i);
   assert.match(html, /Welcome Back/);
   assert.match(html, /Sign in untuk melanjutkan absensi karyawan/);
-  assert.match(html, /Demo: EMP-001 \/ 123456/);
+  assert.match(html, /Demo: 1001 \/ 14\/05\/1998/);
+  assert.doesNotMatch(html, /EMP-001 \/ 123456/);
   assert.doesNotMatch(html, /Kedip|Toleh|Senyum|liveness/i);
   const mobileApp = await readFile(
     new URL("../app/absensi/mobile-attendance.tsx", import.meta.url),
     "utf8",
   );
   assert.match(mobileApp, /startCameraAndDetectFace/);
+  assert.match(mobileApp, /birthDate/);
+  assert.match(mobileApp, /Kode karyawan 4 digit/);
+  assert.match(mobileApp, /Tanggal lahir/);
+  assert.match(mobileApp, /Kode karyawan atau tanggal lahir tidak cocok/);
   assert.match(mobileApp, /startFaceDetectionLoop/);
   assert.match(mobileApp, /@mediapipe\/tasks-vision/);
   assert.match(mobileApp, /blaze_face_short_range/);

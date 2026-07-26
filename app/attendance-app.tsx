@@ -36,6 +36,7 @@ type Employee = {
   id: string;
   name: string;
   code: string;
+  birthDate: string;
   outletId: string;
   shiftKey: ShiftKey;
   position: string;
@@ -175,7 +176,8 @@ const employeesSeed: Employee[] = [
   {
     id: "emp-1",
     name: "Dina Prameswari",
-    code: "EMP-001",
+    code: "1001",
+    birthDate: "14/05/1998",
     outletId: "outlet-1",
     shiftKey: "shift1",
     position: "Kasir",
@@ -185,7 +187,8 @@ const employeesSeed: Employee[] = [
   {
     id: "emp-2",
     name: "Rafi Nugraha",
-    code: "EMP-002",
+    code: "1002",
+    birthDate: "22/11/1994",
     outletId: "outlet-2",
     shiftKey: "shift2",
     position: "Supervisor",
@@ -195,7 +198,8 @@ const employeesSeed: Employee[] = [
   {
     id: "emp-3",
     name: "Maya Lestari",
-    code: "EMP-003",
+    code: "1003",
+    birthDate: "03/02/2000",
     outletId: "outlet-3",
     shiftKey: "shift1",
     position: "Barista",
@@ -205,7 +209,8 @@ const employeesSeed: Employee[] = [
   {
     id: "emp-4",
     name: "Bima Pratama",
-    code: "EMP-004",
+    code: "1004",
+    birthDate: "19/08/1996",
     outletId: "outlet-4",
     shiftKey: "shift2",
     position: "Crew",
@@ -288,6 +293,7 @@ const attendanceSeed: AttendanceRecord[] = [
 const emptyEmployee: Omit<Employee, "id"> = {
   name: "",
   code: "",
+  birthDate: "",
   outletId: "outlet-1",
   shiftKey: "shift1",
   position: "",
@@ -1151,7 +1157,8 @@ export function AttendanceApp() {
                           <td>
                             <strong>{employee.name}</strong>
                             <small>
-                              {employee.code} | {employee.position}
+                              Kode {employee.code} | Lahir {employee.birthDate} |{" "}
+                              {employee.position}
                             </small>
                           </td>
                           <td>{outlet?.name}</td>
@@ -1354,12 +1361,35 @@ export function AttendanceApp() {
               />
             </label>
             <label>
-              Kode
+              Kode login 4 digit
               <input
                 required
+                inputMode="numeric"
+                maxLength={4}
+                pattern="[0-9]{4}"
+                placeholder="1001"
                 value={employeeDraft.code}
                 onChange={(event) =>
-                  setEmployeeDraft({ ...employeeDraft, code: event.target.value })
+                  setEmployeeDraft({
+                    ...employeeDraft,
+                    code: event.target.value.replace(/\D/g, "").slice(0, 4),
+                  })
+                }
+              />
+            </label>
+            <label>
+              Tanggal lahir
+              <input
+                required
+                inputMode="numeric"
+                pattern="[0-9]{2}/[0-9]{2}/[0-9]{4}"
+                placeholder="dd/mm/yyyy"
+                value={employeeDraft.birthDate}
+                onChange={(event) =>
+                  setEmployeeDraft({
+                    ...employeeDraft,
+                    birthDate: event.target.value,
+                  })
                 }
               />
             </label>

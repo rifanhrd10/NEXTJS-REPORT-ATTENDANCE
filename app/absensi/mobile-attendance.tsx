@@ -29,7 +29,8 @@ const DEMO_WORK_DATE = "2026-07-24";
 
 const employeeProfile = {
   name: "Dina Prameswari",
-  code: "EMP-001",
+  code: "1001",
+  birthDate: "14/05/1998",
   position: "Kasir",
   outlet: "Outlet Sudirman",
   shift: "Shift 1",
@@ -98,8 +99,8 @@ function clockLabel(value: Date | null) {
 
 export function MobileAttendance() {
   const [step, setStep] = useState<MobileStep>("login");
-  const [employeeCode, setEmployeeCode] = useState("EMP-001");
-  const [password, setPassword] = useState("123456");
+  const [employeeCode, setEmployeeCode] = useState(employeeProfile.code);
+  const [birthDate, setBirthDate] = useState(employeeProfile.birthDate);
   const [loginError, setLoginError] = useState("");
   const [mode, setMode] = useState<AttendanceMode>("Pulang");
   const [attendancePhase, setAttendancePhase] =
@@ -262,8 +263,11 @@ export function MobileAttendance() {
 
   function handleLogin(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (employeeCode.toUpperCase() !== "EMP-001" || password !== "123456") {
-      setLoginError("Kode karyawan atau password demo salah.");
+    if (
+      employeeCode !== employeeProfile.code ||
+      birthDate !== employeeProfile.birthDate
+    ) {
+      setLoginError("Kode karyawan atau tanggal lahir tidak cocok.");
       return;
     }
     setLoginError("");
@@ -433,26 +437,34 @@ export function MobileAttendance() {
             </div>
             <form className="mobile-login-form" onSubmit={handleLogin}>
               <label>
-                Kode karyawan
+                Kode karyawan 4 digit
                 <input
                   value={employeeCode}
-                  onChange={(event) => setEmployeeCode(event.target.value)}
-                  inputMode="text"
+                  onChange={(event) =>
+                    setEmployeeCode(event.target.value.replace(/\D/g, "").slice(0, 4))
+                  }
+                  inputMode="numeric"
+                  maxLength={4}
+                  pattern="[0-9]{4}"
+                  placeholder="1001"
                 />
               </label>
               <label>
-                Password
+                Tanggal lahir
                 <input
-                  value={password}
-                  onChange={(event) => setPassword(event.target.value)}
-                  type="password"
+                  value={birthDate}
+                  onChange={(event) => setBirthDate(event.target.value)}
+                  inputMode="numeric"
+                  pattern="[0-9]{2}/[0-9]{2}/[0-9]{4}"
+                  placeholder="dd/mm/yyyy"
+                  type="text"
                 />
               </label>
               {loginError ? <p className="mobile-error">{loginError}</p> : null}
               <button className="mobile-primary" type="submit">
                 Sign In
               </button>
-              <small>Demo: EMP-001 / 123456</small>
+              <small>Demo: 1001 / 14/05/1998</small>
             </form>
           </section>
         ) : null}

@@ -298,11 +298,12 @@ test("server-renders the standalone mobile attendance page", async () => {
   assert.match(styles, /max-height: calc\(100dvh - 16px\)/);
   assert.match(styles, /padding: 8px/);
   assert.match(styles, /mobile-current-time/);
-  assert.match(styles, /width: min\(100%, 342px\)/);
-  assert.match(styles, /aspect-ratio: 1 \/ 1\.04/);
-  assert.match(styles, /border-radius: 34px/);
-  assert.match(styles, /\.mobile-camera::before/);
-  assert.match(styles, /\.mobile-camera::after/);
+  assert.match(styles, /width: min\(100%, 344px\)/);
+  assert.match(styles, /aspect-ratio: 1/);
+  assert.match(styles, /border-radius: 26px/);
+  assert.doesNotMatch(styles, /\.mobile-camera::before/);
+  assert.doesNotMatch(styles, /\.mobile-camera::after/);
+  assert.doesNotMatch(styles, /0 0 0 10px/);
   assert.match(styles, /linear-gradient\(135deg, #38bdf8 0%, #0ea5e9 48%, #0284c7 100%\)/);
   assert.doesNotMatch(styles, /\.mobile-camera \{[\s\S]{0,320}border-radius: 50%/);
   assert.match(styles, /position: absolute/);

@@ -599,10 +599,39 @@ type AdminSession = {
   loggedAt: string;
 };
 
+function readStoredAdminSession(admins: Admin[]) {
+  if (typeof window === "undefined") return null;
+
+  try {
+    const savedSession = window.localStorage.getItem(ADMIN_SESSION_STORAGE_KEY);
+    if (!savedSession) return null;
+    const parsedSession = JSON.parse(savedSession) as Partial<AdminSession>;
+    if (typeof parsedSession.email !== "string") {
+      throw new Error("Invalid admin session");
+    }
+    const admin = admins.find(
+      (item) =>
+        item.email.toLowerCase() === parsedSession.email?.toLowerCase() &&
+        item.status === "Aktif",
+    );
+    if (!admin) {
+      window.localStorage.removeItem(ADMIN_SESSION_STORAGE_KEY);
+      return null;
+    }
+    return admin.email;
+  } catch {
+    window.localStorage.removeItem(ADMIN_SESSION_STORAGE_KEY);
+    return null;
+  }
+}
+
 export function AttendanceApp() {
-  const [isLoggedIn, setIsLoggedIn] = useState(false);
+  const restoredAdminEmail = readStoredAdminSession(adminsSeed);
+  const [isLoggedIn, setIsLoggedIn] = useState(() => restoredAdminEmail !== null);
   const [activeTab, setActiveTab] = useState(readStoredAdminTab);
-  const [loginEmail, setLoginEmail] = useState("admin@attendance.local");
+  const [loginEmail, setLoginEmail] = useState(
+    restoredAdminEmail ?? "admin@attendance.local",
+  );
   const [loginPassword, setLoginPassword] = useState("admin123");
   const [loginError, setLoginError] = useState("");
   const [outlets, setOutlets] = useState(outletsSeed);
@@ -738,37 +767,6 @@ export function AttendanceApp() {
       window.removeEventListener(DEMO_OUTLETS_CHANGED_EVENT, syncDemoOutlets);
     };
   }, []);
-
-  useEffect(() => {
-    const restoreAdminSession = window.setTimeout(() => {
-      const savedSession = window.localStorage.getItem(ADMIN_SESSION_STORAGE_KEY);
-      if (!savedSession) return;
-
-      try {
-        const parsedSession = JSON.parse(savedSession) as Partial<AdminSession>;
-        if (typeof parsedSession.email !== "string") {
-          throw new Error("Invalid admin session");
-        }
-        const admin = admins.find(
-          (item) =>
-            item.email.toLowerCase() === parsedSession.email?.toLowerCase() &&
-            item.status === "Aktif",
-        );
-        if (!admin) {
-          window.localStorage.removeItem(ADMIN_SESSION_STORAGE_KEY);
-          setIsLoggedIn(false);
-          return;
-        }
-        setLoginEmail(admin.email);
-        setIsLoggedIn(true);
-      } catch {
-        window.localStorage.removeItem(ADMIN_SESSION_STORAGE_KEY);
-        setIsLoggedIn(false);
-      }
-    }, 0);
-
-    return () => window.clearTimeout(restoreAdminSession);
-  }, [admins]);
 
   useEffect(() => {
     function syncDemoAttendance() {

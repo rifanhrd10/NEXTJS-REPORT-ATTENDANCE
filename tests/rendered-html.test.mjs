@@ -107,9 +107,15 @@ test("attendance app includes requested product modules", async () => {
   assert.match(app, /Tambah admin/);
   assert.match(app, /Tambah aturan/);
   assert.match(app, /ADMIN_SESSION_STORAGE_KEY/);
+  assert.match(app, /ADMIN_ACTIVE_TAB_STORAGE_KEY/);
+  assert.match(app, /attendance-admin-active-tab/);
+  assert.match(app, /readStoredAdminTab/);
+  assert.match(app, /handleAdminTabChange/);
   assert.match(app, /attendance-admin-session/);
   assert.match(app, /localStorage\.setItem\(\s*ADMIN_SESSION_STORAGE_KEY/);
+  assert.match(app, /localStorage\.setItem\(ADMIN_ACTIVE_TAB_STORAGE_KEY/);
   assert.match(app, /localStorage\.removeItem\(ADMIN_SESSION_STORAGE_KEY/);
+  assert.match(app, /localStorage\.removeItem\(ADMIN_ACTIVE_TAB_STORAGE_KEY/);
   assert.match(app, /function handleLogout/);
   assert.doesNotMatch(app, /onClick=\{\(\) => setIsLoggedIn\(false\)\}/);
   assert.match(app, /openEmployeeModal/);

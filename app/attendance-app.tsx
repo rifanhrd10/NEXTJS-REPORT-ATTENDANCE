@@ -574,6 +574,25 @@ function persistDemoOutlets(outlets: Outlet[]) {
 }
 
 const ADMIN_SESSION_STORAGE_KEY = "attendance-admin-session";
+const ADMIN_ACTIVE_TAB_STORAGE_KEY = "attendance-admin-active-tab";
+const ADMIN_TAB_ITEMS = [
+  ["dashboard", "Dashboard"],
+  ["laporan", "Laporan Absensi"],
+  ["karyawan", "Karyawan"],
+  ["outlet", "Outlet & Shift"],
+  ["admin", "Admin"],
+  ["aturan", "Aturan Potongan"],
+] as const;
+const ADMIN_TAB_IDS = ADMIN_TAB_ITEMS.map(([id]) => id);
+
+function readStoredAdminTab() {
+  if (typeof window === "undefined") return "dashboard";
+  const storedTab = window.localStorage.getItem(ADMIN_ACTIVE_TAB_STORAGE_KEY);
+  return typeof storedTab === "string" &&
+    ADMIN_TAB_IDS.includes(storedTab as (typeof ADMIN_TAB_IDS)[number])
+    ? storedTab
+    : "dashboard";
+}
 
 type AdminSession = {
   email: string;
@@ -582,7 +601,7 @@ type AdminSession = {
 
 export function AttendanceApp() {
   const [isLoggedIn, setIsLoggedIn] = useState(false);
-  const [activeTab, setActiveTab] = useState("dashboard");
+  const [activeTab, setActiveTab] = useState(readStoredAdminTab);
   const [loginEmail, setLoginEmail] = useState("admin@attendance.local");
   const [loginPassword, setLoginPassword] = useState("admin123");
   const [loginError, setLoginError] = useState("");
@@ -796,8 +815,14 @@ export function AttendanceApp() {
 
   function handleLogout() {
     window.localStorage.removeItem(ADMIN_SESSION_STORAGE_KEY);
+    window.localStorage.removeItem(ADMIN_ACTIVE_TAB_STORAGE_KEY);
     setIsLoggedIn(false);
     setActiveTab("dashboard");
+  }
+
+  function handleAdminTabChange(tab: string) {
+    window.localStorage.setItem(ADMIN_ACTIVE_TAB_STORAGE_KEY, tab);
+    setActiveTab(tab);
   }
 
   async function startCamera() {
@@ -1196,18 +1221,11 @@ export function AttendanceApp() {
           <h1>Admin Console</h1>
         </div>
         <nav aria-label="Navigasi admin">
-          {[
-            ["dashboard", "Dashboard"],
-            ["laporan", "Laporan Absensi"],
-            ["karyawan", "Karyawan"],
-            ["outlet", "Outlet & Shift"],
-            ["admin", "Admin"],
-            ["aturan", "Aturan Potongan"],
-          ].map(([id, label]) => (
+          {ADMIN_TAB_ITEMS.map(([id, label]) => (
             <button
               className={activeTab === id ? "nav-item active" : "nav-item"}
               key={id}
-              onClick={() => setActiveTab(id)}
+              onClick={() => handleAdminTabChange(id)}
               type="button"
             >
               {label}

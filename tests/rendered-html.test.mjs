@@ -175,6 +175,9 @@ test("server-renders the standalone mobile attendance page", async () => {
   );
   assert.match(styles, /--primary: #0ea5e9/);
   assert.match(styles, /mobile-footer-nav/);
+  assert.match(styles, /position: absolute/);
+  assert.match(styles, /min-height: 86px/);
+  assert.match(styles, /height: 100dvh/);
   assert.match(styles, /mobile-nav-icon\.home/);
   assert.match(styles, /mobile-nav-icon\.logout/);
 });

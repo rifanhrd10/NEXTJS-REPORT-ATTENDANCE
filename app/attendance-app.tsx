@@ -3,6 +3,14 @@
 import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 
 import {
+  ADMIN_ACTIVE_TAB_STORAGE_KEY,
+  ADMIN_SESSION_STORAGE_KEY,
+  ADMIN_TAB_ITEMS,
+  AdminTabId,
+  clearCookie,
+  serializeCookie,
+} from "./admin-session";
+import {
   DEMO_ATTENDANCE_CHANGED_EVENT,
   DEMO_ATTENDANCE_STORAGE_KEY,
   mergeDemoAttendanceRecords,
@@ -573,64 +581,24 @@ function persistDemoOutlets(outlets: Outlet[]) {
   );
 }
 
-const ADMIN_SESSION_STORAGE_KEY = "attendance-admin-session";
-const ADMIN_ACTIVE_TAB_STORAGE_KEY = "attendance-admin-active-tab";
-const ADMIN_TAB_ITEMS = [
-  ["dashboard", "Dashboard"],
-  ["laporan", "Laporan Absensi"],
-  ["karyawan", "Karyawan"],
-  ["outlet", "Outlet & Shift"],
-  ["admin", "Admin"],
-  ["aturan", "Aturan Potongan"],
-] as const;
-const ADMIN_TAB_IDS = ADMIN_TAB_ITEMS.map(([id]) => id);
-
-function readStoredAdminTab() {
-  if (typeof window === "undefined") return "dashboard";
-  const storedTab = window.localStorage.getItem(ADMIN_ACTIVE_TAB_STORAGE_KEY);
-  return typeof storedTab === "string" &&
-    ADMIN_TAB_IDS.includes(storedTab as (typeof ADMIN_TAB_IDS)[number])
-    ? storedTab
-    : "dashboard";
-}
-
-type AdminSession = {
-  email: string;
-  loggedAt: string;
-};
-
-function readStoredAdminSession(admins: Admin[]) {
-  if (typeof window === "undefined") return null;
-
-  try {
-    const savedSession = window.localStorage.getItem(ADMIN_SESSION_STORAGE_KEY);
-    if (!savedSession) return null;
-    const parsedSession = JSON.parse(savedSession) as Partial<AdminSession>;
-    if (typeof parsedSession.email !== "string") {
-      throw new Error("Invalid admin session");
-    }
-    const admin = admins.find(
-      (item) =>
-        item.email.toLowerCase() === parsedSession.email?.toLowerCase() &&
-        item.status === "Aktif",
-    );
-    if (!admin) {
-      window.localStorage.removeItem(ADMIN_SESSION_STORAGE_KEY);
-      return null;
-    }
-    return admin.email;
-  } catch {
-    window.localStorage.removeItem(ADMIN_SESSION_STORAGE_KEY);
-    return null;
-  }
-}
-
-export function AttendanceApp() {
-  const restoredAdminEmail = readStoredAdminSession(adminsSeed);
-  const [isLoggedIn, setIsLoggedIn] = useState(() => restoredAdminEmail !== null);
-  const [activeTab, setActiveTab] = useState(readStoredAdminTab);
+export function AttendanceApp({
+  initialActiveTab = "dashboard",
+  initialAdminEmail = null,
+}: {
+  initialActiveTab?: AdminTabId;
+  initialAdminEmail?: string | null;
+}) {
+  const initialAdmin = initialAdminEmail
+    ? adminsSeed.find(
+        (item) =>
+          item.email.toLowerCase() === initialAdminEmail.toLowerCase() &&
+          item.status === "Aktif",
+      )
+    : null;
+  const [isLoggedIn, setIsLoggedIn] = useState(() => initialAdmin !== null);
+  const [activeTab, setActiveTab] = useState<AdminTabId>(initialActiveTab);
   const [loginEmail, setLoginEmail] = useState(
-    restoredAdminEmail ?? "admin@attendance.local",
+    initialAdmin?.email ?? "admin@attendance.local",
   );
   const [loginPassword, setLoginPassword] = useState("admin123");
   const [loginError, setLoginError] = useState("");
@@ -801,12 +769,18 @@ export function AttendanceApp() {
       return;
     }
     setLoginError("");
+    const sessionPayload = JSON.stringify({
+      email: admin.email,
+      loggedAt: new Date().toISOString(),
+    });
     window.localStorage.setItem(
       ADMIN_SESSION_STORAGE_KEY,
-      JSON.stringify({
-        email: admin.email,
-        loggedAt: new Date().toISOString(),
-      } satisfies AdminSession),
+      sessionPayload,
+    );
+    document.cookie = serializeCookie(
+      ADMIN_SESSION_STORAGE_KEY,
+      sessionPayload,
+      60 * 60 * 24 * 30,
     );
     setIsLoggedIn(true);
   }
@@ -814,12 +788,19 @@ export function AttendanceApp() {
   function handleLogout() {
     window.localStorage.removeItem(ADMIN_SESSION_STORAGE_KEY);
     window.localStorage.removeItem(ADMIN_ACTIVE_TAB_STORAGE_KEY);
+    document.cookie = clearCookie(ADMIN_SESSION_STORAGE_KEY);
+    document.cookie = clearCookie(ADMIN_ACTIVE_TAB_STORAGE_KEY);
     setIsLoggedIn(false);
     setActiveTab("dashboard");
   }
 
-  function handleAdminTabChange(tab: string) {
+  function handleAdminTabChange(tab: AdminTabId) {
     window.localStorage.setItem(ADMIN_ACTIVE_TAB_STORAGE_KEY, tab);
+    document.cookie = serializeCookie(
+      ADMIN_ACTIVE_TAB_STORAGE_KEY,
+      tab,
+      60 * 60 * 24 * 30,
+    );
     setActiveTab(tab);
   }
 

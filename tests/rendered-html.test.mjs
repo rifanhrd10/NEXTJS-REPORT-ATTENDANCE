@@ -2,14 +2,14 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 
-async function render(pathname = "/") {
+async function render(pathname = "/", headers = {}) {
   const workerUrl = new URL("../dist/server/index.js", import.meta.url);
   workerUrl.searchParams.set("test", `${process.pid}-${Date.now()}`);
   const { default: worker } = await import(workerUrl.href);
 
   return worker.fetch(
     new Request(`http://localhost${pathname}`, {
-      headers: { accept: "text/html" },
+      headers: { accept: "text/html", ...headers },
     }),
     {
       ASSETS: {
@@ -37,9 +37,31 @@ test("server-renders the attendance application shell", async () => {
   assert.doesNotMatch(html, /react-loading-skeleton/i);
 });
 
+test("server-renders admin state from cookies without hydration mismatch", async () => {
+  const session = encodeURIComponent(
+    JSON.stringify({
+      email: "admin@attendance.local",
+      loggedAt: "2026-07-26T13:00:00.000Z",
+    }),
+  );
+  const response = await render("/", {
+    cookie: `attendance-admin-session=${session}; attendance-admin-active-tab=outlet`,
+  });
+  assert.equal(response.status, 200);
+
+  const html = await response.text();
+  assert.match(html, /Admin Console/);
+  assert.match(html, /Outlet dan dua shift/);
+  assert.doesNotMatch(html, /Login admin absensi/);
+});
+
 test("attendance app includes requested product modules", async () => {
   const app = await readFile(
     new URL("../app/attendance-app.tsx", import.meta.url),
+    "utf8",
+  );
+  const adminSession = await readFile(
+    new URL("../app/admin-session.ts", import.meta.url),
     "utf8",
   );
 
@@ -49,6 +71,10 @@ test("attendance app includes requested product modules", async () => {
   assert.doesNotMatch(app, /CRUD karyawan|CRUD outlet dan dua shift|Login dan CRUD admin|CRUD modal/);
   assert.match(app, /Aturan potongan telat/);
   assert.match(app, /Link Absensi/);
+  assert.match(adminSession, /Laporan Absensi/);
+  assert.match(adminSession, /Outlet & Shift/);
+  assert.match(adminSession, /serializeCookie/);
+  assert.match(adminSession, /parseAdminSession/);
   assert.match(app, /anti-photo\/video spoofing/);
   assert.match(app, /birthDate/);
   assert.match(app, /Kode login 4 digit/);
@@ -67,7 +93,7 @@ test("attendance app includes requested product modules", async () => {
   assert.match(app, /DEMO_OUTLETS_CHANGED_EVENT/);
   assert.match(app, /writeDemoOutlets/);
   assert.match(app, /readDemoOutlets/);
-  assert.match(app, /Laporan Absensi/);
+  assert.match(adminSession, /Laporan Absensi/);
   assert.match(app, /Sheet 1 · Karyawan/);
   assert.match(app, /Sheet 2 · Outlet/);
   assert.match(app, /Sheet karyawan/);
@@ -108,18 +134,20 @@ test("attendance app includes requested product modules", async () => {
   assert.match(app, /Tambah aturan/);
   assert.match(app, /ADMIN_SESSION_STORAGE_KEY/);
   assert.match(app, /ADMIN_ACTIVE_TAB_STORAGE_KEY/);
-  assert.match(app, /attendance-admin-active-tab/);
-  assert.match(app, /readStoredAdminTab/);
-  assert.match(app, /readStoredAdminSession/);
-  assert.match(app, /restoredAdminEmail/);
+  assert.match(adminSession, /attendance-admin-active-tab/);
+  assert.match(app, /initialActiveTab/);
+  assert.match(app, /initialAdminEmail/);
   assert.match(app, /handleAdminTabChange/);
-  assert.match(app, /attendance-admin-session/);
+  assert.match(adminSession, /attendance-admin-session/);
   assert.match(app, /localStorage\.setItem\(\s*ADMIN_SESSION_STORAGE_KEY/);
   assert.match(app, /localStorage\.setItem\(ADMIN_ACTIVE_TAB_STORAGE_KEY/);
+  assert.match(app, /document\.cookie = serializeCookie/);
+  assert.match(app, /document\.cookie = clearCookie/);
   assert.match(app, /localStorage\.removeItem\(ADMIN_SESSION_STORAGE_KEY/);
   assert.match(app, /localStorage\.removeItem\(ADMIN_ACTIVE_TAB_STORAGE_KEY/);
   assert.match(app, /function handleLogout/);
   assert.doesNotMatch(app, /restoreAdminSession/);
+  assert.doesNotMatch(app, /readStoredAdminSession|readStoredAdminTab|typeof window !== "undefined"|typeof window === "undefined"/);
   assert.doesNotMatch(app, /onClick=\{\(\) => setIsLoggedIn\(false\)\}/);
   assert.match(app, /openEmployeeModal/);
   assert.match(app, /openOutletModal/);

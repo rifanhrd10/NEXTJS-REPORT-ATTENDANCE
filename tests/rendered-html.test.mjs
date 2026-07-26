@@ -187,6 +187,10 @@ test("server-renders the standalone mobile attendance page", async () => {
   assert.match(styles, /--primary: #0ea5e9/);
   assert.match(styles, /mobile-footer-nav/);
   assert.match(styles, /mobile-current-time/);
+  assert.match(styles, /width: min\(100%, 330px\)/);
+  assert.match(styles, /aspect-ratio: 1/);
+  assert.match(styles, /border-radius: 28px/);
+  assert.doesNotMatch(styles, /\.mobile-camera \{[\s\S]{0,320}border-radius: 50%/);
   assert.match(styles, /position: absolute/);
   assert.match(styles, /min-height: 86px/);
   assert.match(styles, /height: 100dvh/);

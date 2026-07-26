@@ -476,12 +476,6 @@ export function MobileAttendance() {
               </button>
             </header>
 
-            <article className="mobile-menu-card">
-              <span>{employeeProfile.outlet}</span>
-              <h2>Menu Absensi</h2>
-              <p>{phaseLabel}</p>
-            </article>
-
             <button
               className="mobile-presence-menu"
               disabled={attendanceComplete}

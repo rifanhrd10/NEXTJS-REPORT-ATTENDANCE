@@ -136,7 +136,8 @@ test("server-renders the standalone mobile attendance page", async () => {
   assert.match(mobileApp, /MobileStep = "login" \| "menu" \| "home" \| "success"/);
   assert.match(mobileApp, /setStep\("menu"\)/);
   assert.match(mobileApp, /openPresence/);
-  assert.match(mobileApp, /Menu Absensi/);
+  assert.doesNotMatch(mobileApp, /mobile-menu-card/);
+  assert.doesNotMatch(mobileApp, /Menu Absensi/);
   assert.match(mobileApp, /Presensi Masuk/);
   assert.match(mobileApp, /Absensi Saya/);
   assert.match(mobileApp, /Tanggal/);

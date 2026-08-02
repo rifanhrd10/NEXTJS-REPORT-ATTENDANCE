@@ -15,6 +15,7 @@ import {
   DEMO_ATTENDANCE_STORAGE_KEY,
   mergeDemoAttendanceRecords,
   readDemoAttendanceRecords,
+  writeDemoAttendanceRecord,
 } from "./demo-attendance-storage";
 import {
   DEMO_OUTLETS_CHANGED_EVENT,
@@ -80,6 +81,7 @@ type CrudModal =
   | { type: "outlet"; mode: "create" | "edit" }
   | { type: "admin"; mode: "create" | "edit" }
   | { type: "penalty"; mode: "create" | "edit" }
+  | { type: "attendance"; mode: "edit" }
   | {
       type: "delete";
       entity: "employee" | "outlet" | "admin" | "penalty";
@@ -108,6 +110,17 @@ type AttendanceRecord = {
   distance?: number;
   outletLatitude?: number;
   outletLongitude?: number;
+};
+
+type AttendanceEditDraft = {
+  employeeId: string;
+  workDate: string;
+  outletId: string;
+  shiftKey: ShiftKey;
+  checkIn: string;
+  checkOut: string;
+  status: AttendanceStatus;
+  lateMinutes: number;
 };
 
 type LocationCheck = {
@@ -351,6 +364,17 @@ const emptyPenalty: Omit<PenaltyRule, "id"> = {
   deduction: 0,
 };
 
+const emptyAttendanceEditDraft: AttendanceEditDraft = {
+  employeeId: "",
+  workDate: "",
+  outletId: "outlet-1",
+  shiftKey: "shift1",
+  checkIn: "",
+  checkOut: "",
+  status: "Tepat waktu",
+  lateMinutes: 0,
+};
+
 function currency(value: number) {
   return new Intl.NumberFormat("id-ID", {
     style: "currency",
@@ -394,6 +418,23 @@ function clockOnlyLabel(value?: string) {
     minute: "2-digit",
     timeZone: "Asia/Jakarta",
   }).format(new Date(value));
+}
+
+function clockInputValue(value?: string) {
+  if (!value) return "";
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    hour: "2-digit",
+    hour12: false,
+    minute: "2-digit",
+    timeZone: "Asia/Jakarta",
+  }).formatToParts(new Date(value));
+  const hour = parts.find((part) => part.type === "hour")?.value ?? "00";
+  const minute = parts.find((part) => part.type === "minute")?.value ?? "00";
+  return `${hour}:${minute}`;
+}
+
+function localDateTimeIso(workDate: string, time: string) {
+  return new Date(`${workDate}T${time}:00+07:00`).toISOString();
 }
 
 function minutesFromIso(value: string) {
@@ -642,6 +683,9 @@ export function AttendanceApp({
   const [outletDraft, setOutletDraft] = useState<Omit<Outlet, "id">>(emptyOutlet);
   const [penaltyDraft, setPenaltyDraft] =
     useState<Omit<PenaltyRule, "id">>(emptyPenalty);
+  const [attendanceEditDraft, setAttendanceEditDraft] = useState<AttendanceEditDraft>(
+    emptyAttendanceEditDraft,
+  );
   const [editingEmployee, setEditingEmployee] = useState<string | null>(null);
   const [editingAdmin, setEditingAdmin] = useState<string | null>(null);
   const [editingOutlet, setEditingOutlet] = useState<string | null>(null);
@@ -1050,6 +1094,118 @@ export function AttendanceApp({
     setCrudModal(null);
   }
 
+  function openAttendanceEditModal(employeeId: string, workDate: string) {
+    const employee = employees.find((item) => item.id === employeeId);
+    const dayRecords = attendance
+      .filter(
+        (record) =>
+          record.employeeId === employeeId && dateKey(record.time) === workDate,
+      )
+      .sort(
+        (first, second) =>
+          new Date(first.time).getTime() - new Date(second.time).getTime(),
+      );
+    const inRecord = dayRecords.find((record) => record.type === "Masuk");
+    const outRecord = [...dayRecords]
+      .reverse()
+      .find((record) => record.type === "Pulang");
+    const baseRecord = inRecord ?? outRecord;
+
+    setAttendanceEditDraft({
+      employeeId,
+      workDate,
+      outletId: baseRecord?.outletId ?? employee?.outletId ?? outlets[0]?.id ?? "outlet-1",
+      shiftKey: baseRecord?.shiftKey ?? employee?.shiftKey ?? "shift1",
+      checkIn: clockInputValue(inRecord?.time),
+      checkOut: clockInputValue(outRecord?.time),
+      status: baseRecord?.status ?? "Tepat waktu",
+      lateMinutes: inRecord?.lateMinutes ?? 0,
+    });
+    setCrudModal({ type: "attendance", mode: "edit" });
+  }
+
+  function saveAttendanceEdit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!attendanceEditDraft.employeeId || !attendanceEditDraft.workDate) return;
+
+    const dayRecords = attendance.filter(
+      (record) =>
+        record.employeeId === attendanceEditDraft.employeeId &&
+        dateKey(record.time) === attendanceEditDraft.workDate,
+    );
+    const existingInRecord = dayRecords.find((record) => record.type === "Masuk");
+    const existingOutRecord = [...dayRecords]
+      .reverse()
+      .find((record) => record.type === "Pulang");
+    const normalizedLateMinutes =
+      attendanceEditDraft.status === "Terlambat"
+        ? Math.max(0, attendanceEditDraft.lateMinutes)
+        : Math.max(0, attendanceEditDraft.lateMinutes);
+    const deduction =
+      attendanceEditDraft.status === "Ditolak"
+        ? 0
+        : getPenalty(normalizedLateMinutes, penalties);
+
+    const editedRecords: AttendanceRecord[] = [
+      {
+        ...(existingInRecord ?? {}),
+        antiSpoofScore: existingInRecord?.antiSpoofScore ?? 100,
+        deduction,
+        employeeId: attendanceEditDraft.employeeId,
+        faceStatus: existingInRecord?.faceStatus ?? "Diubah admin",
+        id:
+          existingInRecord?.id ??
+          `att-edit-${attendanceEditDraft.employeeId}-masuk-${attendanceEditDraft.workDate}`,
+        lateMinutes: normalizedLateMinutes,
+        locationStatus: existingInRecord?.locationStatus ?? "Diubah admin",
+        outletId: attendanceEditDraft.outletId,
+        shiftKey: attendanceEditDraft.shiftKey,
+        status: attendanceEditDraft.status,
+        time: localDateTimeIso(attendanceEditDraft.workDate, attendanceEditDraft.checkIn),
+        type: "Masuk",
+      },
+    ];
+
+    if (attendanceEditDraft.checkOut) {
+      editedRecords.push({
+        ...(existingOutRecord ?? {}),
+        antiSpoofScore: existingOutRecord?.antiSpoofScore ?? 100,
+        deduction: 0,
+        employeeId: attendanceEditDraft.employeeId,
+        faceStatus: existingOutRecord?.faceStatus ?? "Diubah admin",
+        id:
+          existingOutRecord?.id ??
+          `att-edit-${attendanceEditDraft.employeeId}-pulang-${attendanceEditDraft.workDate}`,
+        lateMinutes: 0,
+        locationStatus: existingOutRecord?.locationStatus ?? "Diubah admin",
+        outletId: attendanceEditDraft.outletId,
+        shiftKey: attendanceEditDraft.shiftKey,
+        status: attendanceEditDraft.status,
+        time: localDateTimeIso(attendanceEditDraft.workDate, attendanceEditDraft.checkOut),
+        type: "Pulang",
+      });
+    }
+
+    const replacingTypes = new Set<AttendanceRecord["type"]>(["Masuk"]);
+    if (attendanceEditDraft.checkOut) replacingTypes.add("Pulang");
+    const nextAttendance = [
+      ...editedRecords,
+      ...attendance.filter(
+        (record) =>
+          !(
+            record.employeeId === attendanceEditDraft.employeeId &&
+            dateKey(record.time) === attendanceEditDraft.workDate &&
+            replacingTypes.has(record.type)
+          ),
+      ),
+    ];
+
+    setAttendance(nextAttendance);
+    editedRecords.forEach(writeDemoAttendanceRecord);
+    setAttendanceEditDraft(emptyAttendanceEditDraft);
+    setCrudModal(null);
+  }
+
   function closeCrudModal() {
     setCrudModal(null);
     setOutletLocationNote("");
@@ -1061,6 +1217,7 @@ export function AttendanceApp({
     setAdminDraft(emptyAdmin);
     setOutletDraft(emptyOutlet);
     setPenaltyDraft(emptyPenalty);
+    setAttendanceEditDraft(emptyAttendanceEditDraft);
   }
 
   function openEmployeeModal(employee?: Employee) {
@@ -1273,6 +1430,7 @@ export function AttendanceApp({
           <AttendanceReport
             attendance={attendance}
             employees={employees}
+            onEditAttendanceDay={openAttendanceEditModal}
             outlets={outlets}
             reportEmployeeDetailId={reportEmployeeDetailId}
             reportOutletId={reportOutletId}
@@ -2099,6 +2257,130 @@ export function AttendanceApp({
         </CrudModalShell>
       ) : null}
 
+      {crudModal?.type === "attendance" ? (
+        <CrudModalShell title="Edit absensi karyawan" onClose={closeCrudModal}>
+          <form className="form-grid modal-form" onSubmit={saveAttendanceEdit}>
+            <label>
+              Karyawan
+              <input
+                readOnly
+                value={
+                  employees.find((employee) => employee.id === attendanceEditDraft.employeeId)
+                    ?.name ?? "-"
+                }
+              />
+            </label>
+            <label>
+              Tanggal
+              <input readOnly type="date" value={attendanceEditDraft.workDate} />
+            </label>
+            <label>
+              Outlet
+              <select
+                value={attendanceEditDraft.outletId}
+                onChange={(event) =>
+                  setAttendanceEditDraft({
+                    ...attendanceEditDraft,
+                    outletId: event.target.value,
+                  })
+                }
+              >
+                {outlets.map((outlet) => (
+                  <option key={outlet.id} value={outlet.id}>
+                    {outlet.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Shift
+              <select
+                value={attendanceEditDraft.shiftKey}
+                onChange={(event) =>
+                  setAttendanceEditDraft({
+                    ...attendanceEditDraft,
+                    shiftKey: event.target.value as ShiftKey,
+                  })
+                }
+              >
+                <option value="shift1">Shift 1</option>
+                <option value="shift2">Shift 2</option>
+              </select>
+            </label>
+            <label>
+              Jam masuk
+              <input
+                required
+                type="time"
+                value={attendanceEditDraft.checkIn}
+                onChange={(event) =>
+                  setAttendanceEditDraft({
+                    ...attendanceEditDraft,
+                    checkIn: event.target.value,
+                  })
+                }
+              />
+            </label>
+            <label>
+              Jam pulang
+              <input
+                type="time"
+                value={attendanceEditDraft.checkOut}
+                onChange={(event) =>
+                  setAttendanceEditDraft({
+                    ...attendanceEditDraft,
+                    checkOut: event.target.value,
+                  })
+                }
+              />
+            </label>
+            <label>
+              Status
+              <select
+                value={attendanceEditDraft.status}
+                onChange={(event) =>
+                  setAttendanceEditDraft({
+                    ...attendanceEditDraft,
+                    status: event.target.value as AttendanceStatus,
+                  })
+                }
+              >
+                <option>Tepat waktu</option>
+                <option>Terlambat</option>
+                <option>Ditolak</option>
+              </select>
+            </label>
+            <label>
+              Telat menit
+              <input
+                min={0}
+                type="number"
+                value={attendanceEditDraft.lateMinutes}
+                onChange={(event) =>
+                  setAttendanceEditDraft({
+                    ...attendanceEditDraft,
+                    lateMinutes: Number(event.target.value),
+                  })
+                }
+              />
+            </label>
+            <p className="hint span-two">
+              Foto dan lokasi dari absensi asli tetap dipertahankan. Jika tanggal ini
+              belum punya absensi, admin bisa melengkapi jam masuk dan pulang secara
+              manual.
+            </p>
+            <div className="button-row span-two">
+              <button className="primary-button" type="submit">
+                Simpan absensi
+              </button>
+              <button className="ghost-button" onClick={closeCrudModal} type="button">
+                Batal
+              </button>
+            </div>
+          </form>
+        </CrudModalShell>
+      ) : null}
+
       {crudModal?.type === "delete" ? (
         <CrudModalShell title="Konfirmasi perubahan status" onClose={closeCrudModal}>
           <div className="modal-confirm">
@@ -2191,6 +2473,7 @@ function Dashboard({
 function AttendanceReport({
   attendance,
   employees,
+  onEditAttendanceDay,
   outlets,
   reportEmployeeDetailId,
   reportOutletId,
@@ -2201,6 +2484,7 @@ function AttendanceReport({
 }: {
   attendance: AttendanceRecord[];
   employees: Employee[];
+  onEditAttendanceDay: (employeeId: string, workDate: string) => void;
   outlets: Outlet[];
   reportEmployeeDetailId: string | null;
   reportOutletId: string;
@@ -2230,6 +2514,7 @@ function AttendanceReport({
       if (!records.length) {
         return {
           date: day.label,
+          dateKey: day.key,
           earlyLeaveMinutes: null,
           inRecord: undefined,
           inTime: "-",
@@ -2278,6 +2563,7 @@ function AttendanceReport({
 
       return {
         date: day.label,
+        dateKey: day.key,
         earlyLeaveMinutes,
         inRecord,
         inTime: clockOnlyLabel(inRecord?.time),
@@ -2449,11 +2735,12 @@ function AttendanceReport({
                   <th>Telat</th>
                   <th>Pulang Cepat</th>
                   <th>Keterangan</th>
+                  <th>Aksi</th>
                 </tr>
               </thead>
               <tbody>
                 {employeeDetailRows.map((row) => (
-                  <tr key={row.date}>
+                  <tr key={row.dateKey}>
                     <td>{row.date}</td>
                     <td>{row.outletName}</td>
                     <td>{row.inTime}</td>
@@ -2474,6 +2761,19 @@ function AttendanceReport({
                       <span className={`badge ${statusTone(row.note)}`}>
                         {row.note}
                       </span>
+                    </td>
+                    <td>
+                      <button
+                        className="mini-button"
+                        onClick={() =>
+                          reportEmployeeDetailId
+                            ? onEditAttendanceDay(reportEmployeeDetailId, row.dateKey)
+                            : undefined
+                        }
+                        type="button"
+                      >
+                        Edit
+                      </button>
                     </td>
                   </tr>
                 ))}

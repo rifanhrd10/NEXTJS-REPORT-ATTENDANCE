@@ -242,6 +242,8 @@ test("server-renders the standalone mobile attendance page", async () => {
   assert.match(mobileApp, /outletLatitude/);
   assert.match(mobileApp, /DEMO_OUTLETS_STORAGE_KEY/);
   assert.match(mobileApp, /DEMO_OUTLETS_CHANGED_EVENT/);
+  assert.match(mobileApp, /videoRef\.current\.srcObject = null/);
+  assert.match(mobileApp, /if \(step === "home"\) return/);
   assert.match(mobileApp, /Mencari wajah/);
   assert.match(mobileApp, /detections\.length > 0/);
   assert.match(mobileApp, /Mengambil lokasi otomatis/);

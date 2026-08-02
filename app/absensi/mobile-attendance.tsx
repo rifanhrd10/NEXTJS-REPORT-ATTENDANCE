@@ -444,9 +444,25 @@ export function MobileAttendance() {
     }
     streamRef.current?.getTracks().forEach((track) => track.stop());
     streamRef.current = null;
+    if (videoRef.current) videoRef.current.srcObject = null;
     setCameraReady(false);
     setFaceDetected(false);
   }
+
+  useEffect(() => {
+    if (step === "home") return;
+    if (!streamRef.current && !faceScanTimerRef.current) return;
+
+    if (faceScanTimerRef.current) {
+      window.clearInterval(faceScanTimerRef.current);
+      faceScanTimerRef.current = null;
+    }
+    streamRef.current?.getTracks().forEach((track) => track.stop());
+    streamRef.current = null;
+    if (videoRef.current) videoRef.current.srcObject = null;
+    setCameraReady(false);
+    setFaceDetected(false);
+  }, [step]);
 
   function handleLogin(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();

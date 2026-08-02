@@ -17,6 +17,7 @@ import {
 type MobileStep = "login" | "menu" | "home" | "history" | "success";
 type AttendanceMode = "Masuk" | "Pulang";
 type AttendancePhase = "belum_masuk" | "sudah_masuk" | "sudah_pulang";
+type ShiftKey = "shift1" | "shift2";
 type FooterMenu = {
   icon: "home" | "attendance" | "history" | "logout";
   label: string;
@@ -32,6 +33,7 @@ type MobileOutletProfile = {
   outletLat: number;
   outletLng: number;
   radius: number;
+  shifts: Record<ShiftKey, { name: string; start: string; end: string }>;
 };
 type LocationSnapshot = {
   latitude: number;
@@ -46,8 +48,12 @@ const FACE_DETECTOR_MODEL_URL =
   "https://storage.googleapis.com/mediapipe-models/face_detector/blaze_face_short_range/float16/latest/blaze_face_short_range.tflite";
 const DEMO_EMPLOYEE_ID = "emp-1";
 const DEMO_OUTLET_ID = "outlet-1";
-const DEMO_SHIFT_KEY = "shift1";
 const MOBILE_SESSION_KEY = "attendance-control-mobile-session";
+const SHIFT_DETECTION_WINDOW_MINUTES = 180;
+const DEFAULT_MOBILE_SHIFTS: Record<ShiftKey, { name: string; start: string; end: string }> = {
+  shift1: { name: "Pagi", start: "08:00", end: "16:00" },
+  shift2: { name: "Sore", start: "14:00", end: "22:00" },
+};
 
 const employeeProfile = {
   name: "Dina Prameswari",
@@ -74,8 +80,13 @@ function readMobileOutletProfile(): MobileOutletProfile {
       outletLat: employeeProfile.outletLat,
       outletLng: employeeProfile.outletLng,
       radius: employeeProfile.radius,
+      shifts: DEFAULT_MOBILE_SHIFTS,
     };
   }
+
+  const storedShifts = storedOutlet.shifts as Partial<
+    Record<ShiftKey, { name: string; start: string; end: string }>
+  > | undefined;
 
   return {
     name: storedOutlet.name || employeeProfile.outlet,
@@ -84,6 +95,10 @@ function readMobileOutletProfile(): MobileOutletProfile {
     radius: Number.isFinite(storedOutlet.radius)
       ? storedOutlet.radius
       : employeeProfile.radius,
+    shifts: {
+      shift1: storedShifts?.shift1 ?? DEFAULT_MOBILE_SHIFTS.shift1,
+      shift2: storedShifts?.shift2 ?? DEFAULT_MOBILE_SHIFTS.shift2,
+    },
   };
 }
 
@@ -104,6 +119,48 @@ function distanceMeters(
       Math.sin(dLon / 2) *
       Math.sin(dLon / 2);
   return earthRadius * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+function minutesFromTime(time: string) {
+  const [hour, minute] = time.split(":").map(Number);
+  return hour * 60 + minute;
+}
+
+function minutesFromDate(value: Date) {
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    hour: "2-digit",
+    hour12: false,
+    minute: "2-digit",
+    timeZone: "Asia/Jakarta",
+  }).formatToParts(value);
+  const hour = Number(parts.find((part) => part.type === "hour")?.value ?? 0);
+  const minute = Number(parts.find((part) => part.type === "minute")?.value ?? 0);
+  return hour * 60 + minute;
+}
+
+function shiftMinuteDistance(firstMinute: number, secondMinute: number) {
+  const directDistance = Math.abs(firstMinute - secondMinute);
+  return Math.min(directDistance, 24 * 60 - directDistance);
+}
+
+function detectShiftKeyByAttendanceTime(
+  outletProfile: Pick<MobileOutletProfile, "shifts">,
+  attendanceTime: Date,
+  windowMinutes = SHIFT_DETECTION_WINDOW_MINUTES,
+) {
+  const attendanceMinutes = minutesFromDate(attendanceTime);
+  const candidates = (["shift1", "shift2"] as ShiftKey[])
+    .map((shiftKey) => ({
+      distance: shiftMinuteDistance(
+        attendanceMinutes,
+        minutesFromTime(outletProfile.shifts[shiftKey].start),
+      ),
+      shiftKey,
+    }))
+    .filter((candidate) => candidate.distance <= windowMinutes)
+    .sort((first, second) => first.distance - second.distance);
+
+  return candidates[0]?.shiftKey ?? null;
 }
 
 function nowLabel() {
@@ -605,6 +662,8 @@ export function MobileAttendance() {
     setSubmittedFacePhoto(facePhoto);
     setSubmittedLocation(submittedLocationSnapshot);
     if (mode === "Masuk") {
+      const detectedShiftKey =
+        detectShiftKeyByAttendanceTime(outletProfile, submittedDate) ?? "shift1";
       setCheckInAt(submittedDate);
       setAttendancePhase("sudah_masuk");
       setMode("Pulang");
@@ -612,7 +671,7 @@ export function MobileAttendance() {
         id: `att-demo-${DEMO_EMPLOYEE_ID}-masuk-${workDate}`,
         employeeId: DEMO_EMPLOYEE_ID,
         outletId: DEMO_OUTLET_ID,
-        shiftKey: DEMO_SHIFT_KEY,
+        shiftKey: detectedShiftKey,
         type: "Masuk",
         time: submittedDate.toISOString(),
         lateMinutes: 0,
@@ -625,13 +684,29 @@ export function MobileAttendance() {
         ...locationEvidence,
       });
     } else {
+      const storedCheckIn = readDemoAttendanceRecords()
+        .filter(
+          (record) =>
+            !record.deleted &&
+            record.employeeId === DEMO_EMPLOYEE_ID &&
+            record.type === "Masuk" &&
+            workDateKey(new Date(record.time)) === workDate,
+        )
+        .sort(
+          (first, second) =>
+            new Date(first.time).getTime() - new Date(second.time).getTime(),
+        )[0];
+      const detectedShiftKey =
+        (storedCheckIn?.shiftKey as ShiftKey | undefined) ??
+        detectShiftKeyByAttendanceTime(outletProfile, submittedDate) ??
+        "shift1";
       setCheckOutAt(submittedDate);
       setAttendancePhase("sudah_pulang");
       writeDemoAttendanceRecord({
         id: `att-demo-${DEMO_EMPLOYEE_ID}-pulang-${workDate}`,
         employeeId: DEMO_EMPLOYEE_ID,
         outletId: DEMO_OUTLET_ID,
-        shiftKey: DEMO_SHIFT_KEY,
+        shiftKey: detectedShiftKey,
         type: "Pulang",
         time: submittedDate.toISOString(),
         lateMinutes: 0,

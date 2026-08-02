@@ -91,6 +91,11 @@ test("attendance app includes requested product modules", async () => {
   assert.match(app, /14\/05\/1998/);
   assert.match(app, /DEMO_ATTENDANCE_STORAGE_KEY/);
   assert.match(app, /DEMO_ATTENDANCE_CHANGED_EVENT/);
+  assert.match(app, /SHIFT_DETECTION_WINDOW_MINUTES = 180/);
+  assert.match(app, /detectShiftKeyByAttendanceTime/);
+  assert.match(app, /shiftMinuteDistance/);
+  assert.match(app, /Otomatis dari jam absen/);
+  assert.match(app, /Shift absensi otomatis dibaca dari jam absen masuk/);
   assert.match(app, /mergeDemoAttendanceRecords/);
   assert.match(app, /storedDemoRecordsForAdmin/);
   assert.match(app, /storedDemoOutletsForAdmin/);
@@ -264,6 +269,9 @@ test("server-renders the standalone mobile attendance page", async () => {
   assert.match(mobileApp, /workDate/);
   assert.match(mobileApp, /writeDemoAttendanceRecord/);
   assert.match(mobileApp, /readDemoAttendanceRecords/);
+  assert.match(mobileApp, /SHIFT_DETECTION_WINDOW_MINUTES = 180/);
+  assert.match(mobileApp, /detectShiftKeyByAttendanceTime/);
+  assert.match(mobileApp, /DEFAULT_MOBILE_SHIFTS/);
   assert.match(mobileApp, /DEMO_ATTENDANCE_CHANGED_EVENT/);
   assert.match(mobileApp, /DEMO_ATTENDANCE_STORAGE_KEY/);
   assert.match(mobileApp, /syncAttendanceFromStorage/);
@@ -271,6 +279,7 @@ test("server-renders the standalone mobile attendance page", async () => {
   assert.match(mobileApp, /workDateKey\(new Date\(record\.time\)\) === workDate/);
   assert.match(mobileApp, /att-demo-\$\{DEMO_EMPLOYEE_ID\}-masuk-\$\{workDate\}/);
   assert.match(mobileApp, /att-demo-\$\{DEMO_EMPLOYEE_ID\}-pulang-\$\{workDate\}/);
+  assert.doesNotMatch(mobileApp, /DEMO_SHIFT_KEY/);
   assert.match(mobileApp, /useState<AttendanceMode>\("Masuk"\)/);
   assert.match(mobileApp, /useState<AttendancePhase>\("belum_masuk"\)/);
   assert.match(mobileApp, /Belum absen masuk/);

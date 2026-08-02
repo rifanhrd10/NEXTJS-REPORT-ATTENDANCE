@@ -125,6 +125,8 @@ type AttendanceEditDraft = {
   lateMinutes: number;
 };
 
+const SHIFT_DETECTION_WINDOW_MINUTES = 180;
+
 type LocationCheck = {
   latitude: number;
   longitude: number;
@@ -484,6 +486,43 @@ function minutesFromTime(time: string) {
   return hour * 60 + minute;
 }
 
+function minutesFromDate(value: Date) {
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    hour: "2-digit",
+    hour12: false,
+    minute: "2-digit",
+    timeZone: "Asia/Jakarta",
+  }).formatToParts(value);
+  const hour = Number(parts.find((part) => part.type === "hour")?.value ?? 0);
+  const minute = Number(parts.find((part) => part.type === "minute")?.value ?? 0);
+  return hour * 60 + minute;
+}
+
+function shiftMinuteDistance(firstMinute: number, secondMinute: number) {
+  const directDistance = Math.abs(firstMinute - secondMinute);
+  return Math.min(directDistance, 24 * 60 - directDistance);
+}
+
+function detectShiftKeyByAttendanceTime(
+  outlet: Outlet,
+  attendanceTime: Date,
+  windowMinutes = SHIFT_DETECTION_WINDOW_MINUTES,
+) {
+  const attendanceMinutes = minutesFromDate(attendanceTime);
+  const candidates = (["shift1", "shift2"] as ShiftKey[])
+    .map((shiftKey) => ({
+      distance: shiftMinuteDistance(
+        attendanceMinutes,
+        minutesFromTime(outlet.shifts[shiftKey].start),
+      ),
+      shiftKey,
+    }))
+    .filter((candidate) => candidate.distance <= windowMinutes)
+    .sort((first, second) => first.distance - second.distance);
+
+  return candidates[0]?.shiftKey ?? null;
+}
+
 function getLateMinutes(now: Date, shift: Shift) {
   const nowMinutes = now.getHours() * 60 + now.getMinutes();
   const startMinutes = minutesFromTime(shift.start);
@@ -729,7 +768,11 @@ export function AttendanceApp({
   const selectedOutlet = outlets.find(
     (item) => item.id === selectedEmployee?.outletId,
   );
-  const selectedShift = selectedOutlet?.shifts[selectedEmployee?.shiftKey ?? "shift1"];
+  const autoDetectedShiftKey = selectedOutlet
+    ? detectShiftKeyByAttendanceTime(selectedOutlet, new Date())
+    : null;
+  const selectedShift =
+    selectedOutlet?.shifts[autoDetectedShiftKey ?? selectedEmployee?.shiftKey ?? "shift1"];
   const outletDraftCoordinatesValid =
     coordinateIsValid(outletDraft.latitude) && coordinateIsValid(outletDraft.longitude);
   const outletDraftCoordinates = outletCoordinates(outletDraft);
@@ -1012,9 +1055,30 @@ export function AttendanceApp({
   }
 
   function submitAttendance() {
-    if (!selectedEmployee || !selectedOutlet || !selectedShift) return;
+    if (!selectedEmployee || !selectedOutlet) return;
+    const submittedDate = new Date();
+    const submittedWorkDate = dateKey(submittedDate.toISOString());
+    const dayCheckIn = attendance
+      .filter(
+        (record) =>
+          record.employeeId === selectedEmployee.id &&
+          record.type === "Masuk" &&
+          dateKey(record.time) === submittedWorkDate,
+      )
+      .sort(
+        (first, second) =>
+          new Date(first.time).getTime() - new Date(second.time).getTime(),
+      )[0];
+    const detectedShiftKey =
+      attendanceType === "Masuk"
+        ? detectShiftKeyByAttendanceTime(selectedOutlet, submittedDate) ??
+          selectedEmployee.shiftKey
+        : dayCheckIn?.shiftKey ??
+          detectShiftKeyByAttendanceTime(selectedOutlet, submittedDate) ??
+          selectedEmployee.shiftKey;
+    const detectedShift = selectedOutlet.shifts[detectedShiftKey];
     const lateMinutes =
-      attendanceType === "Masuk" ? getLateMinutes(new Date(), selectedShift) : 0;
+      attendanceType === "Masuk" ? getLateMinutes(submittedDate, detectedShift) : 0;
     const deduction = attendanceType === "Masuk" ? getPenalty(lateMinutes, penalties) : 0;
     const blocked =
       !faceVerified ||
@@ -1032,9 +1096,9 @@ export function AttendanceApp({
         id: nextId("att"),
         employeeId: selectedEmployee.id,
         outletId: selectedOutlet.id,
-        shiftKey: selectedEmployee.shiftKey,
+        shiftKey: detectedShiftKey,
         type: attendanceType,
-        time: new Date().toISOString(),
+        time: submittedDate.toISOString(),
         lateMinutes,
         deduction: status === "Ditolak" ? 0 : deduction,
         status,
@@ -1167,9 +1231,19 @@ export function AttendanceApp({
       .reverse()
       .find((record) => record.type === "Pulang");
     const editedOutlet = outlets.find((outlet) => outlet.id === attendanceEditDraft.outletId);
-    const editedShift = editedOutlet?.shifts[attendanceEditDraft.shiftKey];
     const hasCheckIn = attendanceEditDraft.checkIn.trim().length > 0;
     const hasCheckOut = attendanceEditDraft.checkOut.trim().length > 0;
+    const editedCheckInDate = hasCheckIn
+      ? new Date(
+          `${attendanceEditDraft.workDate}T${attendanceEditDraft.checkIn}:00+07:00`,
+        )
+      : null;
+    const detectedShiftKey =
+      editedOutlet && editedCheckInDate
+        ? detectShiftKeyByAttendanceTime(editedOutlet, editedCheckInDate) ??
+          attendanceEditDraft.shiftKey
+        : attendanceEditDraft.shiftKey;
+    const editedShift = editedOutlet?.shifts[detectedShiftKey];
     const normalizedLateMinutes = hasCheckIn && editedShift
       ? Math.max(0, minutesFromTime(attendanceEditDraft.checkIn) - minutesFromTime(editedShift.start))
       : 0;
@@ -1198,7 +1272,7 @@ export function AttendanceApp({
         lateMinutes: normalizedLateMinutes,
         locationStatus: existingInRecord?.locationStatus ?? "Diubah admin",
         outletId: attendanceEditDraft.outletId,
-        shiftKey: attendanceEditDraft.shiftKey,
+        shiftKey: detectedShiftKey,
         status: computedStatus,
         time: localDateTimeIso(attendanceEditDraft.workDate, attendanceEditDraft.checkIn),
         type: "Masuk",
@@ -1218,7 +1292,7 @@ export function AttendanceApp({
         lateMinutes: 0,
         locationStatus: existingOutRecord?.locationStatus ?? "Diubah admin",
         outletId: attendanceEditDraft.outletId,
-        shiftKey: attendanceEditDraft.shiftKey,
+        shiftKey: detectedShiftKey,
         status: computedStatus,
         time: localDateTimeIso(attendanceEditDraft.workDate, attendanceEditDraft.checkOut),
         type: "Pulang",
@@ -1536,7 +1610,10 @@ export function AttendanceApp({
                 <div className="employee-context">
                   <span>{selectedOutlet.name}</span>
                   <span>
-                    {selectedShift.name}: {selectedShift.start}-{selectedShift.end}
+                    {autoDetectedShiftKey
+                      ? `Terdeteksi ${autoDetectedShiftKey === "shift1" ? "Shift 1" : "Shift 2"}`
+                      : "Deteksi shift otomatis"}
+                    : {selectedShift.start}-{selectedShift.end}
                   </span>
                   <span>Enrollment wajah: {selectedEmployee.faceEnrollment}</span>
                 </div>
@@ -1613,7 +1690,7 @@ export function AttendanceApp({
                     <tr>
                       <th>Karyawan</th>
                       <th>Outlet</th>
-                      <th>Shift</th>
+                      <th>Shift Absensi</th>
                       <th>Status</th>
                       <th>Aksi</th>
                     </tr>
@@ -1631,7 +1708,7 @@ export function AttendanceApp({
                             </small>
                           </td>
                           <td>{outlet?.name}</td>
-                          <td>{employee.shiftKey === "shift1" ? "Shift 1" : "Shift 2"}</td>
+                          <td>Otomatis dari jam absen</td>
                           <td>
                             <span className={`badge ${statusTone(employee.status)}`}>
                               {employee.status}
@@ -1803,7 +1880,8 @@ export function AttendanceApp({
                 </div>
               </div>
               <ul className="plain-list">
-                <li>Aturan telat dihitung dari jam masuk shift karyawan.</li>
+                <li>Shift absensi otomatis dibaca dari jam absen masuk terhadap jam shift outlet dengan range 3 jam sebelum dan sesudah.</li>
+                <li>Absen pulang mengikuti shift dari record absen masuk pada tanggal yang sama.</li>
                 <li>Shift malam perlu work date khusus agar pulang lewat tengah malam tetap satu jadwal.</li>
                 <li>Potongan harus tersimpan sebagai snapshot di record absensi, bukan dihitung ulang dari aturan terbaru.</li>
                 <li>Lokasi palsu tidak bisa dijamin 100 persen dari web saja; gunakan server validation, device integrity, audit anomali, dan blokir GPS akurasi buruk.</li>
@@ -1885,21 +1963,6 @@ export function AttendanceApp({
                     {outlet.name}
                   </option>
                 ))}
-              </select>
-            </label>
-            <label>
-              Shift
-              <select
-                value={employeeDraft.shiftKey}
-                onChange={(event) =>
-                  setEmployeeDraft({
-                    ...employeeDraft,
-                    shiftKey: event.target.value as ShiftKey,
-                  })
-                }
-              >
-                <option value="shift1">Shift 1</option>
-                <option value="shift2">Shift 2</option>
               </select>
             </label>
             <label>

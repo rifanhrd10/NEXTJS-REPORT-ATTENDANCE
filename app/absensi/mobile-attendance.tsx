@@ -168,6 +168,31 @@ function scanDateLabel(value: Date) {
   }).format(value);
 }
 
+function MobileAppHeader({
+  eyebrow,
+  title,
+  caption,
+  icon,
+}: {
+  eyebrow: string;
+  title: string;
+  caption: string;
+  icon: "home" | "attendance" | "history";
+}) {
+  return (
+    <header className="mobile-app-header">
+      <div>
+        <span>{eyebrow}</span>
+        <h1>{title}</h1>
+        <p>{caption}</p>
+      </div>
+      <div aria-hidden="true" className={`mobile-header-badge ${icon}`}>
+        <span className={`mobile-nav-icon ${icon}`} />
+      </div>
+    </header>
+  );
+}
+
 export function MobileAttendance() {
   const [step, setStep] = useState<MobileStep>("login");
   const [employeeCode, setEmployeeCode] = useState(employeeProfile.code);
@@ -696,12 +721,12 @@ export function MobileAttendance() {
 
         {step === "menu" ? (
           <section className="mobile-menu-screen">
-            <header className="mobile-header">
-              <div>
-                <span>Halo,</span>
-                <h1>{employeeProfile.name}</h1>
-              </div>
-            </header>
+            <MobileAppHeader
+              caption={`${employeeProfile.position} · ${outletProfile.name}`}
+              eyebrow="Home"
+              icon="home"
+              title={employeeProfile.name}
+            />
 
             <section className="mobile-home-card">
               <span>{compactDateLabel()}</span>
@@ -733,12 +758,12 @@ export function MobileAttendance() {
 
         {step === "history" ? (
           <section className="mobile-menu-screen">
-            <header className="mobile-header">
-              <div>
-                <span>Riwayat</span>
-                <h1>Absensi Saya</h1>
-              </div>
-            </header>
+            <MobileAppHeader
+              caption={`Kode karyawan ${employeeProfile.code}`}
+              eyebrow="Riwayat"
+              icon="history"
+              title="Absensi Saya"
+            />
             <section className="mobile-history-card">
               <div className="mobile-history-heading">
                 <div>
@@ -771,6 +796,12 @@ export function MobileAttendance() {
 
         {step === "home" ? (
           <section className="mobile-home-screen compact">
+            <MobileAppHeader
+              caption={`${outletProfile.name} · ${mode}`}
+              eyebrow="Presensi"
+              icon="attendance"
+              title={`Absen ${mode}`}
+            />
             <div className="mobile-segment">
               {(["Masuk", "Pulang"] as const).map((item) => (
                 <button

@@ -262,6 +262,9 @@ test("server-renders the standalone mobile attendance page", async () => {
   assert.match(mobileApp, /localStorage\.removeItem\(MOBILE_SESSION_KEY/);
   assert.match(mobileApp, /mobile-footer-nav/);
   assert.match(mobileApp, /FooterMenu/);
+  assert.match(mobileApp, /MobileAppHeader/);
+  assert.match(mobileApp, /mobile-app-header/);
+  assert.match(mobileApp, /mobile-header-badge/);
   assert.match(mobileApp, /mobile-home-screen compact/);
   assert.match(mobileApp, /label: "Home"/);
   assert.match(mobileApp, /label: "Absensi"/);
@@ -282,6 +285,7 @@ test("server-renders the standalone mobile attendance page", async () => {
   assert.doesNotMatch(mobileApp, /step === "home" \? \([\\s\\S]*?<header className="mobile-header"/);
   assert.doesNotMatch(mobileApp, /function dateLabel/);
   assert.doesNotMatch(mobileApp, /Menu Absensi/);
+  assert.match(mobileApp, /title=\{`Absen \$\{mode\}`\}/);
   assert.match(mobileApp, /Presensi Masuk/);
   assert.match(mobileApp, /Riwayat/);
   assert.match(mobileApp, /Tanggal/);
@@ -304,6 +308,8 @@ test("server-renders the standalone mobile attendance page", async () => {
   );
   assert.match(styles, /--primary: #0ea5e9/);
   assert.match(styles, /mobile-footer-nav/);
+  assert.match(styles, /mobile-app-header/);
+  assert.match(styles, /mobile-header-badge/);
   assert.match(styles, /outlet-location-tools/);
   assert.match(styles, /attendance-evidence/);
   assert.match(styles, /evidence-empty/);

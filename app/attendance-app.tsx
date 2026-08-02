@@ -17,12 +17,14 @@ import {
   DEMO_ATTENDANCE_STORAGE_KEY,
   mergeDemoAttendanceRecords,
   readDemoAttendanceRecords,
+  syncDemoAttendanceRecordsFromApi,
   writeDemoAttendanceRecords,
 } from "./demo-attendance-storage";
 import {
   DEMO_OUTLETS_CHANGED_EVENT,
   DEMO_OUTLETS_STORAGE_KEY,
   readDemoOutlets,
+  syncDemoOutletsFromApi,
   writeDemoOutlets,
 } from "./demo-outlet-storage";
 
@@ -816,6 +818,7 @@ export function AttendanceApp({
     }
 
     const syncTimer = window.setTimeout(syncDemoOutlets, 0);
+    void syncDemoOutletsFromApi().then(syncDemoOutlets);
     window.addEventListener("storage", handleStorage);
     window.addEventListener(DEMO_OUTLETS_CHANGED_EVENT, syncDemoOutlets);
     return () => {
@@ -838,6 +841,7 @@ export function AttendanceApp({
     }
 
     syncDemoAttendance();
+    void syncDemoAttendanceRecordsFromApi().then(syncDemoAttendance);
     window.addEventListener("storage", handleStorage);
     window.addEventListener(DEMO_ATTENDANCE_CHANGED_EVENT, syncDemoAttendance);
     return () => {

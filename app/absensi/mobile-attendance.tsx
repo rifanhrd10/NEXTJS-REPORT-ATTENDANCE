@@ -6,12 +6,14 @@ import {
   DEMO_ATTENDANCE_CHANGED_EVENT,
   DEMO_ATTENDANCE_STORAGE_KEY,
   readDemoAttendanceRecords,
+  syncDemoAttendanceRecordsFromApi,
   writeDemoAttendanceRecord,
 } from "../demo-attendance-storage";
 import {
   DEMO_OUTLETS_CHANGED_EVENT,
   DEMO_OUTLETS_STORAGE_KEY,
   readDemoOutlets,
+  syncDemoOutletsFromApi,
 } from "../demo-outlet-storage";
 
 type MobileStep = "login" | "menu" | "home" | "history" | "success";
@@ -417,6 +419,7 @@ export function MobileAttendance() {
     }
 
     const syncTimer = window.setTimeout(syncAttendanceFromStorage, 0);
+    void syncDemoAttendanceRecordsFromApi().then(syncAttendanceFromStorage);
     window.addEventListener("storage", handleStorage);
     window.addEventListener(DEMO_ATTENDANCE_CHANGED_EVENT, syncAttendanceFromStorage);
     return () => {
@@ -450,6 +453,7 @@ export function MobileAttendance() {
     }
 
     const syncTimer = window.setTimeout(syncOutletProfile, 0);
+    void syncDemoOutletsFromApi().then(syncOutletProfile);
     window.addEventListener("storage", handleStorage);
     window.addEventListener(DEMO_OUTLETS_CHANGED_EVENT, syncOutletProfile);
     return () => {

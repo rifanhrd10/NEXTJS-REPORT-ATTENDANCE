@@ -21,6 +21,7 @@ export type DemoAttendanceRecord = {
   distance?: number;
   outletLatitude?: number;
   outletLongitude?: number;
+  deleted?: boolean;
 };
 
 export function readDemoAttendanceRecords() {
@@ -36,13 +37,13 @@ export function readDemoAttendanceRecords() {
   }
 }
 
-export function mergeDemoAttendanceRecords<T extends { id: string }>(
+export function mergeDemoAttendanceRecords<T extends { id: string; deleted?: boolean }>(
   seedRecords: T[],
   storedRecords: T[],
 ) {
   const storedIds = new Set(storedRecords.map((record) => record.id));
   return [
-    ...storedRecords,
+    ...storedRecords.filter((record) => !record.deleted),
     ...seedRecords.filter((record) => !storedIds.has(record.id)),
   ];
 }

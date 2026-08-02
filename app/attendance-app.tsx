@@ -1168,11 +1168,14 @@ export function AttendanceApp({
       .find((record) => record.type === "Pulang");
     const editedOutlet = outlets.find((outlet) => outlet.id === attendanceEditDraft.outletId);
     const editedShift = editedOutlet?.shifts[attendanceEditDraft.shiftKey];
-    const normalizedLateMinutes = editedShift
+    const hasCheckIn = attendanceEditDraft.checkIn.trim().length > 0;
+    const hasCheckOut = attendanceEditDraft.checkOut.trim().length > 0;
+    const normalizedLateMinutes = hasCheckIn && editedShift
       ? Math.max(0, minutesFromTime(attendanceEditDraft.checkIn) - minutesFromTime(editedShift.start))
-      : existingInRecord?.lateMinutes ?? 0;
+      : 0;
     const computedStatus: AttendanceStatus =
-      existingInRecord?.status === "Ditolak" || existingOutRecord?.status === "Ditolak"
+      (hasCheckIn || hasCheckOut) &&
+      (existingInRecord?.status === "Ditolak" || existingOutRecord?.status === "Ditolak")
         ? "Ditolak"
         : normalizedLateMinutes > 10
           ? "Terlambat"
@@ -1180,8 +1183,10 @@ export function AttendanceApp({
     const deduction =
       computedStatus === "Ditolak" ? 0 : getPenalty(normalizedLateMinutes, penalties);
 
-    const editedRecords: AttendanceRecord[] = [
-      {
+    const editedRecords: AttendanceRecord[] = [];
+
+    if (hasCheckIn) {
+      editedRecords.push({
         ...(existingInRecord ?? {}),
         antiSpoofScore: existingInRecord?.antiSpoofScore ?? 100,
         deduction,
@@ -1197,10 +1202,10 @@ export function AttendanceApp({
         status: computedStatus,
         time: localDateTimeIso(attendanceEditDraft.workDate, attendanceEditDraft.checkIn),
         type: "Masuk",
-      },
-    ];
+      });
+    }
 
-    if (attendanceEditDraft.checkOut) {
+    if (hasCheckOut) {
       editedRecords.push({
         ...(existingOutRecord ?? {}),
         antiSpoofScore: existingOutRecord?.antiSpoofScore ?? 100,
@@ -1220,8 +1225,13 @@ export function AttendanceApp({
       });
     }
 
-    const replacingTypes = new Set<AttendanceRecord["type"]>(["Masuk"]);
-    if (attendanceEditDraft.checkOut) replacingTypes.add("Pulang");
+    const replacingTypes = new Set<AttendanceRecord["type"]>(["Masuk", "Pulang"]);
+    const replacedRecords = attendance.filter(
+      (record) =>
+        record.employeeId === attendanceEditDraft.employeeId &&
+        dateKey(record.time) === attendanceEditDraft.workDate &&
+        replacingTypes.has(record.type),
+    );
     const nextAttendance = [
       ...editedRecords,
       ...attendance.filter(
@@ -1233,9 +1243,13 @@ export function AttendanceApp({
           ),
       ),
     ];
+    const editedRecordIds = new Set(editedRecords.map((record) => record.id));
+    const deletedRecords = replacedRecords
+      .filter((record) => !editedRecordIds.has(record.id))
+      .map((record) => ({ ...record, deleted: true }));
 
     setAttendance(nextAttendance);
-    writeDemoAttendanceRecords(nextAttendance);
+    writeDemoAttendanceRecords([...nextAttendance, ...deletedRecords]);
     setAttendanceEditDraft(emptyAttendanceEditDraft);
     setCrudModal(null);
   }
@@ -2297,7 +2311,6 @@ export function AttendanceApp({
             <label>
               Jam masuk
               <input
-                required
                 type="time"
                 value={attendanceEditDraft.checkIn}
                 onChange={(event) =>

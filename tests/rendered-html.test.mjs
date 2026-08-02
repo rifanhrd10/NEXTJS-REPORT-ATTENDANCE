@@ -110,6 +110,9 @@ test("attendance app includes requested product modules", async () => {
   assert.match(storage, /normalizeDemoOutlets/);
   assert.match(app, /outletNameKey/);
   assert.match(app, /storedOutletsById/);
+  assert.match(app, /activeOutlets/);
+  assert.match(app, /deleteDisabled/);
+  assert.match(app, /deleteLabel/);
   assert.match(app, /seedNames/);
   assert.match(adminSession, /Laporan Absensi/);
   assert.match(app, /Sheet 1 · Karyawan/);

@@ -721,8 +721,15 @@ export function AttendanceApp({
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
 
+  const activeOutlets = useMemo(
+    () => outlets.filter((outlet) => outlet.status === "Aktif"),
+    [outlets],
+  );
+  const activeReportOutletId = activeOutlets.some((outlet) => outlet.id === reportOutletId)
+    ? reportOutletId
+    : activeOutlets[0]?.id ?? reportOutletId;
   const selectedEmployee = employees.find((item) => item.id === selectedEmployeeId);
-  const selectedOutlet = outlets.find(
+  const selectedOutlet = activeOutlets.find(
     (item) => item.id === selectedEmployee?.outletId,
   );
   const autoDetectedShiftKey = selectedOutlet
@@ -842,7 +849,7 @@ export function AttendanceApp({
   useEffect(() => {
     const reportState = JSON.stringify({
       employeeDetailId: reportEmployeeDetailId,
-      outletId: reportOutletId,
+      outletId: activeReportOutletId,
       sheet: reportSheet,
     });
 
@@ -852,7 +859,7 @@ export function AttendanceApp({
       reportState,
       60 * 60 * 24 * 30,
     );
-  }, [reportEmployeeDetailId, reportOutletId, reportSheet]);
+  }, [activeReportOutletId, reportEmployeeDetailId, reportSheet]);
 
   function handleLogin(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -1388,7 +1395,10 @@ export function AttendanceApp({
       const nextOutlets = outlets.map((item) =>
         item.id === crudModal.id ? { ...item, status: "Nonaktif" as const } : item,
       );
+      const nextActiveOutletId =
+        nextOutlets.find((item) => item.status === "Aktif")?.id ?? "outlet-1";
       setOutlets(nextOutlets);
+      if (reportOutletId === crudModal.id) setReportOutletId(nextActiveOutletId);
       persistDemoOutlets(nextOutlets);
     }
     if (crudModal.entity === "admin") {
@@ -1507,12 +1517,13 @@ export function AttendanceApp({
 
         {activeTab === "laporan" ? (
           <AttendanceReport
+            activeOutlets={activeOutlets}
             attendance={attendance}
             employees={employees}
             onEditAttendanceDay={openAttendanceEditModal}
             outlets={outlets}
             reportEmployeeDetailId={reportEmployeeDetailId}
-            reportOutletId={reportOutletId}
+            reportOutletId={activeReportOutletId}
             reportSheet={reportSheet}
             setReportEmployeeDetailId={setReportEmployeeDetailId}
             setReportOutletId={setReportOutletId}
@@ -1709,6 +1720,9 @@ export function AttendanceApp({
                   <article className="outlet-row" key={outlet.id}>
                     <div>
                       <strong>{outlet.name}</strong>
+                      <span className={`badge ${statusTone(outlet.status)}`}>
+                        {outlet.status}
+                      </span>
                       <span>{outlet.address}</span>
                       <small>
                         Radius {outlet.radius} m | {outlet.latitude}, {outlet.longitude}
@@ -1723,6 +1737,8 @@ export function AttendanceApp({
                       </span>
                     </div>
                     <ActionButtons
+                      deleteDisabled={outlet.status === "Nonaktif"}
+                      deleteLabel={outlet.status === "Nonaktif" ? "Nonaktif" : "Nonaktifkan"}
                       onEdit={() => openOutletModal(outlet)}
                       onDelete={() =>
                         setCrudModal({
@@ -1915,7 +1931,7 @@ export function AttendanceApp({
                   setEmployeeDraft({ ...employeeDraft, outletId: event.target.value })
                 }
               >
-                {outlets.map((outlet) => (
+                {activeOutlets.map((outlet) => (
                   <option key={outlet.id} value={outlet.id}>
                     {outlet.name}
                   </option>
@@ -2456,6 +2472,7 @@ function Dashboard({
 }
 
 function AttendanceReport({
+  activeOutlets,
   attendance,
   employees,
   onEditAttendanceDay,
@@ -2467,6 +2484,7 @@ function AttendanceReport({
   setReportOutletId,
   setReportSheet,
 }: {
+  activeOutlets: Outlet[];
   attendance: AttendanceRecord[];
   employees: Employee[];
   onEditAttendanceDay: (employeeId: string, workDate: string) => void;
@@ -2778,7 +2796,7 @@ function AttendanceReport({
                   value={reportOutletId}
                   onChange={(event) => setReportOutletId(event.target.value)}
                 >
-                  {outlets.map((outlet) => (
+                  {activeOutlets.map((outlet) => (
                     <option key={outlet.id} value={outlet.id}>
                       {outlet.name}
                     </option>
@@ -2929,9 +2947,13 @@ function CrudModalShell({
 }
 
 function ActionButtons({
+  deleteDisabled = false,
+  deleteLabel = "Nonaktif",
   onEdit,
   onDelete,
 }: {
+  deleteDisabled?: boolean;
+  deleteLabel?: string;
   onEdit: () => void;
   onDelete: () => void;
 }) {
@@ -2940,8 +2962,13 @@ function ActionButtons({
       <button className="mini-button" onClick={onEdit} type="button">
         Edit
       </button>
-      <button className="mini-button danger" onClick={onDelete} type="button">
-        Nonaktif
+      <button
+        className="mini-button danger"
+        disabled={deleteDisabled}
+        onClick={onDelete}
+        type="button"
+      >
+        {deleteLabel}
       </button>
     </div>
   );

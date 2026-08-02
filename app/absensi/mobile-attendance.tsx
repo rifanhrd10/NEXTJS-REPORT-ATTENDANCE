@@ -3,6 +3,8 @@
 import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 
 import {
+  DEMO_ATTENDANCE_CHANGED_EVENT,
+  DEMO_ATTENDANCE_STORAGE_KEY,
   readDemoAttendanceRecords,
   writeDemoAttendanceRecord,
 } from "../demo-attendance-storage";
@@ -316,20 +318,22 @@ export function MobileAttendance() {
   }, []);
 
   useEffect(() => {
-    const syncTimer = window.setTimeout(() => {
-      const storedRecords = readDemoAttendanceRecords().filter(
-        (record) => record.employeeId === DEMO_EMPLOYEE_ID,
-      );
-      const storedCheckIn = storedRecords.find(
-        (record) =>
-          record.type === "Masuk" &&
-          record.id === `att-demo-${DEMO_EMPLOYEE_ID}-masuk-${workDate}`,
-      );
-      const storedCheckOut = storedRecords.find(
-        (record) =>
-          record.type === "Pulang" &&
-          record.id === `att-demo-${DEMO_EMPLOYEE_ID}-pulang-${workDate}`,
-      );
+    function syncAttendanceFromStorage() {
+      const storedRecords = readDemoAttendanceRecords()
+        .filter(
+          (record) =>
+            !record.deleted &&
+            record.employeeId === DEMO_EMPLOYEE_ID &&
+            workDateKey(new Date(record.time)) === workDate,
+        )
+        .sort(
+          (first, second) =>
+            new Date(first.time).getTime() - new Date(second.time).getTime(),
+        );
+      const storedCheckIn = storedRecords.find((record) => record.type === "Masuk");
+      const storedCheckOut = [...storedRecords]
+        .reverse()
+        .find((record) => record.type === "Pulang");
 
       setCheckInAt(storedCheckIn ? new Date(storedCheckIn.time) : null);
       setCheckOutAt(storedCheckOut ? new Date(storedCheckOut.time) : null);
@@ -348,9 +352,21 @@ export function MobileAttendance() {
 
       setAttendancePhase("belum_masuk");
       setMode("Masuk");
-    }, 0);
+    }
 
-    return () => window.clearTimeout(syncTimer);
+    function handleStorage(event: StorageEvent) {
+      if (event.key && event.key !== DEMO_ATTENDANCE_STORAGE_KEY) return;
+      syncAttendanceFromStorage();
+    }
+
+    const syncTimer = window.setTimeout(syncAttendanceFromStorage, 0);
+    window.addEventListener("storage", handleStorage);
+    window.addEventListener(DEMO_ATTENDANCE_CHANGED_EVENT, syncAttendanceFromStorage);
+    return () => {
+      window.clearTimeout(syncTimer);
+      window.removeEventListener("storage", handleStorage);
+      window.removeEventListener(DEMO_ATTENDANCE_CHANGED_EVENT, syncAttendanceFromStorage);
+    };
   }, [workDate]);
 
   useEffect(() => {

@@ -262,6 +262,11 @@ test("server-renders the standalone mobile attendance page", async () => {
   assert.match(mobileApp, /workDate/);
   assert.match(mobileApp, /writeDemoAttendanceRecord/);
   assert.match(mobileApp, /readDemoAttendanceRecords/);
+  assert.match(mobileApp, /DEMO_ATTENDANCE_CHANGED_EVENT/);
+  assert.match(mobileApp, /DEMO_ATTENDANCE_STORAGE_KEY/);
+  assert.match(mobileApp, /syncAttendanceFromStorage/);
+  assert.match(mobileApp, /!record\.deleted/);
+  assert.match(mobileApp, /workDateKey\(new Date\(record\.time\)\) === workDate/);
   assert.match(mobileApp, /att-demo-\$\{DEMO_EMPLOYEE_ID\}-masuk-\$\{workDate\}/);
   assert.match(mobileApp, /att-demo-\$\{DEMO_EMPLOYEE_ID\}-pulang-\$\{workDate\}/);
   assert.match(mobileApp, /useState<AttendanceMode>\("Masuk"\)/);

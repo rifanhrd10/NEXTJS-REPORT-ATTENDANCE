@@ -1,5 +1,6 @@
 export const DEMO_ATTENDANCE_STORAGE_KEY = "attendance-control-demo-records";
 export const DEMO_ATTENDANCE_CHANGED_EVENT = "attendance-control-demo-records-changed";
+const LEGACY_DEMO_ATTENDANCE_RECORD_IDS = new Set(["att-1", "att-2", "att-3"]);
 
 export type DemoAttendanceRecord = {
   id: string;
@@ -31,7 +32,11 @@ export function readDemoAttendanceRecords() {
     const rawRecords = window.localStorage.getItem(DEMO_ATTENDANCE_STORAGE_KEY);
     if (!rawRecords) return [];
     const records = JSON.parse(rawRecords);
-    return Array.isArray(records) ? (records as DemoAttendanceRecord[]) : [];
+    return Array.isArray(records)
+      ? (records as DemoAttendanceRecord[]).filter(
+          (record) => !LEGACY_DEMO_ATTENDANCE_RECORD_IDS.has(record.id),
+        )
+      : [];
   } catch {
     return [];
   }

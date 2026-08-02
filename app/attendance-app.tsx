@@ -283,50 +283,7 @@ const penaltiesSeed: PenaltyRule[] = [
   { id: "pen-4", label: "Telat berat", fromMinute: 61, toMinute: 240, deduction: 50000 },
 ];
 
-const attendanceSeed: AttendanceRecord[] = [
-  {
-    id: "att-1",
-    employeeId: "emp-1",
-    outletId: "outlet-1",
-    shiftKey: "shift1",
-    type: "Masuk",
-    time: "2026-07-24T08:04:00+07:00",
-    lateMinutes: 4,
-    deduction: 0,
-    status: "Tepat waktu",
-    faceStatus: "Liveness valid",
-    locationStatus: "Dalam radius",
-    antiSpoofScore: 92,
-  },
-  {
-    id: "att-2",
-    employeeId: "emp-2",
-    outletId: "outlet-2",
-    shiftKey: "shift2",
-    type: "Masuk",
-    time: "2026-07-24T15:42:00+07:00",
-    lateMinutes: 42,
-    deduction: 25000,
-    status: "Terlambat",
-    faceStatus: "Liveness valid",
-    locationStatus: "Dalam radius",
-    antiSpoofScore: 88,
-  },
-  {
-    id: "att-3",
-    employeeId: "emp-3",
-    outletId: "outlet-3",
-    shiftKey: "shift1",
-    type: "Masuk",
-    time: "2026-07-24T09:11:00+07:00",
-    lateMinutes: 11,
-    deduction: 10000,
-    status: "Ditolak",
-    faceStatus: "Belum enrollment",
-    locationStatus: "Dalam radius",
-    antiSpoofScore: 61,
-  },
-];
+const attendanceSeed: AttendanceRecord[] = [];
 
 const emptyEmployee: Omit<Employee, "id"> = {
   name: "",

@@ -140,6 +140,9 @@ test("attendance app includes requested product modules", async () => {
   assert.match(app, /writeDemoAttendanceRecord/);
   assert.match(app, /writeDemoAttendanceRecords/);
   assert.match(attendanceStorage, /writeDemoAttendanceRecords/);
+  assert.match(attendanceStorage, /LEGACY_DEMO_ATTENDANCE_RECORD_IDS/);
+  assert.match(attendanceStorage, /att-1/);
+  assert.match(app, /const attendanceSeed: AttendanceRecord\[\] = \[\]/);
   assert.match(attendanceStorage, /deleted\?: boolean/);
   assert.match(attendanceStorage, /!record\.deleted/);
   assert.match(app, /deletedRecords/);
@@ -199,6 +202,7 @@ test("attendance app includes requested product modules", async () => {
   assert.match(app, /openAdminModal/);
   assert.match(app, /openPenaltyModal/);
   assert.match(app, /confirmDelete/);
+  assert.doesNotMatch(app, /2026-07-24T08:04:00\+07:00/);
   assert.doesNotMatch(app, /function FormPanel/);
   assert.doesNotMatch(app, /👁/);
 });

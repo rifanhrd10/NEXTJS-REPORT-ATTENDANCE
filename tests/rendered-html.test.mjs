@@ -133,6 +133,8 @@ test("attendance app includes requested product modules", async () => {
   assert.match(app, /saveAttendanceEdit/);
   assert.match(app, /Simpan absensi/);
   assert.match(app, /writeDemoAttendanceRecord/);
+  assert.match(app, /writeDemoAttendanceRecords/);
+  assert.match(attendanceStorage, /writeDemoAttendanceRecords/);
   assert.match(attendanceStorage, /facePhoto/);
   assert.match(attendanceStorage, /outletLatitude/);
   assert.match(app, /CrudModalShell/);

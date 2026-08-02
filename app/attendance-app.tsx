@@ -17,7 +17,7 @@ import {
   DEMO_ATTENDANCE_STORAGE_KEY,
   mergeDemoAttendanceRecords,
   readDemoAttendanceRecords,
-  writeDemoAttendanceRecord,
+  writeDemoAttendanceRecords,
 } from "./demo-attendance-storage";
 import {
   DEMO_OUTLETS_CHANGED_EVENT,
@@ -1235,7 +1235,7 @@ export function AttendanceApp({
     ];
 
     setAttendance(nextAttendance);
-    editedRecords.forEach(writeDemoAttendanceRecord);
+    writeDemoAttendanceRecords(nextAttendance);
     setAttendanceEditDraft(emptyAttendanceEditDraft);
     setCrudModal(null);
   }

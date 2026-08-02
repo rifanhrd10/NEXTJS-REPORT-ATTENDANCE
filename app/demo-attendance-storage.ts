@@ -61,3 +61,13 @@ export function writeDemoAttendanceRecord(record: DemoAttendanceRecord) {
   );
   window.dispatchEvent(new Event(DEMO_ATTENDANCE_CHANGED_EVENT));
 }
+
+export function writeDemoAttendanceRecords(records: DemoAttendanceRecord[]) {
+  if (typeof window === "undefined") return;
+
+  window.localStorage.setItem(
+    DEMO_ATTENDANCE_STORAGE_KEY,
+    JSON.stringify(records),
+  );
+  window.dispatchEvent(new Event(DEMO_ATTENDANCE_CHANGED_EVENT));
+}

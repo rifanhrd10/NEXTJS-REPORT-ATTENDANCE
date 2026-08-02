@@ -47,6 +47,36 @@ export type ApiAttendanceRecord = {
   deleted?: boolean;
 };
 
+export type ApiEmployee = {
+  id: string;
+  name: string;
+  code: string;
+  birthDate: string;
+  outletId: string;
+  shiftKey?: ApiShiftKey;
+  fallbackShiftKey?: ApiShiftKey | null;
+  position: string;
+  status: "Aktif" | "Cuti" | "Nonaktif";
+  faceEnrollment: "Terdaftar" | "Belum";
+};
+
+export type ApiAdmin = {
+  id: string;
+  name: string;
+  email: string;
+  role: "Super Admin" | "HR Admin" | "Outlet Manager";
+  outletScope: string;
+  status: "Aktif" | "Nonaktif";
+};
+
+export type ApiPenaltyRule = {
+  id: string;
+  label: string;
+  fromMinute: number;
+  toMinute: number;
+  deduction: number;
+};
+
 type OutletRow = {
   id: string;
   name: string;
@@ -85,6 +115,35 @@ type AttendanceRow = {
   outlet_latitude: number | null;
   outlet_longitude: number | null;
   deleted: number;
+};
+
+type EmployeeRow = {
+  id: string;
+  name: string;
+  code: string;
+  birth_date: string;
+  outlet_id: string;
+  fallback_shift_key: ApiShiftKey | null;
+  position: string;
+  status: "Aktif" | "Cuti" | "Nonaktif";
+  face_enrollment: "Terdaftar" | "Belum";
+};
+
+type AdminRow = {
+  id: string;
+  name: string;
+  email: string;
+  role: "Super Admin" | "HR Admin" | "Outlet Manager";
+  outlet_scope: string;
+  status: "Aktif" | "Nonaktif";
+};
+
+type PenaltyRuleRow = {
+  id: string;
+  label: string;
+  from_minute: number;
+  to_minute: number;
+  deduction: number;
 };
 
 const defaultOutlets: ApiOutlet[] = [
@@ -157,6 +216,97 @@ const defaultOutlets: ApiOutlet[] = [
       shift1: { name: "Pagi", start: "07:00", end: "15:00" },
       shift2: { name: "Sore", start: "13:00", end: "21:00" },
     },
+  },
+];
+
+const defaultEmployees: ApiEmployee[] = [
+  {
+    id: "emp-1",
+    name: "Dina Prameswari",
+    code: "1001",
+    birthDate: "14/05/1998",
+    outletId: "outlet-1",
+    shiftKey: "shift1",
+    position: "Kasir",
+    status: "Aktif",
+    faceEnrollment: "Terdaftar",
+  },
+  {
+    id: "emp-2",
+    name: "Rafi Nugraha",
+    code: "1002",
+    birthDate: "22/11/1994",
+    outletId: "outlet-2",
+    shiftKey: "shift2",
+    position: "Supervisor",
+    status: "Aktif",
+    faceEnrollment: "Terdaftar",
+  },
+  {
+    id: "emp-3",
+    name: "Maya Lestari",
+    code: "1003",
+    birthDate: "03/02/2000",
+    outletId: "outlet-3",
+    shiftKey: "shift1",
+    position: "Barista",
+    status: "Aktif",
+    faceEnrollment: "Belum",
+  },
+  {
+    id: "emp-4",
+    name: "Bima Pratama",
+    code: "1004",
+    birthDate: "19/08/1996",
+    outletId: "outlet-4",
+    shiftKey: "shift2",
+    position: "Crew",
+    status: "Cuti",
+    faceEnrollment: "Terdaftar",
+  },
+];
+
+const defaultAdmins: ApiAdmin[] = [
+  {
+    id: "adm-1",
+    name: "Super Admin",
+    email: "admin@attendance.local",
+    role: "Super Admin",
+    outletScope: "Semua outlet",
+    status: "Aktif",
+  },
+  {
+    id: "adm-2",
+    name: "Manager Sudirman",
+    email: "sudirman@attendance.local",
+    role: "Outlet Manager",
+    outletScope: "Outlet Sudirman",
+    status: "Aktif",
+  },
+];
+
+const defaultPenaltyRules: ApiPenaltyRule[] = [
+  { id: "pen-1", label: "Toleransi", fromMinute: 1, toMinute: 10, deduction: 0 },
+  {
+    id: "pen-2",
+    label: "Telat ringan",
+    fromMinute: 11,
+    toMinute: 30,
+    deduction: 10000,
+  },
+  {
+    id: "pen-3",
+    label: "Telat sedang",
+    fromMinute: 31,
+    toMinute: 60,
+    deduction: 25000,
+  },
+  {
+    id: "pen-4",
+    label: "Telat berat",
+    fromMinute: 61,
+    toMinute: 240,
+    deduction: 50000,
   },
 ];
 
@@ -261,6 +411,42 @@ function mapAttendanceRow(row: AttendanceRow): ApiAttendanceRecord {
     status: row.status,
     time: row.time,
     type: row.type,
+  };
+}
+
+function mapEmployeeRow(row: EmployeeRow): ApiEmployee {
+  return {
+    birthDate: row.birth_date,
+    code: row.code,
+    faceEnrollment: row.face_enrollment,
+    fallbackShiftKey: row.fallback_shift_key,
+    id: row.id,
+    name: row.name,
+    outletId: row.outlet_id,
+    position: row.position,
+    shiftKey: row.fallback_shift_key ?? undefined,
+    status: row.status,
+  };
+}
+
+function mapAdminRow(row: AdminRow): ApiAdmin {
+  return {
+    email: row.email,
+    id: row.id,
+    name: row.name,
+    outletScope: row.outlet_scope,
+    role: row.role,
+    status: row.status,
+  };
+}
+
+function mapPenaltyRuleRow(row: PenaltyRuleRow): ApiPenaltyRule {
+  return {
+    deduction: row.deduction,
+    fromMinute: row.from_minute,
+    id: row.id,
+    label: row.label,
+    toMinute: row.to_minute,
   };
 }
 
@@ -372,29 +558,26 @@ async function seedDefaultRows() {
     await upsertOutlets(defaultOutlets, false);
   }
 
-  await db
-    .prepare(
-      `
-        INSERT INTO employees (
-          id, name, code, birth_date, outlet_id, fallback_shift_key, position,
-          status, face_enrollment, updated_at
-        )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
-        ON CONFLICT(id) DO NOTHING
-      `,
-    )
-    .bind(
-      "emp-1",
-      "Dina Prameswari",
-      "1001",
-      "14/05/1998",
-      "outlet-1",
-      null,
-      "Kasir",
-      "Aktif",
-      "Terdaftar",
-    )
-    .run();
+  const employeeCount = await db
+    .prepare("SELECT COUNT(*) as total FROM employees")
+    .first<{ total: number }>();
+  if ((employeeCount?.total ?? 0) === 0) {
+    await upsertEmployees(defaultEmployees, false);
+  }
+
+  const adminCount = await db
+    .prepare("SELECT COUNT(*) as total FROM admins")
+    .first<{ total: number }>();
+  if ((adminCount?.total ?? 0) === 0) {
+    await upsertAdmins(defaultAdmins, false);
+  }
+
+  const penaltyCount = await db
+    .prepare("SELECT COUNT(*) as total FROM penalty_rules")
+    .first<{ total: number }>();
+  if ((penaltyCount?.total ?? 0) === 0) {
+    await replacePenaltyRules(defaultPenaltyRules, false);
+  }
 }
 
 export async function listOutlets() {
@@ -459,6 +642,151 @@ export async function upsertOutlets(outlets: ApiOutlet[], ensureSchema = true) {
       )
       .run();
   }
+}
+
+export async function listAdminMasterData() {
+  await ensureAttendanceSchema();
+  const db = await getD1();
+
+  const [{ results: employeeRows = [] }, { results: adminRows = [] }, {
+    results: penaltyRows = [],
+  }] = await Promise.all([
+    db.prepare("SELECT * FROM employees ORDER BY name ASC").all<EmployeeRow>(),
+    db.prepare("SELECT * FROM admins ORDER BY name ASC").all<AdminRow>(),
+    db
+      .prepare("SELECT * FROM penalty_rules ORDER BY from_minute ASC")
+      .all<PenaltyRuleRow>(),
+  ]);
+
+  return {
+    admins: adminRows.map(mapAdminRow),
+    employees: employeeRows.map(mapEmployeeRow),
+    penalties: penaltyRows.map(mapPenaltyRuleRow),
+  };
+}
+
+export async function upsertEmployees(
+  employees: ApiEmployee[],
+  ensureSchema = true,
+) {
+  if (ensureSchema) await ensureAttendanceSchema();
+  const db = await getD1();
+
+  for (const employee of employees) {
+    if (!employee?.id) continue;
+    await db
+      .prepare(
+        `
+          INSERT INTO employees (
+            id, name, code, birth_date, outlet_id, fallback_shift_key, position,
+            status, face_enrollment, updated_at
+          )
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+          ON CONFLICT(id) DO UPDATE SET
+            name = excluded.name,
+            code = excluded.code,
+            birth_date = excluded.birth_date,
+            outlet_id = excluded.outlet_id,
+            fallback_shift_key = excluded.fallback_shift_key,
+            position = excluded.position,
+            status = excluded.status,
+            face_enrollment = excluded.face_enrollment,
+            updated_at = CURRENT_TIMESTAMP
+        `,
+      )
+      .bind(
+        employee.id,
+        employee.name,
+        employee.code,
+        employee.birthDate,
+        employee.outletId,
+        employee.fallbackShiftKey ?? employee.shiftKey ?? null,
+        employee.position,
+        employee.status,
+        employee.faceEnrollment,
+      )
+      .run();
+  }
+}
+
+export async function upsertAdmins(admins: ApiAdmin[], ensureSchema = true) {
+  if (ensureSchema) await ensureAttendanceSchema();
+  const db = await getD1();
+
+  for (const admin of admins) {
+    if (!admin?.id) continue;
+    await db
+      .prepare(
+        `
+          INSERT INTO admins (
+            id, name, email, role, outlet_scope, status, updated_at
+          )
+          VALUES (?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+          ON CONFLICT(id) DO UPDATE SET
+            name = excluded.name,
+            email = excluded.email,
+            role = excluded.role,
+            outlet_scope = excluded.outlet_scope,
+            status = excluded.status,
+            updated_at = CURRENT_TIMESTAMP
+        `,
+      )
+      .bind(
+        admin.id,
+        admin.name,
+        admin.email,
+        admin.role,
+        admin.outletScope,
+        admin.status,
+      )
+      .run();
+  }
+}
+
+export async function replacePenaltyRules(
+  penalties: ApiPenaltyRule[],
+  ensureSchema = true,
+) {
+  if (ensureSchema) await ensureAttendanceSchema();
+  const db = await getD1();
+
+  await db.prepare("DELETE FROM penalty_rules").run();
+
+  for (const penalty of penalties) {
+    if (!penalty?.id) continue;
+    await db
+      .prepare(
+        `
+          INSERT INTO penalty_rules (
+            id, label, from_minute, to_minute, deduction, updated_at
+          )
+          VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+        `,
+      )
+      .bind(
+        penalty.id,
+        penalty.label,
+        Number(penalty.fromMinute) || 0,
+        Number(penalty.toMinute) || 0,
+        Number(penalty.deduction) || 0,
+      )
+      .run();
+  }
+}
+
+export async function saveAdminMasterData({
+  admins,
+  employees,
+  penalties,
+}: {
+  admins?: ApiAdmin[];
+  employees?: ApiEmployee[];
+  penalties?: ApiPenaltyRule[];
+}) {
+  await ensureAttendanceSchema();
+  if (employees) await upsertEmployees(employees, false);
+  if (admins) await upsertAdmins(admins, false);
+  if (penalties) await replacePenaltyRules(penalties, false);
 }
 
 async function ensureAttendanceReferences(record: ApiAttendanceRecord) {

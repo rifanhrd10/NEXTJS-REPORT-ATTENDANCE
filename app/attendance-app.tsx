@@ -651,6 +651,34 @@ function persistDemoOutlets(outlets: Outlet[]) {
   );
 }
 
+type AdminMasterPayload = {
+  admins: Admin[];
+  employees: Employee[];
+  penalties: PenaltyRule[];
+};
+
+async function fetchAdminMasterFromApi() {
+  try {
+    const response = await fetch("/api/master", { cache: "no-store" });
+    if (!response.ok) return null;
+    return (await response.json()) as AdminMasterPayload;
+  } catch {
+    return null;
+  }
+}
+
+async function pushAdminMasterToApi(payload: Partial<AdminMasterPayload>) {
+  try {
+    await fetch("/api/master", {
+      body: JSON.stringify(payload),
+      headers: { "Content-Type": "application/json" },
+      method: "POST",
+    });
+  } catch {
+    // The in-memory UI state remains usable when the API/D1 binding is unavailable locally.
+  }
+}
+
 export function AttendanceApp({
   initialActiveTab = "dashboard",
   initialAdminEmail = null,
@@ -804,6 +832,22 @@ export function AttendanceApp({
   useEffect(() => {
     return () => {
       streamRef.current?.getTracks().forEach((track) => track.stop());
+    };
+  }, []);
+
+  useEffect(() => {
+    let isActive = true;
+
+    void fetchAdminMasterFromApi().then((payload) => {
+      if (!isActive || !payload) return;
+
+      setEmployees(payload.employees);
+      setAdmins(payload.admins);
+      setPenalties(payload.penalties);
+    });
+
+    return () => {
+      isActive = false;
     };
   }, []);
 
@@ -1091,15 +1135,17 @@ export function AttendanceApp({
 
   function saveEmployee(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (editingEmployee) {
-      setEmployees((items) =>
-        items.map((item) =>
+    const nextEmployees = editingEmployee
+      ? employees.map((item) =>
           item.id === editingEmployee ? { ...employeeDraft, id: editingEmployee } : item,
-        ),
-      );
+        )
+      : [{ ...employeeDraft, id: nextId("emp") }, ...employees];
+
+    setEmployees(nextEmployees);
+    void pushAdminMasterToApi({ employees: nextEmployees });
+
+    if (editingEmployee) {
       setEditingEmployee(null);
-    } else {
-      setEmployees((items) => [{ ...employeeDraft, id: nextId("emp") }, ...items]);
     }
     setEmployeeDraft(emptyEmployee);
     setCrudModal(null);
@@ -1107,15 +1153,17 @@ export function AttendanceApp({
 
   function saveAdmin(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (editingAdmin) {
-      setAdmins((items) =>
-        items.map((item) =>
+    const nextAdmins = editingAdmin
+      ? admins.map((item) =>
           item.id === editingAdmin ? { ...adminDraft, id: editingAdmin } : item,
-        ),
-      );
+        )
+      : [{ ...adminDraft, id: nextId("adm") }, ...admins];
+
+    setAdmins(nextAdmins);
+    void pushAdminMasterToApi({ admins: nextAdmins });
+
+    if (editingAdmin) {
       setEditingAdmin(null);
-    } else {
-      setAdmins((items) => [{ ...adminDraft, id: nextId("adm") }, ...items]);
     }
     setAdminDraft(emptyAdmin);
     setCrudModal(null);
@@ -1141,15 +1189,17 @@ export function AttendanceApp({
 
   function savePenalty(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (editingPenalty) {
-      setPenalties((items) =>
-        items.map((item) =>
+    const nextPenalties = editingPenalty
+      ? penalties.map((item) =>
           item.id === editingPenalty ? { ...penaltyDraft, id: editingPenalty } : item,
-        ),
-      );
+        )
+      : [{ ...penaltyDraft, id: nextId("pen") }, ...penalties];
+
+    setPenalties(nextPenalties);
+    void pushAdminMasterToApi({ penalties: nextPenalties });
+
+    if (editingPenalty) {
       setEditingPenalty(null);
-    } else {
-      setPenalties((items) => [{ ...penaltyDraft, id: nextId("pen") }, ...items]);
     }
     setPenaltyDraft(emptyPenalty);
     setCrudModal(null);
@@ -1389,11 +1439,11 @@ export function AttendanceApp({
   function confirmDelete() {
     if (!crudModal || crudModal.type !== "delete") return;
     if (crudModal.entity === "employee") {
-      setEmployees((items) =>
-        items.map((item) =>
-          item.id === crudModal.id ? { ...item, status: "Nonaktif" } : item,
-        ),
+      const nextEmployees = employees.map((item) =>
+        item.id === crudModal.id ? { ...item, status: "Nonaktif" as const } : item,
       );
+      setEmployees(nextEmployees);
+      void pushAdminMasterToApi({ employees: nextEmployees });
     }
     if (crudModal.entity === "outlet") {
       const nextOutlets = outlets.map((item) =>
@@ -1406,14 +1456,16 @@ export function AttendanceApp({
       persistDemoOutlets(nextOutlets);
     }
     if (crudModal.entity === "admin") {
-      setAdmins((items) =>
-        items.map((item) =>
-          item.id === crudModal.id ? { ...item, status: "Nonaktif" } : item,
-        ),
+      const nextAdmins = admins.map((item) =>
+        item.id === crudModal.id ? { ...item, status: "Nonaktif" as const } : item,
       );
+      setAdmins(nextAdmins);
+      void pushAdminMasterToApi({ admins: nextAdmins });
     }
     if (crudModal.entity === "penalty") {
-      setPenalties((items) => items.filter((item) => item.id !== crudModal.id));
+      const nextPenalties = penalties.filter((item) => item.id !== crudModal.id);
+      setPenalties(nextPenalties);
+      void pushAdminMasterToApi({ penalties: nextPenalties });
     }
     setCrudModal(null);
   }

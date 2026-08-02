@@ -1137,14 +1137,19 @@ export function AttendanceApp({
     const existingOutRecord = [...dayRecords]
       .reverse()
       .find((record) => record.type === "Pulang");
-    const normalizedLateMinutes =
-      attendanceEditDraft.status === "Terlambat"
-        ? Math.max(0, attendanceEditDraft.lateMinutes)
-        : Math.max(0, attendanceEditDraft.lateMinutes);
+    const editedOutlet = outlets.find((outlet) => outlet.id === attendanceEditDraft.outletId);
+    const editedShift = editedOutlet?.shifts[attendanceEditDraft.shiftKey];
+    const normalizedLateMinutes = editedShift
+      ? Math.max(0, minutesFromTime(attendanceEditDraft.checkIn) - minutesFromTime(editedShift.start))
+      : existingInRecord?.lateMinutes ?? 0;
+    const computedStatus: AttendanceStatus =
+      existingInRecord?.status === "Ditolak" || existingOutRecord?.status === "Ditolak"
+        ? "Ditolak"
+        : normalizedLateMinutes > 10
+          ? "Terlambat"
+          : "Tepat waktu";
     const deduction =
-      attendanceEditDraft.status === "Ditolak"
-        ? 0
-        : getPenalty(normalizedLateMinutes, penalties);
+      computedStatus === "Ditolak" ? 0 : getPenalty(normalizedLateMinutes, penalties);
 
     const editedRecords: AttendanceRecord[] = [
       {
@@ -1160,7 +1165,7 @@ export function AttendanceApp({
         locationStatus: existingInRecord?.locationStatus ?? "Diubah admin",
         outletId: attendanceEditDraft.outletId,
         shiftKey: attendanceEditDraft.shiftKey,
-        status: attendanceEditDraft.status,
+        status: computedStatus,
         time: localDateTimeIso(attendanceEditDraft.workDate, attendanceEditDraft.checkIn),
         type: "Masuk",
       },
@@ -1180,7 +1185,7 @@ export function AttendanceApp({
         locationStatus: existingOutRecord?.locationStatus ?? "Diubah admin",
         outletId: attendanceEditDraft.outletId,
         shiftKey: attendanceEditDraft.shiftKey,
-        status: attendanceEditDraft.status,
+        status: computedStatus,
         time: localDateTimeIso(attendanceEditDraft.workDate, attendanceEditDraft.checkOut),
         type: "Pulang",
       });
@@ -2258,55 +2263,8 @@ export function AttendanceApp({
       ) : null}
 
       {crudModal?.type === "attendance" ? (
-        <CrudModalShell title="Edit absensi karyawan" onClose={closeCrudModal}>
+        <CrudModalShell title="Edit jam absensi" onClose={closeCrudModal}>
           <form className="form-grid modal-form" onSubmit={saveAttendanceEdit}>
-            <label>
-              Karyawan
-              <input
-                readOnly
-                value={
-                  employees.find((employee) => employee.id === attendanceEditDraft.employeeId)
-                    ?.name ?? "-"
-                }
-              />
-            </label>
-            <label>
-              Tanggal
-              <input readOnly type="date" value={attendanceEditDraft.workDate} />
-            </label>
-            <label>
-              Outlet
-              <select
-                value={attendanceEditDraft.outletId}
-                onChange={(event) =>
-                  setAttendanceEditDraft({
-                    ...attendanceEditDraft,
-                    outletId: event.target.value,
-                  })
-                }
-              >
-                {outlets.map((outlet) => (
-                  <option key={outlet.id} value={outlet.id}>
-                    {outlet.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
-              Shift
-              <select
-                value={attendanceEditDraft.shiftKey}
-                onChange={(event) =>
-                  setAttendanceEditDraft({
-                    ...attendanceEditDraft,
-                    shiftKey: event.target.value as ShiftKey,
-                  })
-                }
-              >
-                <option value="shift1">Shift 1</option>
-                <option value="shift2">Shift 2</option>
-              </select>
-            </label>
             <label>
               Jam masuk
               <input
@@ -2334,41 +2292,6 @@ export function AttendanceApp({
                 }
               />
             </label>
-            <label>
-              Status
-              <select
-                value={attendanceEditDraft.status}
-                onChange={(event) =>
-                  setAttendanceEditDraft({
-                    ...attendanceEditDraft,
-                    status: event.target.value as AttendanceStatus,
-                  })
-                }
-              >
-                <option>Tepat waktu</option>
-                <option>Terlambat</option>
-                <option>Ditolak</option>
-              </select>
-            </label>
-            <label>
-              Telat menit
-              <input
-                min={0}
-                type="number"
-                value={attendanceEditDraft.lateMinutes}
-                onChange={(event) =>
-                  setAttendanceEditDraft({
-                    ...attendanceEditDraft,
-                    lateMinutes: Number(event.target.value),
-                  })
-                }
-              />
-            </label>
-            <p className="hint span-two">
-              Foto dan lokasi dari absensi asli tetap dipertahankan. Jika tanggal ini
-              belum punya absensi, admin bisa melengkapi jam masuk dan pulang secara
-              manual.
-            </p>
             <div className="button-row span-two">
               <button className="primary-button" type="submit">
                 Simpan absensi

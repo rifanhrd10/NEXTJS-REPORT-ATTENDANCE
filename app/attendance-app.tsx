@@ -4,8 +4,10 @@ import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 
 import {
   ADMIN_ACTIVE_TAB_STORAGE_KEY,
+  ADMIN_REPORT_STATE_STORAGE_KEY,
   ADMIN_SESSION_STORAGE_KEY,
   ADMIN_TAB_ITEMS,
+  AdminReportSheet,
   AdminTabId,
   clearCookie,
   serializeCookie,
@@ -654,9 +656,15 @@ function persistDemoOutlets(outlets: Outlet[]) {
 export function AttendanceApp({
   initialActiveTab = "dashboard",
   initialAdminEmail = null,
+  initialReportEmployeeDetailId = null,
+  initialReportOutletId = "outlet-1",
+  initialReportSheet = "employee",
 }: {
   initialActiveTab?: AdminTabId;
   initialAdminEmail?: string | null;
+  initialReportEmployeeDetailId?: string | null;
+  initialReportOutletId?: string;
+  initialReportSheet?: AdminReportSheet;
 }) {
   const initialAdmin = initialAdminEmail
     ? adminsSeed.find(
@@ -692,11 +700,12 @@ export function AttendanceApp({
   const [editingPenalty, setEditingPenalty] = useState<string | null>(null);
   const [crudModal, setCrudModal] = useState<CrudModal>(null);
   const [selectedEmployeeId, setSelectedEmployeeId] = useState("emp-1");
-  const [reportSheet, setReportSheet] = useState<"employee" | "outlet">("employee");
+  const [reportSheet, setReportSheet] =
+    useState<AdminReportSheet>(initialReportSheet);
   const [reportEmployeeDetailId, setReportEmployeeDetailId] = useState<string | null>(
-    null,
+    initialReportEmployeeDetailId,
   );
-  const [reportOutletId, setReportOutletId] = useState("outlet-1");
+  const [reportOutletId, setReportOutletId] = useState(initialReportOutletId);
   const [attendanceType, setAttendanceType] = useState<"Masuk" | "Pulang">(
     "Masuk",
   );
@@ -830,6 +839,21 @@ export function AttendanceApp({
     };
   }, []);
 
+  useEffect(() => {
+    const reportState = JSON.stringify({
+      employeeDetailId: reportEmployeeDetailId,
+      outletId: reportOutletId,
+      sheet: reportSheet,
+    });
+
+    window.localStorage.setItem(ADMIN_REPORT_STATE_STORAGE_KEY, reportState);
+    document.cookie = serializeCookie(
+      ADMIN_REPORT_STATE_STORAGE_KEY,
+      reportState,
+      60 * 60 * 24 * 30,
+    );
+  }, [reportEmployeeDetailId, reportOutletId, reportSheet]);
+
   function handleLogin(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const admin = admins.find(
@@ -861,10 +885,15 @@ export function AttendanceApp({
   function handleLogout() {
     window.localStorage.removeItem(ADMIN_SESSION_STORAGE_KEY);
     window.localStorage.removeItem(ADMIN_ACTIVE_TAB_STORAGE_KEY);
+    window.localStorage.removeItem(ADMIN_REPORT_STATE_STORAGE_KEY);
     document.cookie = clearCookie(ADMIN_SESSION_STORAGE_KEY);
     document.cookie = clearCookie(ADMIN_ACTIVE_TAB_STORAGE_KEY);
+    document.cookie = clearCookie(ADMIN_REPORT_STATE_STORAGE_KEY);
     setIsLoggedIn(false);
     setActiveTab("dashboard");
+    setReportSheet("employee");
+    setReportEmployeeDetailId(null);
+    setReportOutletId("outlet-1");
   }
 
   function handleAdminTabChange(tab: AdminTabId) {

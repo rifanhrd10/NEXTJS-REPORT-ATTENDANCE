@@ -72,6 +72,7 @@ test("attendance app includes requested product modules", async () => {
     new URL("../app/demo-attendance-storage.ts", import.meta.url),
     "utf8",
   );
+  const page = await readFile(new URL("../app/page.tsx", import.meta.url), "utf8");
 
   assert.match(app, /Data karyawan/);
   assert.match(app, /Outlet dan dua shift/);
@@ -159,17 +160,24 @@ test("attendance app includes requested product modules", async () => {
   assert.match(app, /Tambah aturan/);
   assert.match(app, /ADMIN_SESSION_STORAGE_KEY/);
   assert.match(app, /ADMIN_ACTIVE_TAB_STORAGE_KEY/);
+  assert.match(app, /ADMIN_REPORT_STATE_STORAGE_KEY/);
+  assert.match(page, /parseAdminReportState/);
+  assert.match(page, /initialReportEmployeeDetailId/);
+  assert.match(page, /initialReportSheet/);
   assert.match(adminSession, /attendance-admin-active-tab/);
+  assert.match(adminSession, /attendance-admin-report-state/);
   assert.match(app, /initialActiveTab/);
   assert.match(app, /initialAdminEmail/);
   assert.match(app, /handleAdminTabChange/);
   assert.match(adminSession, /attendance-admin-session/);
   assert.match(app, /localStorage\.setItem\(\s*ADMIN_SESSION_STORAGE_KEY/);
   assert.match(app, /localStorage\.setItem\(ADMIN_ACTIVE_TAB_STORAGE_KEY/);
+  assert.match(app, /localStorage\.setItem\(ADMIN_REPORT_STATE_STORAGE_KEY/);
   assert.match(app, /document\.cookie = serializeCookie/);
   assert.match(app, /document\.cookie = clearCookie/);
   assert.match(app, /localStorage\.removeItem\(ADMIN_SESSION_STORAGE_KEY/);
   assert.match(app, /localStorage\.removeItem\(ADMIN_ACTIVE_TAB_STORAGE_KEY/);
+  assert.match(app, /localStorage\.removeItem\(ADMIN_REPORT_STATE_STORAGE_KEY/);
   assert.match(app, /function handleLogout/);
   assert.doesNotMatch(app, /restoreAdminSession/);
   assert.doesNotMatch(app, /readStoredAdminSession|readStoredAdminTab|typeof window !== "undefined"|typeof window === "undefined"/);

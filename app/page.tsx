@@ -2,8 +2,10 @@ import type { Metadata } from "next";
 import { cookies } from "next/headers";
 import {
   ADMIN_ACTIVE_TAB_STORAGE_KEY,
+  ADMIN_REPORT_STATE_STORAGE_KEY,
   ADMIN_SESSION_STORAGE_KEY,
   isAdminTabId,
+  parseAdminReportState,
   parseAdminSession,
 } from "./admin-session";
 import { AttendanceApp } from "./attendance-app";
@@ -21,11 +23,17 @@ export default async function Home() {
   );
   const storedTab = cookieStore.get(ADMIN_ACTIVE_TAB_STORAGE_KEY)?.value ?? null;
   const initialActiveTab = isAdminTabId(storedTab) ? storedTab : "dashboard";
+  const initialReportState = parseAdminReportState(
+    cookieStore.get(ADMIN_REPORT_STATE_STORAGE_KEY)?.value ?? null,
+  );
 
   return (
     <AttendanceApp
       initialActiveTab={initialActiveTab}
       initialAdminEmail={session?.email ?? null}
+      initialReportEmployeeDetailId={initialReportState?.employeeDetailId ?? null}
+      initialReportOutletId={initialReportState?.outletId ?? "outlet-1"}
+      initialReportSheet={initialReportState?.sheet ?? "employee"}
     />
   );
 }

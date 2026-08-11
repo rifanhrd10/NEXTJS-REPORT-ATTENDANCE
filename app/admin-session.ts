@@ -23,6 +23,8 @@ export type AdminReportState = {
   sheet: AdminReportSheet;
   employeeDetailId: string | null;
   outletId: string;
+  salaryEmployeeId?: string | null;
+  salaryPeriodStartKey?: string | null;
 };
 
 export function isAdminTabId(value: string | null): value is AdminTabId {
@@ -60,6 +62,14 @@ export function parseAdminReportState(value: string | null): AdminReportState | 
           ? parsedState.employeeDetailId
           : null,
       outletId: parsedState.outletId,
+      salaryEmployeeId:
+        typeof parsedState.salaryEmployeeId === "string"
+          ? parsedState.salaryEmployeeId
+          : null,
+      salaryPeriodStartKey:
+        typeof parsedState.salaryPeriodStartKey === "string"
+          ? parsedState.salaryPeriodStartKey
+          : null,
     };
   } catch {
     return null;

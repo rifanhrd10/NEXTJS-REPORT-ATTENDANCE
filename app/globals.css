@@ -959,6 +959,13 @@ td small {
   gap: 18px;
 }
 
+.salary-detail-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 10px;
+}
+
 .salary-slip-header {
   display: flex;
   align-items: stretch;
@@ -1390,6 +1397,42 @@ td small {
 
   table {
     min-width: 640px;
+  }
+}
+
+@media print {
+  body {
+    background: #ffffff;
+  }
+
+  .sidebar,
+  .topbar,
+  .salary-detail-actions,
+  .mobile-bottom-nav,
+  .mobile-shell {
+    display: none !important;
+  }
+
+  .app-shell,
+  .workspace,
+  .content-grid,
+  .panel {
+    display: block;
+    width: 100%;
+    min-height: 0;
+    margin: 0;
+    border: 0;
+    background: #ffffff;
+    box-shadow: none;
+    padding: 0;
+  }
+
+  .salary-detail-page .section-title {
+    margin-bottom: 18px;
+  }
+
+  .salary-slip {
+    gap: 14px;
   }
 }
 

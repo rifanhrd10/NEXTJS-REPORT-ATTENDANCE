@@ -3360,16 +3360,25 @@ function AttendanceReport({
 
   if (reportSheet === "salary" && selectedSalaryRow) {
     return (
-      <section className="content-grid">
+      <section className="content-grid salary-detail-page">
         <DataPanel
           actions={
-            <button
-              className="ghost-button"
-              onClick={() => setSelectedSalaryEmployeeId(null)}
-              type="button"
-            >
-              Kembali ke daftar gaji
-            </button>
+            <div className="salary-detail-actions">
+              <button
+                className="ghost-button"
+                onClick={() => setSelectedSalaryEmployeeId(null)}
+                type="button"
+              >
+                Kembali ke daftar gaji
+              </button>
+              <button
+                className="primary-button"
+                onClick={() => window.print()}
+                type="button"
+              >
+                Cetak slip gaji
+              </button>
+            </div>
           }
           title={`Detail gaji ${selectedSalaryRow.employee.name}`}
         >

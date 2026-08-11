@@ -243,6 +243,9 @@ test("server-renders the standalone mobile attendance page", async () => {
   );
   assert.match(mobileApp, /startCameraAndDetectFace/);
   assert.match(mobileApp, /birthDate/);
+  assert.match(mobileApp, /useState\(""\)/);
+  assert.doesNotMatch(mobileApp, /useState\(employeeProfile\.code\)/);
+  assert.doesNotMatch(mobileApp, /useState\(employeeProfile\.birthDate\)/);
   assert.match(mobileApp, /Kode karyawan 4 digit/);
   assert.match(mobileApp, /Tanggal lahir/);
   assert.match(mobileApp, /Kode karyawan atau tanggal lahir tidak cocok/);

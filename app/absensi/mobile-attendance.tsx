@@ -283,8 +283,8 @@ function LiveScanTime() {
 
 export function MobileAttendance() {
   const [step, setStep] = useState<MobileStep>("login");
-  const [employeeCode, setEmployeeCode] = useState(employeeProfile.code);
-  const [birthDate, setBirthDate] = useState(employeeProfile.birthDate);
+  const [employeeCode, setEmployeeCode] = useState("");
+  const [birthDate, setBirthDate] = useState("");
   const [loginError, setLoginError] = useState("");
   const [workDate, setWorkDate] = useState(() => workDateKey());
   const [mode, setMode] = useState<AttendanceMode>("Masuk");

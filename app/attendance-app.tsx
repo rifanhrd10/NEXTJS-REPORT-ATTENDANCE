@@ -1818,13 +1818,6 @@ export function AttendanceApp({
           ))}
         </nav>
         <div className="sidebar-footer">
-          <a className="attendance-shortcut" href="/absensi">
-            <span>
-              <strong>Link Absensi</strong>
-              <small>Buka halaman presensi karyawan</small>
-            </span>
-            <b>→</b>
-          </a>
           <button className="ghost-button" onClick={handleLogout} type="button">
             Keluar
           </button>

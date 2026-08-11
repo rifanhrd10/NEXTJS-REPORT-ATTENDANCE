@@ -79,7 +79,7 @@ test("attendance app includes requested product modules", async () => {
   assert.match(app, /Data admin/);
   assert.doesNotMatch(app, /CRUD karyawan|CRUD outlet dan dua shift|Login dan CRUD admin|CRUD modal/);
   assert.match(app, /Aturan potongan telat/);
-  assert.match(app, /Link Absensi/);
+  assert.doesNotMatch(app, /Link Absensi/);
   assert.match(adminSession, /Laporan Absensi/);
   assert.match(adminSession, /Outlet & Shift/);
   assert.match(adminSession, /serializeCookie/);

@@ -3278,6 +3278,7 @@ function AttendanceReport({
 
         return {
           date: day.label,
+          dateKey: day.key,
           dailySalary,
           lateDeduction,
           lateMinutes,
@@ -3291,22 +3292,29 @@ function AttendanceReport({
       });
 
       const paidDays = days.filter((day) => day.salaryPaid > 0).length;
-      const latePenaltyDays = days.filter((day) => day.lateDeduction > 0).length;
+      const paidSalaryDays = days.filter((day) => day.salaryPaid > 0);
+      const lateDays = days.filter((day) => day.lateDeduction > 0);
+      const absentDays = days.filter((day) => day.status === "Tidak masuk");
+      const latePenaltyDays = lateDays.length;
       const grossSalary = days.reduce((sum, day) => sum + day.salaryPaid, 0);
       const lateDeductions = days.reduce((sum, day) => sum + day.lateDeduction, 0);
       const lostBaseSalary = days.reduce((sum, day) => sum + day.lostBaseSalary, 0);
       const netSalary = days.reduce((sum, day) => sum + day.netSalary, 0);
 
       return {
+        absentDays,
+        dailyBaseSalary: defaultDailySalary,
         days,
         employee,
         grossSalary,
+        lateDays,
         lateDeductions,
         latePenaltyDays,
         lostBaseSalary,
         netSalary,
         outletName: employeeOutlet?.name ?? "-",
         paidDays,
+        paidSalaryDays,
         regionName: employeeRegion?.name ?? "-",
       };
     });
@@ -3610,13 +3618,7 @@ function AttendanceReport({
                   <tr>
                     <th>No</th>
                     <th>Karyawan</th>
-                    <th>Wilayah</th>
-                    <th>Outlet</th>
-                    <th>Hari dibayar</th>
-                    <th>Gaji dibayar</th>
-                    <th>Gaji hangus</th>
-                    <th>Potongan telat</th>
-                    <th>Total diterima</th>
+                    <th>Total gaji</th>
                     <th>Aksi</th>
                   </tr>
                 </thead>
@@ -3628,12 +3630,6 @@ function AttendanceReport({
                         <strong>{row.employee.name}</strong>
                         <small>{row.employee.code} | {row.employee.position}</small>
                       </td>
-                      <td>{row.regionName}</td>
-                      <td>{row.outletName}</td>
-                      <td>{row.paidDays} hari</td>
-                      <td>{currency(row.grossSalary)}</td>
-                      <td>{currency(row.lostBaseSalary)}</td>
-                      <td>{currency(row.lateDeductions)}</td>
                       <td>
                         <strong>{currency(row.netSalary)}</strong>
                       </td>
@@ -3643,7 +3639,7 @@ function AttendanceReport({
                           onClick={() => setSelectedSalaryEmployeeId(row.employee.id)}
                           type="button"
                         >
-                          Slip
+                          Detail
                         </button>
                       </td>
                     </tr>
@@ -3661,10 +3657,10 @@ function AttendanceReport({
                   onClick={() => setSelectedSalaryEmployeeId(null)}
                   type="button"
                 >
-                  Tutup slip
+                  Tutup detail
                 </button>
               }
-              title={`Slip gaji ${selectedSalaryRow.employee.name}`}
+              title={`Detail gaji ${selectedSalaryRow.employee.name}`}
             >
               <div className="salary-slip">
                 <div className="salary-slip-header">
@@ -3680,22 +3676,54 @@ function AttendanceReport({
                     <strong>{currency(selectedSalaryRow.netSalary)}</strong>
                   </div>
                 </div>
-                <div className="salary-summary-grid">
-                  <article>
-                    <span>Hari dibayar</span>
-                    <strong>{selectedSalaryRow.paidDays} hari</strong>
+                <div className="salary-detail-grid">
+                  <article className="salary-detail-card primary">
+                    <span>Masuk dibayar</span>
+                    <strong>
+                      {selectedSalaryRow.paidDays} hari × {currency(selectedSalaryRow.dailyBaseSalary)}
+                    </strong>
+                    <small>Total gaji masuk: {currency(selectedSalaryRow.grossSalary)}</small>
                   </article>
-                  <article>
-                    <span>Gaji dibayar</span>
-                    <strong>{currency(selectedSalaryRow.grossSalary)}</strong>
+                  <article className="salary-detail-card">
+                    <span>Terlambat</span>
+                    <strong>{selectedSalaryRow.latePenaltyDays} hari</strong>
+                    {selectedSalaryRow.lateDays.length ? (
+                      <ul className="salary-detail-list">
+                        {selectedSalaryRow.lateDays.map((day) => (
+                          <li key={`${selectedSalaryRow.employee.id}-${day.dateKey}-late`}>
+                            <span>{day.date}</span>
+                            <small>
+                              {day.lateMinutes} menit · {currency(day.lateDeduction)}
+                            </small>
+                          </li>
+                        ))}
+                      </ul>
+                    ) : (
+                      <small>Tidak ada keterlambatan.</small>
+                    )}
                   </article>
-                  <article>
-                    <span>Gaji hangus</span>
-                    <strong>{currency(selectedSalaryRow.lostBaseSalary)}</strong>
+                  <article className="salary-detail-card">
+                    <span>Tidak masuk</span>
+                    <strong>{selectedSalaryRow.absentDays.length} hari</strong>
+                    {selectedSalaryRow.absentDays.length ? (
+                      <ul className="salary-detail-list compact">
+                        {selectedSalaryRow.absentDays.map((day) => (
+                          <li key={`${selectedSalaryRow.employee.id}-${day.dateKey}-absent`}>
+                            <span>{day.date}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    ) : (
+                      <small>Tidak ada tanggal kosong.</small>
+                    )}
                   </article>
-                  <article>
-                    <span>Potongan telat</span>
-                    <strong>{currency(selectedSalaryRow.lateDeductions)}</strong>
+                  <article className="salary-detail-card total">
+                    <span>Total keseluruhan</span>
+                    <strong>{currency(selectedSalaryRow.netSalary)}</strong>
+                    <small>
+                      Gaji masuk {currency(selectedSalaryRow.grossSalary)} · Potongan telat{" "}
+                      {currency(selectedSalaryRow.lateDeductions)}
+                    </small>
                   </article>
                 </div>
                 <div className="table-wrap">

@@ -1024,6 +1024,81 @@ td small {
   font-size: 18px;
 }
 
+.salary-detail-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.salary-detail-card {
+  display: grid;
+  align-content: start;
+  gap: 10px;
+  min-height: 150px;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: #ffffff;
+  padding: 16px;
+}
+
+.salary-detail-card.primary {
+  border-color: rgba(14, 165, 233, 0.24);
+  background: #f0f9ff;
+}
+
+.salary-detail-card.total {
+  border-color: rgba(16, 185, 129, 0.24);
+  background: #ecfdf5;
+}
+
+.salary-detail-card span {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 850;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.salary-detail-card strong {
+  color: var(--ink);
+  font-size: 18px;
+  line-height: 1.35;
+}
+
+.salary-detail-card small {
+  color: var(--muted);
+  font-weight: 750;
+  line-height: 1.45;
+}
+
+.salary-detail-list {
+  display: grid;
+  gap: 8px;
+  max-height: 160px;
+  margin: 0;
+  overflow: auto;
+  padding: 0;
+  list-style: none;
+}
+
+.salary-detail-list.compact {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.salary-detail-list li {
+  display: grid;
+  gap: 3px;
+  border-radius: 12px;
+  background: #f8fafc;
+  padding: 10px;
+}
+
+.salary-detail-list li span {
+  color: var(--ink);
+  letter-spacing: normal;
+  text-transform: none;
+}
+
 .outlet-list,
 .penalty-list,
 .outlet-monitor {
@@ -1255,6 +1330,7 @@ td small {
   .login-shell,
   .content-grid.two,
   .metric-grid,
+  .salary-detail-grid,
   .salary-summary-grid {
     grid-template-columns: 1fr;
   }

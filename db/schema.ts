@@ -5,6 +5,7 @@ export const regions = sqliteTable("regions", {
   id: text("id").primaryKey(),
   code: text("code").notNull().unique(),
   name: text("name").notNull(),
+  dailyBaseSalary: integer("daily_base_salary").notNull().default(125000),
   status: text("status", { enum: ["Aktif", "Nonaktif"] }).notNull().default("Aktif"),
   createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
   updatedAt: text("updated_at").notNull().default(sql`CURRENT_TIMESTAMP`),

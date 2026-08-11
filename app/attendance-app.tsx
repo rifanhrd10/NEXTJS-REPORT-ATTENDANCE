@@ -54,6 +54,7 @@ type Outlet = {
 type Region = {
   id: string;
   code: string;
+  dailyBaseSalary: number;
   name: string;
   status: "Aktif" | "Nonaktif";
 };
@@ -262,10 +263,10 @@ const outletsSeed: Outlet[] = [
 ];
 
 const regionsSeed: Region[] = [
-  { id: "region-1", code: "JKT", name: "Jakarta", status: "Aktif" },
-  { id: "region-2", code: "BDG", name: "Bandung", status: "Aktif" },
-  { id: "region-3", code: "BODETABEK", name: "Bodetabek", status: "Aktif" },
-  { id: "region-4", code: "TNG", name: "Tangerang", status: "Aktif" },
+  { id: "region-1", code: "JKT", dailyBaseSalary: 150000, name: "Jakarta", status: "Aktif" },
+  { id: "region-2", code: "BDG", dailyBaseSalary: 130000, name: "Bandung", status: "Aktif" },
+  { id: "region-3", code: "BODETABEK", dailyBaseSalary: 140000, name: "Bodetabek", status: "Aktif" },
+  { id: "region-4", code: "TNG", dailyBaseSalary: 135000, name: "Tangerang", status: "Aktif" },
 ];
 
 const positionsSeed: Position[] = [
@@ -386,6 +387,7 @@ const emptyOutlet: Omit<Outlet, "id"> = {
 
 const emptyRegion: Omit<Region, "id"> = {
   code: "",
+  dailyBaseSalary: 125000,
   name: "",
   status: "Aktif",
 };
@@ -571,6 +573,19 @@ function getPenalty(lateMinutes: number, rules: PenaltyRule[]) {
   return rule?.deduction ?? rules.at(-1)?.deduction ?? 0;
 }
 
+function payrollLatePenalty(lateMinutes: number) {
+  if (lateMinutes > 20) return 20000;
+  if (lateMinutes > 10) return 10000;
+  return 0;
+}
+
+function payrollStatus(lateMinutes: number, hasValidCheckIn: boolean) {
+  if (!hasValidCheckIn) return "Tidak masuk";
+  if (lateMinutes > 20) return "Telat > 20 menit";
+  if (lateMinutes > 10) return "Telat > 10 menit";
+  return "Dibayar";
+}
+
 function distanceMeters(
   lat1: number,
   lon1: number,
@@ -670,12 +685,19 @@ function nextEmployeeCode(employees: Employee[]) {
 }
 
 function statusTone(status: string) {
-  if (status.includes("Ditolak") || status.includes("Nonaktif")) return "danger";
+  if (
+    status.includes("Ditolak") ||
+    status.includes("Nonaktif") ||
+    status.includes("Tidak masuk")
+  ) {
+    return "danger";
+  }
   if (
     status.includes("Terlambat") ||
     status.includes("Cuti") ||
     status.includes("Belum") ||
-    status.includes("Pulang cepat")
+    status.includes("Pulang cepat") ||
+    status.includes("Telat >")
   ) {
     return "warn";
   }
@@ -1374,6 +1396,7 @@ export function AttendanceApp({
     const normalizedRegionDraft = {
       ...regionDraft,
       code: regionDraft.code.trim() || nextRegionCode(regions),
+      dailyBaseSalary: Number(regionDraft.dailyBaseSalary) || 0,
       name: regionDraft.name.trim(),
     };
     const nextRegions = editingRegion
@@ -1858,6 +1881,7 @@ export function AttendanceApp({
             employees={employees}
             onEditAttendanceDay={openAttendanceEditModal}
             outlets={outlets}
+            regions={regions}
             reportEmployeeDetailId={reportEmployeeDetailId}
             reportOutletId={activeReportOutletId}
             reportSheet={reportSheet}
@@ -2057,6 +2081,7 @@ export function AttendanceApp({
                     <tr>
                       <th>Wilayah</th>
                       <th>Kode</th>
+                      <th>Gaji harian</th>
                       <th>Outlet</th>
                       <th>Status</th>
                       <th>Aksi</th>
@@ -2074,6 +2099,7 @@ export function AttendanceApp({
                             <small>Area operasional outlet</small>
                           </td>
                           <td>{region.code}</td>
+                          <td>{currency(region.dailyBaseSalary)}</td>
                           <td>{outletCount} outlet</td>
                           <td>
                             <span className={`badge ${statusTone(region.status)}`}>
@@ -2705,6 +2731,21 @@ export function AttendanceApp({
               />
             </label>
             <label>
+              Gaji pokok harian
+              <input
+                required
+                min={0}
+                type="number"
+                value={regionDraft.dailyBaseSalary}
+                onChange={(event) =>
+                  setRegionDraft({
+                    ...regionDraft,
+                    dailyBaseSalary: Number(event.target.value),
+                  })
+                }
+              />
+            </label>
+            <label>
               Status
               <select
                 value={regionDraft.status}
@@ -3063,6 +3104,7 @@ function AttendanceReport({
   employees,
   onEditAttendanceDay,
   outlets,
+  regions,
   reportEmployeeDetailId,
   reportOutletId,
   reportSheet,
@@ -3075,13 +3117,16 @@ function AttendanceReport({
   employees: Employee[];
   onEditAttendanceDay: (employeeId: string, workDate: string) => void;
   outlets: Outlet[];
+  regions: Region[];
   reportEmployeeDetailId: string | null;
   reportOutletId: string;
-  reportSheet: "employee" | "outlet";
+  reportSheet: AdminReportSheet;
   setReportEmployeeDetailId: (value: string | null) => void;
   setReportOutletId: (value: string) => void;
-  setReportSheet: (value: "employee" | "outlet") => void;
+  setReportSheet: (value: AdminReportSheet) => void;
 }) {
+  const [selectedSalaryEmployeeId, setSelectedSalaryEmployeeId] =
+    useState<string | null>(null);
   const selectedReportEmployee = employees.find(
     (employee) => employee.id === reportEmployeeDetailId,
   );
@@ -3232,6 +3277,91 @@ function AttendanceReport({
       .sort((first, second) => second.dateSort.localeCompare(first.dateSort));
   }, [attendance, employees, outlets, reportOutletId]);
 
+  const salaryRows = useMemo(() => {
+    const monthDays = currentMonthDays();
+
+    return employees.map((employee) => {
+      const employeeOutlet =
+        outlets.find((outlet) => outlet.id === employee.outletId) ?? outlets[0];
+      const employeeRegion = regions.find(
+        (region) => region.id === employeeOutlet?.regionId,
+      );
+      const defaultDailySalary = employeeRegion?.dailyBaseSalary ?? 0;
+      const groups = new Map<string, AttendanceRecord[]>();
+
+      attendance
+        .filter((record) => record.employeeId === employee.id)
+        .forEach((record) => {
+          const key = dateKey(record.time);
+          groups.set(key, [...(groups.get(key) ?? []), record]);
+        });
+
+      const days = monthDays.map((day) => {
+        const records = groups.get(day.key) ?? [];
+        const sortedRecords = [...records].sort(
+          (first, second) =>
+            new Date(first.time).getTime() - new Date(second.time).getTime(),
+        );
+        const inRecord = sortedRecords.find((record) => record.type === "Masuk");
+        const baseRecord = inRecord ?? sortedRecords[0];
+        const attendanceOutlet =
+          outlets.find((outlet) => outlet.id === baseRecord?.outletId) ??
+          employeeOutlet;
+        const attendanceRegion = regions.find(
+          (region) => region.id === attendanceOutlet?.regionId,
+        );
+        const dailySalary =
+          attendanceRegion?.dailyBaseSalary ?? defaultDailySalary;
+        const rejectedRecord = sortedRecords.find(
+          (record) => record.status === "Ditolak",
+        );
+        const hasValidCheckIn = Boolean(inRecord) && !rejectedRecord;
+        const lateMinutes = hasValidCheckIn ? inRecord?.lateMinutes ?? 0 : 0;
+        const lateDeduction = hasValidCheckIn ? payrollLatePenalty(lateMinutes) : 0;
+        const salaryPaid = hasValidCheckIn && lateDeduction === 0 ? dailySalary : 0;
+        const lostBaseSalary =
+          hasValidCheckIn && lateDeduction > 0 ? dailySalary : 0;
+        const netSalary = Math.max(0, salaryPaid - lateDeduction);
+
+        return {
+          date: day.label,
+          dailySalary,
+          lateDeduction,
+          lateMinutes,
+          lostBaseSalary,
+          netSalary,
+          outletName: attendanceOutlet?.name ?? "-",
+          regionName: attendanceRegion?.name ?? employeeRegion?.name ?? "-",
+          salaryPaid,
+          status: payrollStatus(lateMinutes, hasValidCheckIn),
+        };
+      });
+
+      const paidDays = days.filter((day) => day.salaryPaid > 0).length;
+      const latePenaltyDays = days.filter((day) => day.lateDeduction > 0).length;
+      const grossSalary = days.reduce((sum, day) => sum + day.salaryPaid, 0);
+      const lateDeductions = days.reduce((sum, day) => sum + day.lateDeduction, 0);
+      const lostBaseSalary = days.reduce((sum, day) => sum + day.lostBaseSalary, 0);
+      const netSalary = days.reduce((sum, day) => sum + day.netSalary, 0);
+
+      return {
+        days,
+        employee,
+        grossSalary,
+        lateDeductions,
+        latePenaltyDays,
+        lostBaseSalary,
+        netSalary,
+        outletName: employeeOutlet?.name ?? "-",
+        paidDays,
+        regionName: employeeRegion?.name ?? "-",
+      };
+    });
+  }, [attendance, employees, outlets, regions]);
+
+  const selectedSalaryRow =
+    salaryRows.find((row) => row.employee.id === selectedSalaryEmployeeId) ?? null;
+
   return (
     <section className="content-grid">
       <DataPanel title="Workbook laporan absensi">
@@ -3241,6 +3371,7 @@ function AttendanceReport({
             onClick={() => {
               setReportSheet("employee");
               setReportEmployeeDetailId(null);
+              setSelectedSalaryEmployeeId(null);
             }}
             type="button"
           >
@@ -3251,10 +3382,21 @@ function AttendanceReport({
             onClick={() => {
               setReportSheet("outlet");
               setReportEmployeeDetailId(null);
+              setSelectedSalaryEmployeeId(null);
             }}
             type="button"
           >
             Sheet 2 · Outlet
+          </button>
+          <button
+            className={reportSheet === "salary" ? "sheet-tab active" : "sheet-tab"}
+            onClick={() => {
+              setReportSheet("salary");
+              setReportEmployeeDetailId(null);
+            }}
+            type="button"
+          >
+            Sheet 3 · Gaji
           </button>
         </div>
       </DataPanel>
@@ -3446,6 +3588,146 @@ function AttendanceReport({
               </table>
             </div>
           </DataPanel>
+        </>
+      ) : null}
+
+      {reportSheet === "salary" ? (
+        <>
+          <DataPanel title={`Perhitungan gaji · ${currentMonthLabel()}`}>
+            <div className="table-wrap">
+              <table className="report-table">
+                <thead>
+                  <tr>
+                    <th>No</th>
+                    <th>Karyawan</th>
+                    <th>Wilayah</th>
+                    <th>Outlet</th>
+                    <th>Hari dibayar</th>
+                    <th>Gaji dibayar</th>
+                    <th>Gaji hangus</th>
+                    <th>Potongan telat</th>
+                    <th>Total diterima</th>
+                    <th>Aksi</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {salaryRows.map((row, index) => (
+                    <tr key={row.employee.id}>
+                      <td>{index + 1}</td>
+                      <td>
+                        <strong>{row.employee.name}</strong>
+                        <small>{row.employee.code} | {row.employee.position}</small>
+                      </td>
+                      <td>{row.regionName}</td>
+                      <td>{row.outletName}</td>
+                      <td>{row.paidDays} hari</td>
+                      <td>{currency(row.grossSalary)}</td>
+                      <td>{currency(row.lostBaseSalary)}</td>
+                      <td>{currency(row.lateDeductions)}</td>
+                      <td>
+                        <strong>{currency(row.netSalary)}</strong>
+                      </td>
+                      <td>
+                        <button
+                          className="mini-button"
+                          onClick={() => setSelectedSalaryEmployeeId(row.employee.id)}
+                          type="button"
+                        >
+                          Slip
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </DataPanel>
+
+          {selectedSalaryRow ? (
+            <DataPanel
+              actions={
+                <button
+                  className="ghost-button"
+                  onClick={() => setSelectedSalaryEmployeeId(null)}
+                  type="button"
+                >
+                  Tutup slip
+                </button>
+              }
+              title={`Slip gaji ${selectedSalaryRow.employee.name}`}
+            >
+              <div className="salary-slip">
+                <div className="salary-slip-header">
+                  <div>
+                    <p className="eyebrow">Periode</p>
+                    <h3>{currentMonthLabel()}</h3>
+                    <span>
+                      {selectedSalaryRow.regionName} · {selectedSalaryRow.outletName}
+                    </span>
+                  </div>
+                  <div>
+                    <small>Total diterima</small>
+                    <strong>{currency(selectedSalaryRow.netSalary)}</strong>
+                  </div>
+                </div>
+                <div className="salary-summary-grid">
+                  <article>
+                    <span>Hari dibayar</span>
+                    <strong>{selectedSalaryRow.paidDays} hari</strong>
+                  </article>
+                  <article>
+                    <span>Gaji dibayar</span>
+                    <strong>{currency(selectedSalaryRow.grossSalary)}</strong>
+                  </article>
+                  <article>
+                    <span>Gaji hangus</span>
+                    <strong>{currency(selectedSalaryRow.lostBaseSalary)}</strong>
+                  </article>
+                  <article>
+                    <span>Potongan telat</span>
+                    <strong>{currency(selectedSalaryRow.lateDeductions)}</strong>
+                  </article>
+                </div>
+                <div className="table-wrap">
+                  <table className="report-table">
+                    <thead>
+                      <tr>
+                        <th>Tanggal</th>
+                        <th>Outlet</th>
+                        <th>Gaji harian</th>
+                        <th>Telat</th>
+                        <th>Potongan</th>
+                        <th>Gaji dibayar</th>
+                        <th>Status</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {selectedSalaryRow.days.map((day) => (
+                        <tr key={`${selectedSalaryRow.employee.id}-${day.date}`}>
+                          <td>{day.date}</td>
+                          <td>{day.outletName}</td>
+                          <td>{currency(day.dailySalary)}</td>
+                          <td>{day.lateMinutes ? `${day.lateMinutes} menit` : "-"}</td>
+                          <td>{currency(day.lateDeduction)}</td>
+                          <td>{currency(day.netSalary)}</td>
+                          <td>
+                            <span className={`badge ${statusTone(day.status)}`}>
+                              {day.status}
+                            </span>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                <p className="hint">
+                  Aturan: telat sampai 10 menit tetap dibayar. Telat di atas 10 menit
+                  membuat gaji harian hari itu tidak dibayar dan potongan telat tercatat
+                  Rp10.000. Telat di atas 20 menit tercatat Rp20.000.
+                </p>
+              </div>
+            </DataPanel>
+          ) : null}
         </>
       ) : null}
     </section>

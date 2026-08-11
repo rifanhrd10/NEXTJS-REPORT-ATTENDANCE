@@ -28,6 +28,7 @@ export type ApiOutlet = {
 export type ApiRegion = {
   id: string;
   code: string;
+  dailyBaseSalary?: number;
   name: string;
   status: "Aktif" | "Nonaktif";
 };
@@ -112,6 +113,7 @@ type OutletRow = {
 type RegionRow = {
   id: string;
   code: string;
+  daily_base_salary: number;
   name: string;
   status: "Aktif" | "Nonaktif";
 };
@@ -253,10 +255,10 @@ const defaultOutlets: ApiOutlet[] = [
 ];
 
 const defaultRegions: ApiRegion[] = [
-  { id: "region-1", code: "JKT", name: "Jakarta", status: "Aktif" },
-  { id: "region-2", code: "BDG", name: "Bandung", status: "Aktif" },
-  { id: "region-3", code: "BODETABEK", name: "Bodetabek", status: "Aktif" },
-  { id: "region-4", code: "TNG", name: "Tangerang", status: "Aktif" },
+  { id: "region-1", code: "JKT", dailyBaseSalary: 150000, name: "Jakarta", status: "Aktif" },
+  { id: "region-2", code: "BDG", dailyBaseSalary: 130000, name: "Bandung", status: "Aktif" },
+  { id: "region-3", code: "BODETABEK", dailyBaseSalary: 140000, name: "Bodetabek", status: "Aktif" },
+  { id: "region-4", code: "TNG", dailyBaseSalary: 135000, name: "Tangerang", status: "Aktif" },
 ];
 
 const defaultPositions: ApiPosition[] = [
@@ -441,6 +443,7 @@ function mapOutletRow(row: OutletRow): ApiOutlet {
 function mapRegionRow(row: RegionRow): ApiRegion {
   return {
     code: row.code,
+    dailyBaseSalary: row.daily_base_salary,
     id: row.id,
     name: row.name,
     status: row.status,
@@ -525,6 +528,7 @@ export async function ensureAttendanceSchema() {
         id TEXT PRIMARY KEY,
         code TEXT NOT NULL UNIQUE,
         name TEXT NOT NULL,
+        daily_base_salary INTEGER NOT NULL DEFAULT 125000,
         status TEXT NOT NULL DEFAULT 'Aktif',
         created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
         updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
@@ -634,6 +638,7 @@ export async function ensureAttendanceSchema() {
 
   await seedDefaultRegions();
   await seedDefaultPositions();
+  await ensureColumn("regions", "daily_base_salary", "INTEGER NOT NULL DEFAULT 125000");
   await ensureColumn("outlets", "region_id", "TEXT NOT NULL DEFAULT 'region-1'");
 
   await seedDefaultRows();
@@ -811,11 +816,12 @@ export async function upsertRegions(regions: ApiRegion[], ensureSchema = true) {
     await db
       .prepare(
         `
-          INSERT INTO regions (id, code, name, status, updated_at)
-          VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP)
+          INSERT INTO regions (id, code, name, daily_base_salary, status, updated_at)
+          VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
           ON CONFLICT(id) DO UPDATE SET
             code = excluded.code,
             name = excluded.name,
+            daily_base_salary = excluded.daily_base_salary,
             status = excluded.status,
             updated_at = CURRENT_TIMESTAMP
         `,
@@ -824,6 +830,7 @@ export async function upsertRegions(regions: ApiRegion[], ensureSchema = true) {
         region.id,
         region.code,
         region.name,
+        Number(region.dailyBaseSalary) || 125000,
         region.status === "Nonaktif" ? "Nonaktif" : "Aktif",
       )
       .run();

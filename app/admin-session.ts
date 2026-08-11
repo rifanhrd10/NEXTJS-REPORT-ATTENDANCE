@@ -18,7 +18,7 @@ export type AdminSession = {
   email: string;
   loggedAt: string;
 };
-export type AdminReportSheet = "employee" | "outlet";
+export type AdminReportSheet = "employee" | "outlet" | "salary";
 export type AdminReportState = {
   sheet: AdminReportSheet;
   employeeDetailId: string | null;
@@ -46,7 +46,9 @@ export function parseAdminReportState(value: string | null): AdminReportState | 
   try {
     const parsedState = JSON.parse(value) as Partial<AdminReportState>;
     const sheet =
-      parsedState.sheet === "outlet" || parsedState.sheet === "employee"
+      parsedState.sheet === "outlet" ||
+      parsedState.sheet === "employee" ||
+      parsedState.sheet === "salary"
         ? parsedState.sheet
         : null;
     if (!sheet || typeof parsedState.outletId !== "string") return null;

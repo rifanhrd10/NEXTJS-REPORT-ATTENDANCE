@@ -140,8 +140,9 @@ test("attendance app includes requested product modules", async () => {
   assert.match(app, /type SalaryPeriodKey = "period1" \| "period2"/);
   assert.match(app, /Periode 1/);
   assert.match(app, /Periode 2/);
-  assert.match(app, /Periode sebelumnya/);
-  assert.match(app, /Periode berikutnya/);
+  assert.match(app, /aria-label="Periode sebelumnya"/);
+  assert.match(app, /aria-label="Periode berikutnya"/);
+  assert.doesNotMatch(app, /‹ Periode sebelumnya|Periode berikutnya ›/);
   assert.match(app, /currentMonth - 1, 29/);
   assert.match(app, /currentMonth, 29/);
   assert.match(app, /getMonth\(\) \+ 1, 13/);

@@ -663,12 +663,16 @@ small {
 }
 
 .period-step {
-  min-height: 38px;
+  display: inline-grid;
+  place-items: center;
+  width: 58px;
+  min-height: 58px;
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: 14px;
   background: #ffffff;
   color: #344255;
-  padding: 8px 12px;
+  padding: 0;
+  font-size: 24px;
   font-weight: 900;
 }
 

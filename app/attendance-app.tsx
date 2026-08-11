@@ -3541,6 +3541,7 @@ function AttendanceReport({
             actions={
               <div className="salary-period-controls">
                 <button
+                  aria-label="Periode sebelumnya"
                   className="period-step"
                   onClick={() => {
                     setSalaryPeriodStartKey((startKey) =>
@@ -3550,7 +3551,7 @@ function AttendanceReport({
                   }}
                   type="button"
                 >
-                  ‹ Periode sebelumnya
+                  ‹
                 </button>
                 <div className="period-toggle" role="tablist" aria-label="Periode gaji">
                   <button
@@ -3587,6 +3588,7 @@ function AttendanceReport({
                   </button>
                 </div>
                 <button
+                  aria-label="Periode berikutnya"
                   className="period-step"
                   onClick={() => {
                     setSalaryPeriodStartKey((startKey) =>
@@ -3596,7 +3598,7 @@ function AttendanceReport({
                   }}
                   type="button"
                 >
-                  Periode berikutnya ›
+                  ›
                 </button>
               </div>
             }

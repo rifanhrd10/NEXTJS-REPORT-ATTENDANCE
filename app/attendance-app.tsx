@@ -283,6 +283,7 @@ function parseRupiahInput(value: string) {
 
 function formatRupiahInputElement(input: HTMLInputElement) {
   input.value = rupiahInputValue(parseRupiahInput(input.value));
+  input.setSelectionRange(input.value.length, input.value.length);
 }
 
 function timeLabel(value: string) {
@@ -2582,7 +2583,7 @@ export function AttendanceApp({
                 inputMode="numeric"
                 name="dailyBaseSalary"
                 defaultValue={rupiahInputValue(regionDraft.dailyBaseSalary)}
-                onBlur={(event) => formatRupiahInputElement(event.currentTarget)}
+                onInput={(event) => formatRupiahInputElement(event.currentTarget)}
               />
             </label>
             <label>
@@ -2788,7 +2789,7 @@ export function AttendanceApp({
                 inputMode="numeric"
                 name="deduction"
                 defaultValue={rupiahInputValue(penaltyDraft.deduction)}
-                onBlur={(event) => formatRupiahInputElement(event.currentTarget)}
+                onInput={(event) => formatRupiahInputElement(event.currentTarget)}
               />
             </label>
             <div className="button-row span-two">

@@ -114,6 +114,10 @@ test("attendance app includes requested product modules", async () => {
   assert.match(app, /activeOutlets/);
   assert.match(app, /deleteDisabled/);
   assert.match(app, /deleteLabel/);
+  assert.match(app, /formatRupiahInputElement/);
+  assert.match(app, /name="dailyBaseSalary"/);
+  assert.match(app, /name="deduction"/);
+  assert.match(app, /onInput=\{\(event\) => formatRupiahInputElement\(event\.currentTarget\)\}/);
   assert.doesNotMatch(app, /seedNames/);
   assert.match(app, /outlets: Outlet\[\]/);
   assert.doesNotMatch(app, /Area operasional outlet/);

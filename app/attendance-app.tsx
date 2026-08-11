@@ -41,6 +41,7 @@ type Shift = {
 
 type Outlet = {
   id: string;
+  regionId: string;
   name: string;
   address: string;
   latitude: string;
@@ -49,6 +50,13 @@ type Outlet = {
   timezone: string;
   status: "Aktif" | "Nonaktif";
   shifts: Record<ShiftKey, Shift>;
+};
+
+type Region = {
+  id: string;
+  code: string;
+  name: string;
+  status: "Aktif" | "Nonaktif";
 };
 
 type Employee = {
@@ -82,13 +90,14 @@ type PenaltyRule = {
 
 type CrudModal =
   | { type: "employee"; mode: "create" | "edit" }
+  | { type: "region"; mode: "create" | "edit" }
   | { type: "outlet"; mode: "create" | "edit" }
   | { type: "admin"; mode: "create" | "edit" }
   | { type: "penalty"; mode: "create" | "edit" }
   | { type: "attendance"; mode: "edit" }
   | {
       type: "delete";
-      entity: "employee" | "outlet" | "admin" | "penalty";
+      entity: "employee" | "region" | "outlet" | "admin" | "penalty";
       id: string;
       label: string;
     }
@@ -142,6 +151,7 @@ type LocationCheck = {
 const outletsSeed: Outlet[] = [
   {
     id: "outlet-1",
+    regionId: "region-1",
     name: "Outlet Sudirman",
     address: "Jl. Jend. Sudirman, Jakarta",
     latitude: "-6.2088",
@@ -156,6 +166,7 @@ const outletsSeed: Outlet[] = [
   },
   {
     id: "outlet-2",
+    regionId: "region-2",
     name: "Outlet Bandung",
     address: "Jl. Asia Afrika, Bandung",
     latitude: "-6.9219",
@@ -170,6 +181,7 @@ const outletsSeed: Outlet[] = [
   },
   {
     id: "outlet-3",
+    regionId: "region-3",
     name: "Outlet Bekasi",
     address: "Jl. Ahmad Yani, Bekasi",
     latitude: "-6.2383",
@@ -184,6 +196,7 @@ const outletsSeed: Outlet[] = [
   },
   {
     id: "outlet-4",
+    regionId: "region-3",
     name: "Outlet Depok",
     address: "Jl. Margonda Raya, Depok",
     latitude: "-6.4025",
@@ -198,6 +211,7 @@ const outletsSeed: Outlet[] = [
   },
   {
     id: "outlet-5",
+    regionId: "region-4",
     name: "Outlet Tangerang",
     address: "Jl. BSD Raya, Tangerang",
     latitude: "-6.3016",
@@ -210,6 +224,13 @@ const outletsSeed: Outlet[] = [
       shift2: { name: "Sore", start: "13:00", end: "21:00" },
     },
   },
+];
+
+const regionsSeed: Region[] = [
+  { id: "region-1", code: "JKT", name: "Jakarta", status: "Aktif" },
+  { id: "region-2", code: "BDG", name: "Bandung", status: "Aktif" },
+  { id: "region-3", code: "BODETABEK", name: "Bodetabek", status: "Aktif" },
+  { id: "region-4", code: "TNG", name: "Tangerang", status: "Aktif" },
 ];
 
 const employeesSeed: Employee[] = [
@@ -307,6 +328,7 @@ const emptyAdmin: Omit<Admin, "id"> = {
 };
 
 const emptyOutlet: Omit<Outlet, "id"> = {
+  regionId: "region-1",
   name: "",
   address: "",
   latitude: "-6.2088",
@@ -318,6 +340,12 @@ const emptyOutlet: Omit<Outlet, "id"> = {
     shift1: { name: "Pagi", start: "08:00", end: "16:00" },
     shift2: { name: "Sore", start: "14:00", end: "22:00" },
   },
+};
+
+const emptyRegion: Omit<Region, "id"> = {
+  code: "",
+  name: "",
+  status: "Aktif",
 };
 
 const emptyPenalty: Omit<PenaltyRule, "id"> = {
@@ -615,6 +643,7 @@ function storedDemoOutletsForAdmin() {
           radius: Number.isFinite(storedOutlet.radius)
             ? storedOutlet.radius
             : seedOutlet.radius,
+          regionId: storedOutlet.regionId ?? seedOutlet.regionId,
           shifts: (storedOutlet.shifts as Record<ShiftKey, Shift> | undefined) ?? seedOutlet.shifts,
           status: storedOutlet.status === "Nonaktif" ? "Nonaktif" : "Aktif",
           timezone: storedOutlet.timezone ?? seedOutlet.timezone,
@@ -628,6 +657,7 @@ function storedDemoOutletsForAdmin() {
       ...emptyOutlet,
       ...outlet,
       radius: Number.isFinite(outlet.radius) ? outlet.radius : emptyOutlet.radius,
+      regionId: outlet.regionId ?? emptyOutlet.regionId,
       shifts: (outlet.shifts as Record<ShiftKey, Shift> | undefined) ?? emptyOutlet.shifts,
       status: outlet.status === "Nonaktif" ? "Nonaktif" : "Aktif",
       timezone: outlet.timezone ?? emptyOutlet.timezone,
@@ -643,6 +673,7 @@ function persistDemoOutlets(outlets: Outlet[]) {
       latitude: outlet.latitude,
       longitude: outlet.longitude,
       name: outlet.name,
+      regionId: outlet.regionId,
       radius: outlet.radius,
       shifts: outlet.shifts,
       status: outlet.status,
@@ -655,6 +686,7 @@ type AdminMasterPayload = {
   admins: Admin[];
   employees: Employee[];
   penalties: PenaltyRule[];
+  regions: Region[];
 };
 
 async function fetchAdminMasterFromApi() {
@@ -707,6 +739,7 @@ export function AttendanceApp({
   const [loginPassword, setLoginPassword] = useState("admin123");
   const [loginError, setLoginError] = useState("");
   const [outlets, setOutlets] = useState(outletsSeed);
+  const [regions, setRegions] = useState(regionsSeed);
   const [employees, setEmployees] = useState(employeesSeed);
   const [admins, setAdmins] = useState(adminsSeed);
   const [penalties, setPenalties] = useState(penaltiesSeed);
@@ -715,6 +748,7 @@ export function AttendanceApp({
     useState<Omit<Employee, "id">>(emptyEmployee);
   const [adminDraft, setAdminDraft] = useState<Omit<Admin, "id">>(emptyAdmin);
   const [outletDraft, setOutletDraft] = useState<Omit<Outlet, "id">>(emptyOutlet);
+  const [regionDraft, setRegionDraft] = useState<Omit<Region, "id">>(emptyRegion);
   const [penaltyDraft, setPenaltyDraft] =
     useState<Omit<PenaltyRule, "id">>(emptyPenalty);
   const [attendanceEditDraft, setAttendanceEditDraft] = useState<AttendanceEditDraft>(
@@ -723,6 +757,7 @@ export function AttendanceApp({
   const [editingEmployee, setEditingEmployee] = useState<string | null>(null);
   const [editingAdmin, setEditingAdmin] = useState<string | null>(null);
   const [editingOutlet, setEditingOutlet] = useState<string | null>(null);
+  const [editingRegion, setEditingRegion] = useState<string | null>(null);
   const [editingPenalty, setEditingPenalty] = useState<string | null>(null);
   const [crudModal, setCrudModal] = useState<CrudModal>(null);
   const [selectedEmployeeId, setSelectedEmployeeId] = useState("emp-1");
@@ -754,6 +789,10 @@ export function AttendanceApp({
   const activeOutlets = useMemo(
     () => outlets.filter((outlet) => outlet.status === "Aktif"),
     [outlets],
+  );
+  const activeRegions = useMemo(
+    () => regions.filter((region) => region.status === "Aktif"),
+    [regions],
   );
   const activeReportOutletId = activeOutlets.some((outlet) => outlet.id === reportOutletId)
     ? reportOutletId
@@ -844,6 +883,7 @@ export function AttendanceApp({
       setEmployees(payload.employees);
       setAdmins(payload.admins);
       setPenalties(payload.penalties);
+      setRegions(payload.regions ?? regionsSeed);
     });
 
     return () => {
@@ -1187,6 +1227,24 @@ export function AttendanceApp({
     setCrudModal(null);
   }
 
+  function saveRegion(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const nextRegions = editingRegion
+      ? regions.map((item) =>
+          item.id === editingRegion ? { ...regionDraft, id: editingRegion } : item,
+        )
+      : [{ ...regionDraft, id: nextId("region") }, ...regions];
+
+    setRegions(nextRegions);
+    void pushAdminMasterToApi({ regions: nextRegions });
+
+    if (editingRegion) {
+      setEditingRegion(null);
+    }
+    setRegionDraft(emptyRegion);
+    setCrudModal(null);
+  }
+
   function savePenalty(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const nextPenalties = editingPenalty
@@ -1352,10 +1410,12 @@ export function AttendanceApp({
     setEditingEmployee(null);
     setEditingAdmin(null);
     setEditingOutlet(null);
+    setEditingRegion(null);
     setEditingPenalty(null);
     setEmployeeDraft(emptyEmployee);
     setAdminDraft(emptyAdmin);
     setOutletDraft(emptyOutlet);
+    setRegionDraft(emptyRegion);
     setPenaltyDraft(emptyPenalty);
     setAttendanceEditDraft(emptyAttendanceEditDraft);
   }
@@ -1383,6 +1443,18 @@ export function AttendanceApp({
     setEditingOutlet(null);
     setOutletDraft(emptyOutlet);
     setCrudModal({ type: "outlet", mode: "create" });
+  }
+
+  function openRegionModal(region?: Region) {
+    if (region) {
+      setEditingRegion(region.id);
+      setRegionDraft(region);
+      setCrudModal({ type: "region", mode: "edit" });
+      return;
+    }
+    setEditingRegion(null);
+    setRegionDraft(emptyRegion);
+    setCrudModal({ type: "region", mode: "create" });
   }
 
   function useDeviceLocationForOutlet() {
@@ -1453,6 +1525,18 @@ export function AttendanceApp({
         nextOutlets.find((item) => item.status === "Aktif")?.id ?? "outlet-1";
       setOutlets(nextOutlets);
       if (reportOutletId === crudModal.id) setReportOutletId(nextActiveOutletId);
+      persistDemoOutlets(nextOutlets);
+    }
+    if (crudModal.entity === "region") {
+      const nextRegions = regions.map((item) =>
+        item.id === crudModal.id ? { ...item, status: "Nonaktif" as const } : item,
+      );
+      const nextOutlets = outlets.map((outlet) =>
+        outlet.regionId === crudModal.id ? { ...outlet, regionId: "region-1" } : outlet,
+      );
+      setRegions(nextRegions);
+      setOutlets(nextOutlets);
+      void pushAdminMasterToApi({ regions: nextRegions });
       persistDemoOutlets(nextOutlets);
     }
     if (crudModal.entity === "admin") {
@@ -1761,6 +1845,72 @@ export function AttendanceApp({
           </section>
         ) : null}
 
+        {activeTab === "wilayah" ? (
+          <section className="content-grid">
+            <DataPanel
+              actions={
+                <button className="secondary-button" onClick={() => openRegionModal()} type="button">
+                  Tambah wilayah
+                </button>
+              }
+              title="Master wilayah"
+            >
+              <div className="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Wilayah</th>
+                      <th>Kode</th>
+                      <th>Outlet</th>
+                      <th>Status</th>
+                      <th>Aksi</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {regions.map((region) => {
+                      const outletCount = outlets.filter(
+                        (outlet) => outlet.regionId === region.id,
+                      ).length;
+                      return (
+                        <tr key={region.id}>
+                          <td>
+                            <strong>{region.name}</strong>
+                            <small>Area operasional outlet</small>
+                          </td>
+                          <td>{region.code}</td>
+                          <td>{outletCount} outlet</td>
+                          <td>
+                            <span className={`badge ${statusTone(region.status)}`}>
+                              {region.status}
+                            </span>
+                          </td>
+                          <td>
+                            <ActionButtons
+                              deleteDisabled={region.status === "Nonaktif"}
+                              deleteLabel={
+                                region.status === "Nonaktif" ? "Nonaktif" : "Nonaktifkan"
+                              }
+                              onEdit={() => openRegionModal(region)}
+                              onDelete={() =>
+                                setCrudModal({
+                                  type: "delete",
+                                  entity: "region",
+                                  id: region.id,
+                                  label: region.name,
+                                })
+                              }
+                            />
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </DataPanel>
+          </section>
+        ) : null}
+
         {activeTab === "outlet" ? (
           <section className="content-grid">
             <DataPanel
@@ -1780,6 +1930,11 @@ export function AttendanceApp({
                         {outlet.status}
                       </span>
                       <span>{outlet.address}</span>
+                      <span>
+                        Wilayah:{" "}
+                        {regions.find((region) => region.id === outlet.regionId)?.name ??
+                          "Belum dipilih"}
+                      </span>
                       <small>
                         Radius {outlet.radius} m | {outlet.latitude}, {outlet.longitude}
                       </small>
@@ -2064,6 +2219,21 @@ export function AttendanceApp({
               />
             </label>
             <label>
+              Wilayah
+              <select
+                value={outletDraft.regionId}
+                onChange={(event) =>
+                  setOutletDraft({ ...outletDraft, regionId: event.target.value })
+                }
+              >
+                {activeRegions.map((region) => (
+                  <option key={region.id} value={region.id}>
+                    {region.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
               Latitude
               <input
                 inputMode="decimal"
@@ -2233,6 +2403,62 @@ export function AttendanceApp({
                   })
                 }
               />
+            </label>
+            <div className="button-row span-two">
+              <button className="primary-button" type="submit">
+                {crudModal.mode === "edit" ? "Simpan perubahan" : "Tambah data"}
+              </button>
+              <button className="ghost-button" onClick={closeCrudModal} type="button">
+                Batal
+              </button>
+            </div>
+          </form>
+        </CrudModalShell>
+      ) : null}
+
+      {crudModal?.type === "region" ? (
+        <CrudModalShell
+          title={crudModal.mode === "edit" ? "Edit wilayah" : "Tambah wilayah"}
+          onClose={closeCrudModal}
+        >
+          <form className="form-grid modal-form" onSubmit={saveRegion}>
+            <label>
+              Nama wilayah
+              <input
+                required
+                value={regionDraft.name}
+                onChange={(event) =>
+                  setRegionDraft({ ...regionDraft, name: event.target.value })
+                }
+              />
+            </label>
+            <label>
+              Kode wilayah
+              <input
+                required
+                value={regionDraft.code}
+                onChange={(event) =>
+                  setRegionDraft({
+                    ...regionDraft,
+                    code: event.target.value.toUpperCase(),
+                  })
+                }
+              />
+            </label>
+            <label>
+              Status
+              <select
+                value={regionDraft.status}
+                onChange={(event) =>
+                  setRegionDraft({
+                    ...regionDraft,
+                    status: event.target.value as "Aktif" | "Nonaktif",
+                  })
+                }
+              >
+                <option>Aktif</option>
+                <option>Nonaktif</option>
+              </select>
             </label>
             <div className="button-row span-two">
               <button className="primary-button" type="submit">
@@ -2466,6 +2692,7 @@ function tabTitle(tab: string) {
     laporan: "Laporan absensi",
     absensi: "Absensi wajah dan lokasi",
     karyawan: "Data karyawan",
+    wilayah: "Master wilayah",
     outlet: "Outlet dan dua shift",
     admin: "Data admin",
     aturan: "Aturan potongan telat",

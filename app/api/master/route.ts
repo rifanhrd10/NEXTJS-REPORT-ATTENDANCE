@@ -2,6 +2,7 @@ import {
   ApiAdmin,
   ApiEmployee,
   ApiPenaltyRule,
+  ApiRegion,
   listAdminMasterData,
   saveAdminMasterData,
 } from "../../../db/attendance-store";
@@ -25,6 +26,7 @@ export async function POST(request: Request) {
       admins?: ApiAdmin[];
       employees?: ApiEmployee[];
       penalties?: ApiPenaltyRule[];
+      regions?: ApiRegion[];
     };
 
     await saveAdminMasterData(payload);

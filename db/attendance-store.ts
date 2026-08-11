@@ -14,6 +14,7 @@ export type ApiShiftKey = "shift1" | "shift2";
 
 export type ApiOutlet = {
   id: string;
+  regionId?: string;
   name: string;
   address: string;
   latitude: string;
@@ -22,6 +23,13 @@ export type ApiOutlet = {
   timezone?: string;
   status?: string;
   shifts?: Record<ApiShiftKey, { name: string; start: string; end: string }>;
+};
+
+export type ApiRegion = {
+  id: string;
+  code: string;
+  name: string;
+  status: "Aktif" | "Nonaktif";
 };
 
 export type ApiAttendanceRecord = {
@@ -79,6 +87,7 @@ export type ApiPenaltyRule = {
 
 type OutletRow = {
   id: string;
+  region_id: string;
   name: string;
   address: string;
   latitude: string;
@@ -92,6 +101,13 @@ type OutletRow = {
   shift_2_name: string;
   shift_2_start: string;
   shift_2_end: string;
+};
+
+type RegionRow = {
+  id: string;
+  code: string;
+  name: string;
+  status: "Aktif" | "Nonaktif";
 };
 
 type AttendanceRow = {
@@ -149,6 +165,7 @@ type PenaltyRuleRow = {
 const defaultOutlets: ApiOutlet[] = [
   {
     id: "outlet-1",
+    regionId: "region-1",
     name: "Outlet Sudirman",
     address: "Jl. Jend. Sudirman, Jakarta",
     latitude: "-6.2088",
@@ -163,6 +180,7 @@ const defaultOutlets: ApiOutlet[] = [
   },
   {
     id: "outlet-2",
+    regionId: "region-2",
     name: "Outlet Bandung",
     address: "Jl. Asia Afrika, Bandung",
     latitude: "-6.9219",
@@ -177,6 +195,7 @@ const defaultOutlets: ApiOutlet[] = [
   },
   {
     id: "outlet-3",
+    regionId: "region-3",
     name: "Outlet Bekasi",
     address: "Jl. Ahmad Yani, Bekasi",
     latitude: "-6.2383",
@@ -191,6 +210,7 @@ const defaultOutlets: ApiOutlet[] = [
   },
   {
     id: "outlet-4",
+    regionId: "region-3",
     name: "Outlet Depok",
     address: "Jl. Margonda Raya, Depok",
     latitude: "-6.4025",
@@ -205,6 +225,7 @@ const defaultOutlets: ApiOutlet[] = [
   },
   {
     id: "outlet-5",
+    regionId: "region-4",
     name: "Outlet Tangerang",
     address: "Jl. BSD Raya, Tangerang",
     latitude: "-6.3016",
@@ -217,6 +238,13 @@ const defaultOutlets: ApiOutlet[] = [
       shift2: { name: "Sore", start: "13:00", end: "21:00" },
     },
   },
+];
+
+const defaultRegions: ApiRegion[] = [
+  { id: "region-1", code: "JKT", name: "Jakarta", status: "Aktif" },
+  { id: "region-2", code: "BDG", name: "Bandung", status: "Aktif" },
+  { id: "region-3", code: "BODETABEK", name: "Bodetabek", status: "Aktif" },
+  { id: "region-4", code: "TNG", name: "Tangerang", status: "Aktif" },
 ];
 
 const defaultEmployees: ApiEmployee[] = [
@@ -356,6 +384,7 @@ function outletToRowValues(outlet: ApiOutlet) {
     latitude: String(outlet.latitude ?? ""),
     longitude: String(outlet.longitude ?? ""),
     name: String(outlet.name ?? "Outlet"),
+    regionId: String(outlet.regionId ?? "region-1"),
     radius: Number.isFinite(Number(outlet.radius)) ? Number(outlet.radius) : 120,
     shift1,
     shift2,
@@ -371,6 +400,7 @@ function mapOutletRow(row: OutletRow): ApiOutlet {
     latitude: row.latitude,
     longitude: row.longitude,
     name: row.name,
+    regionId: row.region_id,
     radius: row.radius,
     shifts: {
       shift1: {
@@ -386,6 +416,15 @@ function mapOutletRow(row: OutletRow): ApiOutlet {
     },
     status: row.status,
     timezone: row.timezone,
+  };
+}
+
+function mapRegionRow(row: RegionRow): ApiRegion {
+  return {
+    code: row.code,
+    id: row.id,
+    name: row.name,
+    status: row.status,
   };
 }
 
@@ -455,8 +494,19 @@ export async function ensureAttendanceSchema() {
 
   await db.batch([
     db.prepare(`
+      CREATE TABLE IF NOT EXISTS regions (
+        id TEXT PRIMARY KEY,
+        code TEXT NOT NULL UNIQUE,
+        name TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'Aktif',
+        created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+      )
+    `),
+    db.prepare(`
       CREATE TABLE IF NOT EXISTS outlets (
         id TEXT PRIMARY KEY,
+        region_id TEXT NOT NULL DEFAULT 'region-1',
         name TEXT NOT NULL,
         address TEXT NOT NULL DEFAULT '',
         latitude TEXT NOT NULL,
@@ -472,7 +522,8 @@ export async function ensureAttendanceSchema() {
         shift_2_end TEXT NOT NULL DEFAULT '22:00',
         shift_detection_window_minutes INTEGER NOT NULL DEFAULT 180,
         created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-        updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        FOREIGN KEY (region_id) REFERENCES regions(id)
       )
     `),
     db.prepare(`
@@ -545,11 +596,28 @@ export async function ensureAttendanceSchema() {
     `),
   ]);
 
+  await seedDefaultRegions();
+  await ensureColumn("outlets", "region_id", "TEXT NOT NULL DEFAULT 'region-1'");
+
   await seedDefaultRows();
+}
+
+async function ensureColumn(tableName: string, columnName: string, columnSql: string) {
+  const db = await getD1();
+  const { results = [] } = await db
+    .prepare(`PRAGMA table_info(${tableName})`)
+    .all<{ name: string }>();
+
+  if (results.some((column) => column.name === columnName)) return;
+
+  await db
+    .prepare(`ALTER TABLE ${tableName} ADD COLUMN ${columnName} ${columnSql}`)
+    .run();
 }
 
 async function seedDefaultRows() {
   const db = await getD1();
+
   const outletCount = await db
     .prepare("SELECT COUNT(*) as total FROM outlets")
     .first<{ total: number }>();
@@ -580,6 +648,17 @@ async function seedDefaultRows() {
   }
 }
 
+async function seedDefaultRegions() {
+  const db = await getD1();
+  const regionCount = await db
+    .prepare("SELECT COUNT(*) as total FROM regions")
+    .first<{ total: number }>();
+
+  if ((regionCount?.total ?? 0) === 0) {
+    await upsertRegions(defaultRegions, false);
+  }
+}
+
 export async function listOutlets() {
   await ensureAttendanceSchema();
 
@@ -602,12 +681,13 @@ export async function upsertOutlets(outlets: ApiOutlet[], ensureSchema = true) {
       .prepare(
         `
           INSERT INTO outlets (
-            id, name, address, latitude, longitude, radius, timezone, status,
+            id, region_id, name, address, latitude, longitude, radius, timezone, status,
             shift_1_name, shift_1_start, shift_1_end,
             shift_2_name, shift_2_start, shift_2_end, updated_at
           )
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
           ON CONFLICT(id) DO UPDATE SET
+            region_id = excluded.region_id,
             name = excluded.name,
             address = excluded.address,
             latitude = excluded.latitude,
@@ -626,6 +706,7 @@ export async function upsertOutlets(outlets: ApiOutlet[], ensureSchema = true) {
       )
       .bind(
         values.id,
+        values.regionId,
         values.name,
         values.address,
         values.latitude,
@@ -648,11 +729,15 @@ export async function listAdminMasterData() {
   await ensureAttendanceSchema();
   const db = await getD1();
 
-  const [{ results: employeeRows = [] }, { results: adminRows = [] }, {
-    results: penaltyRows = [],
-  }] = await Promise.all([
+  const [
+    { results: employeeRows = [] },
+    { results: adminRows = [] },
+    { results: regionRows = [] },
+    { results: penaltyRows = [] },
+  ] = await Promise.all([
     db.prepare("SELECT * FROM employees ORDER BY name ASC").all<EmployeeRow>(),
     db.prepare("SELECT * FROM admins ORDER BY name ASC").all<AdminRow>(),
+    db.prepare("SELECT * FROM regions ORDER BY name ASC").all<RegionRow>(),
     db
       .prepare("SELECT * FROM penalty_rules ORDER BY from_minute ASC")
       .all<PenaltyRuleRow>(),
@@ -662,7 +747,36 @@ export async function listAdminMasterData() {
     admins: adminRows.map(mapAdminRow),
     employees: employeeRows.map(mapEmployeeRow),
     penalties: penaltyRows.map(mapPenaltyRuleRow),
+    regions: regionRows.map(mapRegionRow),
   };
+}
+
+export async function upsertRegions(regions: ApiRegion[], ensureSchema = true) {
+  if (ensureSchema) await ensureAttendanceSchema();
+  const db = await getD1();
+
+  for (const region of regions) {
+    if (!region?.id) continue;
+    await db
+      .prepare(
+        `
+          INSERT INTO regions (id, code, name, status, updated_at)
+          VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP)
+          ON CONFLICT(id) DO UPDATE SET
+            code = excluded.code,
+            name = excluded.name,
+            status = excluded.status,
+            updated_at = CURRENT_TIMESTAMP
+        `,
+      )
+      .bind(
+        region.id,
+        region.code,
+        region.name,
+        region.status === "Nonaktif" ? "Nonaktif" : "Aktif",
+      )
+      .run();
+  }
 }
 
 export async function upsertEmployees(
@@ -778,12 +892,15 @@ export async function saveAdminMasterData({
   admins,
   employees,
   penalties,
+  regions,
 }: {
   admins?: ApiAdmin[];
   employees?: ApiEmployee[];
   penalties?: ApiPenaltyRule[];
+  regions?: ApiRegion[];
 }) {
   await ensureAttendanceSchema();
+  if (regions) await upsertRegions(regions, false);
   if (employees) await upsertEmployees(employees, false);
   if (admins) await upsertAdmins(admins, false);
   if (penalties) await replacePenaltyRules(penalties, false);

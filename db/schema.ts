@@ -1,8 +1,21 @@
 import { sql } from "drizzle-orm";
 import { integer, real, sqliteTable, text } from "drizzle-orm/sqlite-core";
 
+export const regions = sqliteTable("regions", {
+  id: text("id").primaryKey(),
+  code: text("code").notNull().unique(),
+  name: text("name").notNull(),
+  status: text("status", { enum: ["Aktif", "Nonaktif"] }).notNull().default("Aktif"),
+  createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+  updatedAt: text("updated_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+});
+
 export const outlets = sqliteTable("outlets", {
   id: text("id").primaryKey(),
+  regionId: text("region_id")
+    .notNull()
+    .default("region-1")
+    .references(() => regions.id),
   name: text("name").notNull(),
   address: text("address").notNull().default(""),
   latitude: text("latitude").notNull(),

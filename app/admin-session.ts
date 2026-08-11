@@ -5,6 +5,7 @@ export const ADMIN_TAB_ITEMS = [
   ["dashboard", "Dashboard"],
   ["laporan", "Laporan Absensi"],
   ["karyawan", "Karyawan"],
+  ["wilayah", "Wilayah"],
   ["outlet", "Outlet & Shift"],
   ["admin", "Admin"],
   ["aturan", "Aturan Potongan"],

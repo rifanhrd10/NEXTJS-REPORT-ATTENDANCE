@@ -6,6 +6,7 @@ let outletsSyncPromise: Promise<DemoStoredOutlet[]> | null = null;
 
 export type DemoStoredOutlet = {
   id: string;
+  regionId?: string;
   name: string;
   address: string;
   latitude: string;
@@ -34,6 +35,7 @@ export function normalizeDemoOutlets(outlets: DemoStoredOutlet[]) {
       latitude: String(outlet.latitude ?? ""),
       longitude: String(outlet.longitude ?? ""),
       name: String(outlet.name ?? "Outlet").trim() || "Outlet",
+      regionId: String(outlet.regionId ?? "region-1"),
       radius: Number.isFinite(radius) ? radius : 100,
     });
   });

@@ -373,56 +373,107 @@ function currentMonthDays() {
   });
 }
 
-function currentSalaryPeriodDays(period: SalaryPeriodKey) {
-  const now = new Date();
-  const currentYear = now.getFullYear();
-  const currentMonth = now.getMonth();
-  const startDate =
-    period === "period1"
-      ? new Date(currentYear, currentMonth - 1, 29)
-      : new Date(currentYear, currentMonth, 14);
-  const endDate =
-    period === "period1"
-      ? new Date(currentYear, currentMonth, 13)
-      : new Date(currentYear, currentMonth, 28);
-  const dayCount =
-    Math.round((endDate.getTime() - startDate.getTime()) / 86_400_000) + 1;
-
-  return Array.from({ length: dayCount }, (_, index) => {
-    const date = new Date(startDate);
-    date.setDate(startDate.getDate() + index);
-    return {
-      key: `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`,
-      label: new Intl.DateTimeFormat("id-ID", {
-        day: "2-digit",
-        month: "short",
-        timeZone: "Asia/Jakarta",
-      }).format(date),
-    };
-  });
+function localDateKeyFromDate(date: Date) {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
 }
 
-function currentSalaryPeriodLabel(period: SalaryPeriodKey) {
+function dateFromLocalDateKey(value: string) {
+  const [year, month, day] = value.split("-").map(Number);
+  return new Date(year, month - 1, day);
+}
+
+function currentSalaryPeriodStartKey() {
   const now = new Date();
   const currentYear = now.getFullYear();
   const currentMonth = now.getMonth();
-  const startDate =
-    period === "period1"
-      ? new Date(currentYear, currentMonth - 1, 29)
-      : new Date(currentYear, currentMonth, 14);
-  const endDate =
-    period === "period1"
-      ? new Date(currentYear, currentMonth, 13)
-      : new Date(currentYear, currentMonth, 28);
+  const currentDate = now.getDate();
+
+  if (currentDate <= 13) {
+    return localDateKeyFromDate(new Date(currentYear, currentMonth - 1, 29));
+  }
+
+  if (currentDate <= 28) {
+    return localDateKeyFromDate(new Date(currentYear, currentMonth, 14));
+  }
+
+  return localDateKeyFromDate(new Date(currentYear, currentMonth, 29));
+}
+
+function salaryPeriodKeyFromStartDate(startDate: Date): SalaryPeriodKey {
+  return startDate.getDate() === 14 ? "period2" : "period1";
+}
+
+function salaryPeriodEndDate(startDate: Date) {
+  return startDate.getDate() === 14
+    ? new Date(startDate.getFullYear(), startDate.getMonth(), 28)
+    : new Date(startDate.getFullYear(), startDate.getMonth() + 1, 13);
+}
+
+function payrollMonthFromSalaryPeriodStart(startDate: Date) {
+  return startDate.getDate() === 14
+    ? new Date(startDate.getFullYear(), startDate.getMonth(), 1)
+    : new Date(startDate.getFullYear(), startDate.getMonth() + 1, 1);
+}
+
+function salaryPeriodStartKeyForPayrollMonth(
+  period: SalaryPeriodKey,
+  payrollMonth: Date,
+) {
+  return period === "period1"
+    ? localDateKeyFromDate(
+        new Date(payrollMonth.getFullYear(), payrollMonth.getMonth() - 1, 29),
+      )
+    : localDateKeyFromDate(
+        new Date(payrollMonth.getFullYear(), payrollMonth.getMonth(), 14),
+      );
+}
+
+function shiftSalaryPeriodStartKey(startKey: string, direction: -1 | 1) {
+  const startDate = dateFromLocalDateKey(startKey);
+  const isPeriodTwo = startDate.getDate() === 14;
+  const shiftedDate =
+    direction === -1
+      ? isPeriodTwo
+        ? new Date(startDate.getFullYear(), startDate.getMonth() - 1, 29)
+        : new Date(startDate.getFullYear(), startDate.getMonth(), 14)
+      : isPeriodTwo
+        ? new Date(startDate.getFullYear(), startDate.getMonth(), 29)
+        : new Date(startDate.getFullYear(), startDate.getMonth() + 1, 14);
+
+  return localDateKeyFromDate(shiftedDate);
+}
+
+function salaryPeriodFromStartKey(startKey: string) {
+  const startDate = dateFromLocalDateKey(startKey);
+  const endDate = salaryPeriodEndDate(startDate);
+  const period = salaryPeriodKeyFromStartDate(startDate);
   const rangeFormatter = new Intl.DateTimeFormat("id-ID", {
     day: "numeric",
     month: "long",
     timeZone: "Asia/Jakarta",
   });
+  const dayCount =
+    Math.round((endDate.getTime() - startDate.getTime()) / 86_400_000) + 1;
 
-  return period === "period1"
-    ? `Periode 1 · ${rangeFormatter.format(startDate)}–${rangeFormatter.format(endDate)}`
-    : `Periode 2 · ${rangeFormatter.format(startDate)}–${rangeFormatter.format(endDate)}`;
+  return {
+    days: Array.from({ length: dayCount }, (_, index) => {
+      const date = new Date(startDate);
+      date.setDate(startDate.getDate() + index);
+      return {
+        key: localDateKeyFromDate(date),
+        label: new Intl.DateTimeFormat("id-ID", {
+          day: "2-digit",
+          month: "short",
+          timeZone: "Asia/Jakarta",
+        }).format(date),
+      };
+    }),
+    endDate,
+    key: period,
+    label: `${period === "period1" ? "Periode 1" : "Periode 2"} · ${rangeFormatter.format(startDate)}–${rangeFormatter.format(endDate)}`,
+    payrollMonth: payrollMonthFromSalaryPeriodStart(startDate),
+    startDate,
+  };
 }
 
 function currentMonthLabel() {
@@ -3020,7 +3071,9 @@ function AttendanceReport({
 }) {
   const [selectedSalaryEmployeeId, setSelectedSalaryEmployeeId] =
     useState<string | null>(null);
-  const [salaryPeriod, setSalaryPeriod] = useState<SalaryPeriodKey>("period1");
+  const [salaryPeriodStartKey, setSalaryPeriodStartKey] = useState(
+    currentSalaryPeriodStartKey,
+  );
   const selectedReportEmployee = employees.find(
     (employee) => employee.id === reportEmployeeDetailId,
   );
@@ -3171,8 +3224,14 @@ function AttendanceReport({
       .sort((first, second) => second.dateSort.localeCompare(first.dateSort));
   }, [attendance, employees, outlets, reportOutletId]);
 
+  const selectedSalaryPeriod = useMemo(
+    () => salaryPeriodFromStartKey(salaryPeriodStartKey),
+    [salaryPeriodStartKey],
+  );
+  const salaryPeriod = selectedSalaryPeriod.key;
+
   const salaryRows = useMemo(() => {
-    const periodDays = currentSalaryPeriodDays(salaryPeriod);
+    const periodDays = selectedSalaryPeriod.days;
 
     return employees.map((employee) => {
       const employeeOutlet =
@@ -3251,11 +3310,11 @@ function AttendanceReport({
         regionName: employeeRegion?.name ?? "-",
       };
     });
-  }, [attendance, employees, outlets, regions, salaryPeriod]);
+  }, [attendance, employees, outlets, regions, selectedSalaryPeriod.days]);
 
   const selectedSalaryRow =
     salaryRows.find((row) => row.employee.id === selectedSalaryEmployeeId) ?? null;
-  const salaryPeriodLabel = currentSalaryPeriodLabel(salaryPeriod);
+  const salaryPeriodLabel = selectedSalaryPeriod.label;
   const showOutletReport = false;
 
   return (
@@ -3480,28 +3539,64 @@ function AttendanceReport({
         <>
           <DataPanel
             actions={
-              <div className="period-toggle" role="tablist" aria-label="Periode gaji">
+              <div className="salary-period-controls">
                 <button
-                  className={salaryPeriod === "period1" ? "active" : ""}
+                  className="period-step"
                   onClick={() => {
-                    setSalaryPeriod("period1");
+                    setSalaryPeriodStartKey((startKey) =>
+                      shiftSalaryPeriodStartKey(startKey, -1),
+                    );
                     setSelectedSalaryEmployeeId(null);
                   }}
                   type="button"
                 >
-                  Periode 1
-                  <small>29–13</small>
+                  ‹ Periode sebelumnya
                 </button>
+                <div className="period-toggle" role="tablist" aria-label="Periode gaji">
+                  <button
+                    className={salaryPeriod === "period1" ? "active" : ""}
+                    onClick={() => {
+                      setSalaryPeriodStartKey(
+                        salaryPeriodStartKeyForPayrollMonth(
+                          "period1",
+                          selectedSalaryPeriod.payrollMonth,
+                        ),
+                      );
+                      setSelectedSalaryEmployeeId(null);
+                    }}
+                    type="button"
+                  >
+                    Periode 1
+                    <small>29–13</small>
+                  </button>
+                  <button
+                    className={salaryPeriod === "period2" ? "active" : ""}
+                    onClick={() => {
+                      setSalaryPeriodStartKey(
+                        salaryPeriodStartKeyForPayrollMonth(
+                          "period2",
+                          selectedSalaryPeriod.payrollMonth,
+                        ),
+                      );
+                      setSelectedSalaryEmployeeId(null);
+                    }}
+                    type="button"
+                  >
+                    Periode 2
+                    <small>14–28</small>
+                  </button>
+                </div>
                 <button
-                  className={salaryPeriod === "period2" ? "active" : ""}
+                  className="period-step"
                   onClick={() => {
-                    setSalaryPeriod("period2");
+                    setSalaryPeriodStartKey((startKey) =>
+                      shiftSalaryPeriodStartKey(startKey, 1),
+                    );
                     setSelectedSalaryEmployeeId(null);
                   }}
                   type="button"
                 >
-                  Periode 2
-                  <small>14–28</small>
+                  Periode berikutnya ›
                 </button>
               </div>
             }

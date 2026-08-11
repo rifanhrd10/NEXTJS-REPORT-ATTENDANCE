@@ -654,6 +654,24 @@ small {
   color: var(--primary-dark);
 }
 
+.salary-period-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.period-step {
+  min-height: 38px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #ffffff;
+  color: #344255;
+  padding: 8px 12px;
+  font-weight: 900;
+}
+
 .period-toggle {
   display: inline-flex;
   gap: 6px;

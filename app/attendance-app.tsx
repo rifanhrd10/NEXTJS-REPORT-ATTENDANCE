@@ -587,6 +587,23 @@ function nextId(prefix: string) {
   return `${prefix}-${crypto.randomUUID().slice(0, 8)}`;
 }
 
+function nextRegionCode(regions: Region[]) {
+  const usedCodes = new Set(regions.map((region) => region.code.toUpperCase()));
+  const largestGeneratedNumber = regions.reduce((largestNumber, region) => {
+    const match = region.code.toUpperCase().match(/^WLY-(\d+)$/);
+    return match ? Math.max(largestNumber, Number(match[1])) : largestNumber;
+  }, 0);
+  let nextNumber = Math.max(largestGeneratedNumber, regions.length) + 1;
+  let nextCode = `WLY-${String(nextNumber).padStart(3, "0")}`;
+
+  while (usedCodes.has(nextCode)) {
+    nextNumber += 1;
+    nextCode = `WLY-${String(nextNumber).padStart(3, "0")}`;
+  }
+
+  return nextCode;
+}
+
 function statusTone(status: string) {
   if (status.includes("Ditolak") || status.includes("Nonaktif")) return "danger";
   if (
@@ -1229,11 +1246,18 @@ export function AttendanceApp({
 
   function saveRegion(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    const normalizedRegionDraft = {
+      ...regionDraft,
+      code: regionDraft.code.trim() || nextRegionCode(regions),
+      name: regionDraft.name.trim(),
+    };
     const nextRegions = editingRegion
       ? regions.map((item) =>
-          item.id === editingRegion ? { ...regionDraft, id: editingRegion } : item,
+          item.id === editingRegion
+            ? { ...normalizedRegionDraft, id: editingRegion }
+            : item,
         )
-      : [{ ...regionDraft, id: nextId("region") }, ...regions];
+      : [{ ...normalizedRegionDraft, id: nextId("region") }, ...regions];
 
     setRegions(nextRegions);
     void pushAdminMasterToApi({ regions: nextRegions });
@@ -1453,7 +1477,7 @@ export function AttendanceApp({
       return;
     }
     setEditingRegion(null);
-    setRegionDraft(emptyRegion);
+    setRegionDraft({ ...emptyRegion, code: nextRegionCode(regions) });
     setCrudModal({ type: "region", mode: "create" });
   }
 
@@ -2435,16 +2459,11 @@ export function AttendanceApp({
               />
             </label>
             <label>
-              Kode wilayah
+              Kode wilayah otomatis
               <input
                 required
+                readOnly
                 value={regionDraft.code}
-                onChange={(event) =>
-                  setRegionDraft({
-                    ...regionDraft,
-                    code: event.target.value.toUpperCase(),
-                  })
-                }
               />
             </label>
             <label>

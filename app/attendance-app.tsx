@@ -375,17 +375,24 @@ function currentMonthDays() {
 
 function currentSalaryPeriodDays(period: SalaryPeriodKey) {
   const now = new Date();
-  const year = now.getFullYear();
-  const month = now.getMonth();
-  const lastDate = new Date(year, month + 1, 0).getDate();
-  const startDay = period === "period1" ? 1 : 16;
-  const endDay = period === "period1" ? 15 : lastDate;
+  const currentYear = now.getFullYear();
+  const currentMonth = now.getMonth();
+  const startDate =
+    period === "period1"
+      ? new Date(currentYear, currentMonth - 1, 29)
+      : new Date(currentYear, currentMonth, 14);
+  const endDate =
+    period === "period1"
+      ? new Date(currentYear, currentMonth, 13)
+      : new Date(currentYear, currentMonth, 28);
+  const dayCount =
+    Math.round((endDate.getTime() - startDate.getTime()) / 86_400_000) + 1;
 
-  return Array.from({ length: endDay - startDay + 1 }, (_, index) => {
-    const day = startDay + index;
-    const date = new Date(year, month, day);
+  return Array.from({ length: dayCount }, (_, index) => {
+    const date = new Date(startDate);
+    date.setDate(startDate.getDate() + index);
     return {
-      key: `${year}-${String(month + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}`,
+      key: `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`,
       label: new Intl.DateTimeFormat("id-ID", {
         day: "2-digit",
         month: "short",
@@ -397,14 +404,25 @@ function currentSalaryPeriodDays(period: SalaryPeriodKey) {
 
 function currentSalaryPeriodLabel(period: SalaryPeriodKey) {
   const now = new Date();
-  const year = now.getFullYear();
-  const month = now.getMonth();
-  const lastDate = new Date(year, month + 1, 0).getDate();
-  const monthLabel = currentMonthLabel();
+  const currentYear = now.getFullYear();
+  const currentMonth = now.getMonth();
+  const startDate =
+    period === "period1"
+      ? new Date(currentYear, currentMonth - 1, 29)
+      : new Date(currentYear, currentMonth, 14);
+  const endDate =
+    period === "period1"
+      ? new Date(currentYear, currentMonth, 13)
+      : new Date(currentYear, currentMonth, 28);
+  const rangeFormatter = new Intl.DateTimeFormat("id-ID", {
+    day: "numeric",
+    month: "long",
+    timeZone: "Asia/Jakarta",
+  });
 
   return period === "period1"
-    ? `Periode 1 · 1–15 ${monthLabel}`
-    : `Periode 2 · 16–${lastDate} ${monthLabel}`;
+    ? `Periode 1 · ${rangeFormatter.format(startDate)}–${rangeFormatter.format(endDate)}`
+    : `Periode 2 · ${rangeFormatter.format(startDate)}–${rangeFormatter.format(endDate)}`;
 }
 
 function currentMonthLabel() {
@@ -3472,7 +3490,7 @@ function AttendanceReport({
                   type="button"
                 >
                   Periode 1
-                  <small>1–15</small>
+                  <small>29–13</small>
                 </button>
                 <button
                   className={salaryPeriod === "period2" ? "active" : ""}
@@ -3483,7 +3501,7 @@ function AttendanceReport({
                   type="button"
                 >
                   Periode 2
-                  <small>16–akhir bulan</small>
+                  <small>14–28</small>
                 </button>
               </div>
             }

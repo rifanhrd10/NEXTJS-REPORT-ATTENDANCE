@@ -1531,8 +1531,14 @@ export function AttendanceApp({
       const nextRegions = regions.map((item) =>
         item.id === crudModal.id ? { ...item, status: "Nonaktif" as const } : item,
       );
+      const fallbackRegionId =
+        nextRegions.find((region) => region.status === "Aktif")?.id ??
+        regions.find((region) => region.id !== crudModal.id)?.id ??
+        "region-1";
       const nextOutlets = outlets.map((outlet) =>
-        outlet.regionId === crudModal.id ? { ...outlet, regionId: "region-1" } : outlet,
+        outlet.regionId === crudModal.id
+          ? { ...outlet, regionId: fallbackRegionId }
+          : outlet,
       );
       setRegions(nextRegions);
       setOutlets(nextOutlets);
@@ -1867,7 +1873,7 @@ export function AttendanceApp({
                     </tr>
                   </thead>
                   <tbody>
-                    {regions.map((region) => {
+                    {activeRegions.map((region) => {
                       const outletCount = outlets.filter(
                         (outlet) => outlet.regionId === region.id,
                       ).length;
@@ -1886,10 +1892,7 @@ export function AttendanceApp({
                           </td>
                           <td>
                             <ActionButtons
-                              deleteDisabled={region.status === "Nonaktif"}
-                              deleteLabel={
-                                region.status === "Nonaktif" ? "Nonaktif" : "Nonaktifkan"
-                              }
+                              deleteLabel="Hapus"
                               onEdit={() => openRegionModal(region)}
                               onDelete={() =>
                                 setCrudModal({
@@ -1922,7 +1925,7 @@ export function AttendanceApp({
               title="Outlet dan jam kerja"
             >
               <div className="outlet-list">
-                {outlets.map((outlet) => (
+                {activeOutlets.map((outlet) => (
                   <article className="outlet-row" key={outlet.id}>
                     <div>
                       <strong>{outlet.name}</strong>
@@ -1948,8 +1951,7 @@ export function AttendanceApp({
                       </span>
                     </div>
                     <ActionButtons
-                      deleteDisabled={outlet.status === "Nonaktif"}
-                      deleteLabel={outlet.status === "Nonaktif" ? "Nonaktif" : "Nonaktifkan"}
+                      deleteLabel="Hapus"
                       onEdit={() => openOutletModal(outlet)}
                       onDelete={() =>
                         setCrudModal({
@@ -2665,15 +2667,15 @@ export function AttendanceApp({
       ) : null}
 
       {crudModal?.type === "delete" ? (
-        <CrudModalShell title="Konfirmasi perubahan status" onClose={closeCrudModal}>
+        <CrudModalShell title="Konfirmasi hapus data" onClose={closeCrudModal}>
           <div className="modal-confirm">
             <p>
-              Data <strong>{crudModal.label}</strong> akan dinonaktifkan atau
-              dihapus dari daftar demo.
+              Data <strong>{crudModal.label}</strong> akan dihapus dari daftar.
+              Histori absensi lama tetap disimpan agar laporan tidak rusak.
             </p>
             <div className="button-row">
               <button className="mini-button danger" onClick={confirmDelete} type="button">
-                Ya, lanjutkan
+                Hapus
               </button>
               <button className="ghost-button" onClick={closeCrudModal} type="button">
                 Batal

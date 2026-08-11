@@ -3396,6 +3396,32 @@ function AttendanceReport({
                 <strong>{currency(selectedSalaryRow.netSalary)}</strong>
               </div>
             </div>
+            <div className="salary-print-slip" aria-label="Ringkasan slip gaji">
+              <div className="salary-print-slip-title">
+                <p>Slip gaji</p>
+                <h3>{selectedSalaryRow.employee.name}</h3>
+                <span>{salaryPeriodLabel}</span>
+              </div>
+              <div className="salary-print-lines">
+                <div>
+                  <span>Gaji masuk</span>
+                  <strong>
+                    {selectedSalaryRow.paidDays} × {currency(selectedSalaryRow.dailyBaseSalary)}
+                  </strong>
+                  <b>{currency(selectedSalaryRow.grossSalary)}</b>
+                </div>
+                <div>
+                  <span>Potongan telat</span>
+                  <strong>{selectedSalaryRow.latePenaltyDays} hari terlambat</strong>
+                  <b>{currency(selectedSalaryRow.lateDeductions)}</b>
+                </div>
+                <div className="salary-print-total">
+                  <span>Total gaji</span>
+                  <strong>Diterima karyawan</strong>
+                  <b>{currency(selectedSalaryRow.netSalary)}</b>
+                </div>
+              </div>
+            </div>
             <div className="salary-detail-grid">
               <article className="salary-detail-card primary">
                 <span>Masuk dibayar</span>

@@ -282,6 +282,15 @@ function parseRupiahInput(value: string) {
   return Number(value.replace(/\D/g, "")) || 0;
 }
 
+function formatBirthDateInput(value: string) {
+  const digits = value.replace(/\D/g, "").slice(0, 8);
+  const day = digits.slice(0, 2);
+  const month = digits.slice(2, 4);
+  const year = digits.slice(4, 8);
+
+  return [day, month, year].filter(Boolean).join("/");
+}
+
 function formatRupiahInputElement(input: HTMLInputElement) {
   input.value = rupiahInputValue(parseRupiahInput(input.value));
   input.setSelectionRange(input.value.length, input.value.length);
@@ -2361,13 +2370,14 @@ export function AttendanceApp({
               <input
                 required
                 inputMode="numeric"
+                maxLength={10}
                 pattern="[0-9]{2}/[0-9]{2}/[0-9]{4}"
                 placeholder="dd/mm/yyyy"
                 value={employeeDraft.birthDate}
                 onChange={(event) =>
                   setEmployeeDraft({
                     ...employeeDraft,
-                    birthDate: event.target.value,
+                    birthDate: formatBirthDateInput(event.target.value),
                   })
                 }
               />

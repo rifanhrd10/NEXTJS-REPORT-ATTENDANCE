@@ -74,6 +74,15 @@ function coordinateNumber(value: string | number, fallback: number) {
   return Number.isFinite(parsed) ? parsed : fallback;
 }
 
+function formatBirthDateInput(value: string) {
+  const digits = value.replace(/\D/g, "").slice(0, 8);
+  const day = digits.slice(0, 2);
+  const month = digits.slice(2, 4);
+  const year = digits.slice(4, 8);
+
+  return [day, month, year].filter(Boolean).join("/");
+}
+
 function readMobileOutletProfile(): MobileOutletProfile {
   const storedOutlet = readDemoOutlets().find((outlet) => outlet.id === DEMO_OUTLET_ID);
   if (!storedOutlet) {
@@ -839,8 +848,11 @@ export function MobileAttendance() {
                 Tanggal lahir
                 <input
                   value={birthDate}
-                  onChange={(event) => setBirthDate(event.target.value)}
+                  onChange={(event) =>
+                    setBirthDate(formatBirthDateInput(event.target.value))
+                  }
                   inputMode="numeric"
+                  maxLength={10}
                   pattern="[0-9]{2}/[0-9]{2}/[0-9]{4}"
                   placeholder="dd/mm/yyyy"
                   type="text"

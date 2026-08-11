@@ -86,6 +86,7 @@ test("attendance app includes requested product modules", async () => {
   assert.match(adminSession, /parseAdminSession/);
   assert.match(app, /anti-photo\/video spoofing/);
   assert.match(app, /birthDate/);
+  assert.match(app, /formatBirthDateInput/);
   assert.match(app, /Kode login otomatis/);
   assert.match(app, /Master posisi/);
   assert.match(app, /Tanggal lahir/);
@@ -271,6 +272,7 @@ test("server-renders the standalone mobile attendance page", async () => {
   );
   assert.match(mobileApp, /startCameraAndDetectFace/);
   assert.match(mobileApp, /birthDate/);
+  assert.match(mobileApp, /formatBirthDateInput/);
   assert.match(mobileApp, /useState\(""\)/);
   assert.doesNotMatch(mobileApp, /useState\(employeeProfile\.code\)/);
   assert.doesNotMatch(mobileApp, /useState\(employeeProfile\.birthDate\)/);

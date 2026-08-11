@@ -168,10 +168,10 @@ const ADMIN_NAV_GROUPS: Array<{
   {
     title: "Data Master",
     items: [
-      ["karyawan", "Karyawan"],
       ["wilayah", "Wilayah"],
       ["posisi", "Posisi"],
       ["outlet", "Outlet & Shift"],
+      ["karyawan", "Karyawan"],
     ],
   },
   {

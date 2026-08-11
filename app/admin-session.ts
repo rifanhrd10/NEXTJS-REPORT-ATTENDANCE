@@ -4,10 +4,10 @@ export const ADMIN_REPORT_STATE_STORAGE_KEY = "attendance-admin-report-state";
 export const ADMIN_TAB_ITEMS = [
   ["dashboard", "Dashboard"],
   ["laporan", "Laporan Absensi"],
-  ["karyawan", "Karyawan"],
   ["wilayah", "Wilayah"],
   ["posisi", "Posisi"],
   ["outlet", "Outlet & Shift"],
+  ["karyawan", "Karyawan"],
   ["admin", "Admin"],
   ["aturan", "Aturan Potongan"],
 ] as const;

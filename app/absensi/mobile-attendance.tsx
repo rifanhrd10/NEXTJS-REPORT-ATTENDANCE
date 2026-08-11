@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
+import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import {
   DEMO_ATTENDANCE_CHANGED_EVENT,
@@ -15,6 +15,7 @@ import {
   readDemoOutlets,
   syncDemoOutletsFromApi,
 } from "../demo-outlet-storage";
+import type { DemoStoredOutlet } from "../demo-outlet-storage";
 
 type MobileStep = "login" | "menu" | "home" | "history" | "success";
 type AttendanceMode = "Masuk" | "Pulang";
@@ -37,6 +38,19 @@ type MobileOutletProfile = {
   radius: number;
   shifts: Record<ShiftKey, { name: string; start: string; end: string }>;
 };
+type MobileEmployeeProfile = {
+  id: string;
+  name: string;
+  code: string;
+  birthDate: string;
+  outletId: string;
+  position: string;
+  status?: string;
+};
+type MobileMasterPayload = {
+  employees?: MobileEmployeeProfile[];
+  outlets?: DemoStoredOutlet[];
+};
 type LocationSnapshot = {
   latitude: number;
   longitude: number;
@@ -58,9 +72,11 @@ const DEFAULT_MOBILE_SHIFTS: Record<ShiftKey, { name: string; start: string; end
 };
 
 const employeeProfile = {
+  id: DEMO_EMPLOYEE_ID,
   name: "Dina Prameswari",
   code: "1001",
   birthDate: "14/05/1998",
+  outletId: DEMO_OUTLET_ID,
   position: "Kasir",
   outlet: "Outlet Sudirman",
   shift: "Shift 1",
@@ -83,8 +99,45 @@ function formatBirthDateInput(value: string) {
   return [day, month, year].filter(Boolean).join("/");
 }
 
-function readMobileOutletProfile(): MobileOutletProfile {
-  const storedOutlet = readDemoOutlets().find((outlet) => outlet.id === DEMO_OUTLET_ID);
+function normalizeMobileEmployees(employees: MobileEmployeeProfile[] | undefined) {
+  const normalizedEmployees = (employees ?? [])
+    .filter(
+      (employee) =>
+        employee &&
+        typeof employee.id === "string" &&
+        typeof employee.code === "string" &&
+        employee.status !== "Nonaktif",
+    )
+    .map((employee) => ({
+      ...employee,
+      birthDate: formatBirthDateInput(employee.birthDate),
+      code: employee.code.replace(/\D/g, "").slice(0, 4),
+      name: employee.name || "Karyawan",
+      outletId: employee.outletId || DEMO_OUTLET_ID,
+      position: employee.position || "-",
+    }));
+
+  return normalizedEmployees.length ? normalizedEmployees : [employeeProfile];
+}
+
+async function fetchMobileMasterFromApi() {
+  try {
+    const response = await fetch("/api/master", { cache: "no-store" });
+    if (!response.ok) return null;
+
+    return (await response.json()) as MobileMasterPayload;
+  } catch {
+    return null;
+  }
+}
+
+function readMobileOutletProfile(
+  outletId = DEMO_OUTLET_ID,
+  outlets = readDemoOutlets(),
+): MobileOutletProfile {
+  const storedOutlet =
+    outlets.find((outlet) => outlet.id === outletId) ??
+    outlets.find((outlet) => outlet.id === DEMO_OUTLET_ID);
   if (!storedOutlet) {
     return {
       name: employeeProfile.outlet,
@@ -295,6 +348,14 @@ export function MobileAttendance() {
   const [employeeCode, setEmployeeCode] = useState("");
   const [birthDate, setBirthDate] = useState("");
   const [loginError, setLoginError] = useState("");
+  const [employeeDirectory, setEmployeeDirectory] = useState<MobileEmployeeProfile[]>([
+    employeeProfile,
+  ]);
+  const [currentEmployeeProfile, setCurrentEmployeeProfile] =
+    useState<MobileEmployeeProfile>(employeeProfile);
+  const [mobileOutlets, setMobileOutlets] = useState<DemoStoredOutlet[]>(() =>
+    readDemoOutlets(),
+  );
   const [workDate, setWorkDate] = useState(() => workDateKey());
   const [mode, setMode] = useState<AttendanceMode>("Masuk");
   const [attendancePhase, setAttendancePhase] =
@@ -310,7 +371,6 @@ export function MobileAttendance() {
   const [submittedLocation, setSubmittedLocation] = useState<LocationSnapshot | null>(null);
   const [checkInAt, setCheckInAt] = useState<Date | null>(null);
   const [checkOutAt, setCheckOutAt] = useState<Date | null>(null);
-  const [outletProfile, setOutletProfile] = useState(() => readMobileOutletProfile());
   const [locationSnapshot, setLocationSnapshot] = useState<LocationSnapshot | null>(
     null,
   );
@@ -319,6 +379,12 @@ export function MobileAttendance() {
   const faceScanTimerRef = useRef<number | null>(null);
   const faceDetectorRef = useRef<MediaPipeFaceDetector | null>(null);
   const locationRequestKeyRef = useRef("");
+  const currentEmployeeId = currentEmployeeProfile.id;
+  const currentOutletId = currentEmployeeProfile.outletId || DEMO_OUTLET_ID;
+  const outletProfile = useMemo(
+    () => readMobileOutletProfile(currentOutletId, mobileOutlets),
+    [currentOutletId, mobileOutlets],
+  );
 
   const facePassed = cameraReady && faceDetected;
   const locationPassed =
@@ -339,6 +405,36 @@ export function MobileAttendance() {
       pulang: clockLabel(checkOutAt),
     },
   ];
+
+  function findLoginEmployee(
+    employees: MobileEmployeeProfile[],
+    code: string,
+    dateOfBirth: string,
+  ) {
+    const normalizedCode = code.replace(/\D/g, "").slice(0, 4);
+    const normalizedBirthDate = formatBirthDateInput(dateOfBirth);
+
+    return employees.find(
+      (employee) =>
+        employee.status !== "Nonaktif" &&
+        employee.code === normalizedCode &&
+        employee.birthDate === normalizedBirthDate,
+    );
+  }
+
+  function findSessionEmployee(employees: MobileEmployeeProfile[], sessionValue: string) {
+    return employees.find(
+      (employee) =>
+        employee.status !== "Nonaktif" &&
+        (employee.id === sessionValue || employee.code === sessionValue),
+    );
+  }
+
+  const activateEmployee = useCallback((employee: MobileEmployeeProfile) => {
+    setCurrentEmployeeProfile(employee);
+    setEmployeeCode(employee.code);
+    setBirthDate(employee.birthDate);
+  }, []);
 
   const getFaceDetector = useCallback(async () => {
     if (faceDetectorRef.current) return faceDetectorRef.current;
@@ -411,12 +507,29 @@ export function MobileAttendance() {
   }, []);
 
   useEffect(() => {
+    let isActive = true;
+
+    void fetchMobileMasterFromApi().then((payload) => {
+      if (!isActive || !payload) return;
+
+      setEmployeeDirectory(normalizeMobileEmployees(payload.employees));
+      if (Array.isArray(payload.outlets)) {
+        setMobileOutlets(payload.outlets);
+      }
+    });
+
+    return () => {
+      isActive = false;
+    };
+  }, []);
+
+  useEffect(() => {
     function syncAttendanceFromStorage() {
       const storedRecords = readDemoAttendanceRecords()
         .filter(
           (record) =>
             !record.deleted &&
-            record.employeeId === DEMO_EMPLOYEE_ID &&
+            record.employeeId === currentEmployeeId &&
             workDateKey(new Date(record.time)) === workDate,
         )
         .sort(
@@ -461,24 +574,50 @@ export function MobileAttendance() {
       window.removeEventListener("storage", handleStorage);
       window.removeEventListener(DEMO_ATTENDANCE_CHANGED_EVENT, syncAttendanceFromStorage);
     };
-  }, [workDate]);
+  }, [currentEmployeeId, workDate]);
 
   useEffect(() => {
-    if (window.localStorage.getItem(MOBILE_SESSION_KEY) !== employeeProfile.code) {
+    const sessionValue = window.localStorage.getItem(MOBILE_SESSION_KEY);
+    if (!sessionValue) {
       return;
     }
 
-    const restoreTimer = window.setTimeout(() => {
+    let isActive = true;
+
+    async function restoreSession() {
+      let restoredEmployee = findSessionEmployee(employeeDirectory, sessionValue);
+
+      if (!restoredEmployee) {
+        const payload = await fetchMobileMasterFromApi();
+        const apiEmployees = normalizeMobileEmployees(payload?.employees);
+        setEmployeeDirectory(apiEmployees);
+        if (Array.isArray(payload?.outlets)) {
+          setMobileOutlets(payload.outlets);
+        }
+        restoredEmployee = findSessionEmployee(apiEmployees, sessionValue);
+      }
+
+      if (!isActive || !restoredEmployee) return;
+
+      activateEmployee(restoredEmployee);
       setLoginError("");
       setStep("menu");
+    }
+
+    const restoreTimer = window.setTimeout(() => {
+      void restoreSession();
     }, 0);
 
-    return () => window.clearTimeout(restoreTimer);
-  }, []);
+    return () => {
+      isActive = false;
+      window.clearTimeout(restoreTimer);
+    };
+  }, [activateEmployee, employeeDirectory]);
 
   useEffect(() => {
     function syncOutletProfile() {
-      setOutletProfile(readMobileOutletProfile());
+      const storedOutlets = readDemoOutlets();
+      setMobileOutlets(storedOutlets);
     }
 
     function handleStorage(event: StorageEvent) {
@@ -487,7 +626,9 @@ export function MobileAttendance() {
     }
 
     const syncTimer = window.setTimeout(syncOutletProfile, 0);
-    void syncDemoOutletsFromApi().then(syncOutletProfile);
+    void syncDemoOutletsFromApi().then((apiOutlets) => {
+      setMobileOutlets(apiOutlets);
+    });
     window.addEventListener("storage", handleStorage);
     window.addEventListener(DEMO_OUTLETS_CHANGED_EVENT, syncOutletProfile);
     return () => {
@@ -495,7 +636,7 @@ export function MobileAttendance() {
       window.removeEventListener("storage", handleStorage);
       window.removeEventListener(DEMO_OUTLETS_CHANGED_EVENT, syncOutletProfile);
     };
-  }, []);
+  }, [currentOutletId]);
 
   useEffect(() => {
     if (step !== "home" || streamRef.current) return;
@@ -559,17 +700,38 @@ export function MobileAttendance() {
     setFaceDetected(false);
   }, [step]);
 
-  function handleLogin(event: FormEvent<HTMLFormElement>) {
+  async function handleLogin(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (
-      employeeCode !== employeeProfile.code ||
-      birthDate !== employeeProfile.birthDate
-    ) {
+    const normalizedCode = employeeCode.replace(/\D/g, "").slice(0, 4);
+    const normalizedBirthDate = formatBirthDateInput(birthDate);
+    let matchedEmployee = findLoginEmployee(
+      employeeDirectory,
+      normalizedCode,
+      normalizedBirthDate,
+    );
+
+    if (!matchedEmployee) {
+      const payload = await fetchMobileMasterFromApi();
+      const apiEmployees = normalizeMobileEmployees(payload?.employees);
+      setEmployeeDirectory(apiEmployees);
+      if (Array.isArray(payload?.outlets)) {
+        setMobileOutlets(payload.outlets);
+      }
+      matchedEmployee = findLoginEmployee(
+        apiEmployees,
+        normalizedCode,
+        normalizedBirthDate,
+      );
+    }
+
+    if (!matchedEmployee) {
       setLoginError("Kode karyawan atau tanggal lahir tidak cocok.");
       return;
     }
+
+    activateEmployee(matchedEmployee);
     setLoginError("");
-    window.localStorage.setItem(MOBILE_SESSION_KEY, employeeProfile.code);
+    window.localStorage.setItem(MOBILE_SESSION_KEY, matchedEmployee.id);
     setStep("menu");
   }
 
@@ -706,9 +868,9 @@ export function MobileAttendance() {
       setAttendancePhase("sudah_masuk");
       setMode("Pulang");
       writeDemoAttendanceRecord({
-        id: `att-demo-${DEMO_EMPLOYEE_ID}-masuk-${workDate}`,
-        employeeId: DEMO_EMPLOYEE_ID,
-        outletId: DEMO_OUTLET_ID,
+        id: `att-demo-${currentEmployeeId}-masuk-${workDate}`,
+        employeeId: currentEmployeeId,
+        outletId: currentOutletId,
         shiftKey: detectedShiftKey,
         type: "Masuk",
         time: submittedDate.toISOString(),
@@ -726,7 +888,7 @@ export function MobileAttendance() {
         .filter(
           (record) =>
             !record.deleted &&
-            record.employeeId === DEMO_EMPLOYEE_ID &&
+            record.employeeId === currentEmployeeId &&
             record.type === "Masuk" &&
             workDateKey(new Date(record.time)) === workDate,
         )
@@ -741,9 +903,9 @@ export function MobileAttendance() {
       setCheckOutAt(submittedDate);
       setAttendancePhase("sudah_pulang");
       writeDemoAttendanceRecord({
-        id: `att-demo-${DEMO_EMPLOYEE_ID}-pulang-${workDate}`,
-        employeeId: DEMO_EMPLOYEE_ID,
-        outletId: DEMO_OUTLET_ID,
+        id: `att-demo-${currentEmployeeId}-pulang-${workDate}`,
+        employeeId: currentEmployeeId,
+        outletId: currentOutletId,
         shiftKey: detectedShiftKey,
         type: "Pulang",
         time: submittedDate.toISOString(),
@@ -862,7 +1024,7 @@ export function MobileAttendance() {
               <button className="mobile-primary" type="submit">
                 Sign In
               </button>
-              <small>Demo: 1001 / 14/05/1998</small>
+              <small>Gunakan kode karyawan dan tanggal lahir sesuai data master.</small>
             </form>
           </section>
         ) : null}
@@ -870,10 +1032,10 @@ export function MobileAttendance() {
         {step === "menu" ? (
           <section className="mobile-menu-screen">
             <MobileAppHeader
-              caption={`${employeeProfile.position} · ${outletProfile.name}`}
+              caption={`${currentEmployeeProfile.position} · ${outletProfile.name}`}
               eyebrow="Home"
               icon="home"
-              title={employeeProfile.name}
+              title={currentEmployeeProfile.name}
             />
 
             <section className="mobile-home-card">
@@ -909,7 +1071,7 @@ export function MobileAttendance() {
         {step === "history" ? (
           <section className="mobile-menu-screen">
             <MobileAppHeader
-              caption={`Kode karyawan ${employeeProfile.code}`}
+              caption={`Kode karyawan ${currentEmployeeProfile.code}`}
               eyebrow="Riwayat"
               icon="history"
               title="Absensi Saya"
@@ -919,7 +1081,7 @@ export function MobileAttendance() {
                 <div>
                   <span>Riwayat Absensi</span>
                 </div>
-                <small>{employeeProfile.code}</small>
+                <small>{currentEmployeeProfile.code}</small>
               </div>
 
               <table className="mobile-attendance-table">
@@ -1006,7 +1168,7 @@ export function MobileAttendance() {
             <div className="success-mark">OK</div>
             <h1>Absensi berhasil</h1>
             <p>
-              {submittedMode} tercatat untuk {employeeProfile.name} pada{" "}
+              {submittedMode} tercatat untuk {currentEmployeeProfile.name} pada{" "}
               {submittedAt}.
             </p>
             <div className="success-summary">

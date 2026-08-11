@@ -258,7 +258,8 @@ test("server-renders the standalone mobile attendance page", async () => {
   assert.match(html, /<title>Absensi Karyawan<\/title>/i);
   assert.match(html, /Welcome Back/);
   assert.match(html, /Sign in untuk melanjutkan absensi karyawan/);
-  assert.match(html, /Demo: 1001 \/ 14\/05\/1998/);
+  assert.match(html, /Gunakan kode karyawan dan tanggal lahir sesuai data master/);
+  assert.doesNotMatch(html, /Demo: 1001 \/ 14\/05\/1998/);
   assert.doesNotMatch(html, /EMP-001 \/ 123456/);
   assert.doesNotMatch(html, /09:41|LTE 100%/);
   assert.doesNotMatch(html, /Kedip|Toleh|Senyum|liveness/i);
@@ -279,6 +280,10 @@ test("server-renders the standalone mobile attendance page", async () => {
   assert.match(mobileApp, /Kode karyawan 4 digit/);
   assert.match(mobileApp, /Tanggal lahir/);
   assert.match(mobileApp, /Kode karyawan atau tanggal lahir tidak cocok/);
+  assert.match(mobileApp, /fetchMobileMasterFromApi/);
+  assert.match(mobileApp, /normalizeMobileEmployees/);
+  assert.match(mobileApp, /currentEmployeeProfile/);
+  assert.match(mobileApp, /findLoginEmployee/);
   assert.match(mobileApp, /startFaceDetectionLoop/);
   assert.match(mobileApp, /@mediapipe\/tasks-vision/);
   assert.match(mobileApp, /blaze_face_short_range/);
@@ -330,8 +335,8 @@ test("server-renders the standalone mobile attendance page", async () => {
   assert.match(mobileApp, /syncAttendanceFromStorage/);
   assert.match(mobileApp, /!record\.deleted/);
   assert.match(mobileApp, /workDateKey\(new Date\(record\.time\)\) === workDate/);
-  assert.match(mobileApp, /att-demo-\$\{DEMO_EMPLOYEE_ID\}-masuk-\$\{workDate\}/);
-  assert.match(mobileApp, /att-demo-\$\{DEMO_EMPLOYEE_ID\}-pulang-\$\{workDate\}/);
+  assert.match(mobileApp, /att-demo-\$\{currentEmployeeId\}-masuk-\$\{workDate\}/);
+  assert.match(mobileApp, /att-demo-\$\{currentEmployeeId\}-pulang-\$\{workDate\}/);
   assert.doesNotMatch(mobileApp, /DEMO_SHIFT_KEY/);
   assert.match(mobileApp, /useState<AttendanceMode>\("Masuk"\)/);
   assert.match(mobileApp, /useState<AttendancePhase>\("belum_masuk"\)/);

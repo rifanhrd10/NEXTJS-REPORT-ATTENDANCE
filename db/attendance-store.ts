@@ -32,6 +32,12 @@ export type ApiRegion = {
   status: "Aktif" | "Nonaktif";
 };
 
+export type ApiPosition = {
+  id: string;
+  name: string;
+  status: "Aktif" | "Nonaktif";
+};
+
 export type ApiAttendanceRecord = {
   id: string;
   employeeId: string;
@@ -106,6 +112,12 @@ type OutletRow = {
 type RegionRow = {
   id: string;
   code: string;
+  name: string;
+  status: "Aktif" | "Nonaktif";
+};
+
+type PositionRow = {
+  id: string;
   name: string;
   status: "Aktif" | "Nonaktif";
 };
@@ -245,6 +257,13 @@ const defaultRegions: ApiRegion[] = [
   { id: "region-2", code: "BDG", name: "Bandung", status: "Aktif" },
   { id: "region-3", code: "BODETABEK", name: "Bodetabek", status: "Aktif" },
   { id: "region-4", code: "TNG", name: "Tangerang", status: "Aktif" },
+];
+
+const defaultPositions: ApiPosition[] = [
+  { id: "position-1", name: "Kasir", status: "Aktif" },
+  { id: "position-2", name: "Supervisor", status: "Aktif" },
+  { id: "position-3", name: "Barista", status: "Aktif" },
+  { id: "position-4", name: "Crew", status: "Aktif" },
 ];
 
 const defaultEmployees: ApiEmployee[] = [
@@ -428,6 +447,14 @@ function mapRegionRow(row: RegionRow): ApiRegion {
   };
 }
 
+function mapPositionRow(row: PositionRow): ApiPosition {
+  return {
+    id: row.id,
+    name: row.name,
+    status: row.status,
+  };
+}
+
 function mapAttendanceRow(row: AttendanceRow): ApiAttendanceRecord {
   return {
     accuracy: row.accuracy ?? undefined,
@@ -498,6 +525,15 @@ export async function ensureAttendanceSchema() {
         id TEXT PRIMARY KEY,
         code TEXT NOT NULL UNIQUE,
         name TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'Aktif',
+        created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+      )
+    `),
+    db.prepare(`
+      CREATE TABLE IF NOT EXISTS positions (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL UNIQUE,
         status TEXT NOT NULL DEFAULT 'Aktif',
         created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
         updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
@@ -597,6 +633,7 @@ export async function ensureAttendanceSchema() {
   ]);
 
   await seedDefaultRegions();
+  await seedDefaultPositions();
   await ensureColumn("outlets", "region_id", "TEXT NOT NULL DEFAULT 'region-1'");
 
   await seedDefaultRows();
@@ -656,6 +693,17 @@ async function seedDefaultRegions() {
 
   if ((regionCount?.total ?? 0) === 0) {
     await upsertRegions(defaultRegions, false);
+  }
+}
+
+async function seedDefaultPositions() {
+  const db = await getD1();
+  const positionCount = await db
+    .prepare("SELECT COUNT(*) as total FROM positions")
+    .first<{ total: number }>();
+
+  if ((positionCount?.total ?? 0) === 0) {
+    await upsertPositions(defaultPositions, false);
   }
 }
 
@@ -733,11 +781,13 @@ export async function listAdminMasterData() {
     { results: employeeRows = [] },
     { results: adminRows = [] },
     { results: regionRows = [] },
+    { results: positionRows = [] },
     { results: penaltyRows = [] },
   ] = await Promise.all([
     db.prepare("SELECT * FROM employees ORDER BY name ASC").all<EmployeeRow>(),
     db.prepare("SELECT * FROM admins ORDER BY name ASC").all<AdminRow>(),
     db.prepare("SELECT * FROM regions ORDER BY name ASC").all<RegionRow>(),
+    db.prepare("SELECT * FROM positions ORDER BY name ASC").all<PositionRow>(),
     db
       .prepare("SELECT * FROM penalty_rules ORDER BY from_minute ASC")
       .all<PenaltyRuleRow>(),
@@ -747,6 +797,7 @@ export async function listAdminMasterData() {
     admins: adminRows.map(mapAdminRow),
     employees: employeeRows.map(mapEmployeeRow),
     penalties: penaltyRows.map(mapPenaltyRuleRow),
+    positions: positionRows.map(mapPositionRow),
     regions: regionRows.map(mapRegionRow),
   };
 }
@@ -774,6 +825,35 @@ export async function upsertRegions(regions: ApiRegion[], ensureSchema = true) {
         region.code,
         region.name,
         region.status === "Nonaktif" ? "Nonaktif" : "Aktif",
+      )
+      .run();
+  }
+}
+
+export async function upsertPositions(
+  positions: ApiPosition[],
+  ensureSchema = true,
+) {
+  if (ensureSchema) await ensureAttendanceSchema();
+  const db = await getD1();
+
+  for (const position of positions) {
+    if (!position?.id) continue;
+    await db
+      .prepare(
+        `
+          INSERT INTO positions (id, name, status, updated_at)
+          VALUES (?, ?, ?, CURRENT_TIMESTAMP)
+          ON CONFLICT(id) DO UPDATE SET
+            name = excluded.name,
+            status = excluded.status,
+            updated_at = CURRENT_TIMESTAMP
+        `,
+      )
+      .bind(
+        position.id,
+        position.name,
+        position.status === "Nonaktif" ? "Nonaktif" : "Aktif",
       )
       .run();
   }
@@ -892,15 +972,18 @@ export async function saveAdminMasterData({
   admins,
   employees,
   penalties,
+  positions,
   regions,
 }: {
   admins?: ApiAdmin[];
   employees?: ApiEmployee[];
   penalties?: ApiPenaltyRule[];
+  positions?: ApiPosition[];
   regions?: ApiRegion[];
 }) {
   await ensureAttendanceSchema();
   if (regions) await upsertRegions(regions, false);
+  if (positions) await upsertPositions(positions, false);
   if (employees) await upsertEmployees(employees, false);
   if (admins) await upsertAdmins(admins, false);
   if (penalties) await replacePenaltyRules(penalties, false);

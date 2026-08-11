@@ -59,6 +59,12 @@ type Region = {
   status: "Aktif" | "Nonaktif";
 };
 
+type Position = {
+  id: string;
+  name: string;
+  status: "Aktif" | "Nonaktif";
+};
+
 type Employee = {
   id: string;
   name: string;
@@ -91,13 +97,14 @@ type PenaltyRule = {
 type CrudModal =
   | { type: "employee"; mode: "create" | "edit" }
   | { type: "region"; mode: "create" | "edit" }
+  | { type: "position"; mode: "create" | "edit" }
   | { type: "outlet"; mode: "create" | "edit" }
   | { type: "admin"; mode: "create" | "edit" }
   | { type: "penalty"; mode: "create" | "edit" }
   | { type: "attendance"; mode: "edit" }
   | {
       type: "delete";
-      entity: "employee" | "region" | "outlet" | "admin" | "penalty";
+      entity: "employee" | "region" | "position" | "outlet" | "admin" | "penalty";
       id: string;
       label: string;
     }
@@ -233,6 +240,13 @@ const regionsSeed: Region[] = [
   { id: "region-4", code: "TNG", name: "Tangerang", status: "Aktif" },
 ];
 
+const positionsSeed: Position[] = [
+  { id: "position-1", name: "Kasir", status: "Aktif" },
+  { id: "position-2", name: "Supervisor", status: "Aktif" },
+  { id: "position-3", name: "Barista", status: "Aktif" },
+  { id: "position-4", name: "Crew", status: "Aktif" },
+];
+
 const employeesSeed: Employee[] = [
   {
     id: "emp-1",
@@ -314,7 +328,7 @@ const emptyEmployee: Omit<Employee, "id"> = {
   birthDate: "",
   outletId: "outlet-1",
   shiftKey: "shift1",
-  position: "",
+  position: "Kasir",
   status: "Aktif",
   faceEnrollment: "Belum",
 };
@@ -344,6 +358,11 @@ const emptyOutlet: Omit<Outlet, "id"> = {
 
 const emptyRegion: Omit<Region, "id"> = {
   code: "",
+  name: "",
+  status: "Aktif",
+};
+
+const emptyPosition: Omit<Position, "id"> = {
   name: "",
   status: "Aktif",
 };
@@ -604,6 +623,24 @@ function nextRegionCode(regions: Region[]) {
   return nextCode;
 }
 
+function nextEmployeeCode(employees: Employee[]) {
+  const usedCodes = new Set(employees.map((employee) => employee.code));
+  const largestNumericCode = employees.reduce((largestCode, employee) => {
+    return /^\d{4}$/.test(employee.code)
+      ? Math.max(largestCode, Number(employee.code))
+      : largestCode;
+  }, 1000);
+  let nextNumber = largestNumericCode + 1;
+  let nextCode = String(nextNumber).padStart(4, "0").slice(-4);
+
+  while (usedCodes.has(nextCode)) {
+    nextNumber += 1;
+    nextCode = String(nextNumber).padStart(4, "0").slice(-4);
+  }
+
+  return nextCode;
+}
+
 function statusTone(status: string) {
   if (status.includes("Ditolak") || status.includes("Nonaktif")) return "danger";
   if (
@@ -703,6 +740,7 @@ type AdminMasterPayload = {
   admins: Admin[];
   employees: Employee[];
   penalties: PenaltyRule[];
+  positions: Position[];
   regions: Region[];
 };
 
@@ -757,6 +795,7 @@ export function AttendanceApp({
   const [loginError, setLoginError] = useState("");
   const [outlets, setOutlets] = useState(outletsSeed);
   const [regions, setRegions] = useState(regionsSeed);
+  const [positions, setPositions] = useState(positionsSeed);
   const [employees, setEmployees] = useState(employeesSeed);
   const [admins, setAdmins] = useState(adminsSeed);
   const [penalties, setPenalties] = useState(penaltiesSeed);
@@ -766,6 +805,8 @@ export function AttendanceApp({
   const [adminDraft, setAdminDraft] = useState<Omit<Admin, "id">>(emptyAdmin);
   const [outletDraft, setOutletDraft] = useState<Omit<Outlet, "id">>(emptyOutlet);
   const [regionDraft, setRegionDraft] = useState<Omit<Region, "id">>(emptyRegion);
+  const [positionDraft, setPositionDraft] =
+    useState<Omit<Position, "id">>(emptyPosition);
   const [penaltyDraft, setPenaltyDraft] =
     useState<Omit<PenaltyRule, "id">>(emptyPenalty);
   const [attendanceEditDraft, setAttendanceEditDraft] = useState<AttendanceEditDraft>(
@@ -775,6 +816,7 @@ export function AttendanceApp({
   const [editingAdmin, setEditingAdmin] = useState<string | null>(null);
   const [editingOutlet, setEditingOutlet] = useState<string | null>(null);
   const [editingRegion, setEditingRegion] = useState<string | null>(null);
+  const [editingPosition, setEditingPosition] = useState<string | null>(null);
   const [editingPenalty, setEditingPenalty] = useState<string | null>(null);
   const [crudModal, setCrudModal] = useState<CrudModal>(null);
   const [selectedEmployeeId, setSelectedEmployeeId] = useState("emp-1");
@@ -810,6 +852,10 @@ export function AttendanceApp({
   const activeRegions = useMemo(
     () => regions.filter((region) => region.status === "Aktif"),
     [regions],
+  );
+  const activePositions = useMemo(
+    () => positions.filter((position) => position.status === "Aktif"),
+    [positions],
   );
   const activeReportOutletId = activeOutlets.some((outlet) => outlet.id === reportOutletId)
     ? reportOutletId
@@ -900,6 +946,7 @@ export function AttendanceApp({
       setEmployees(payload.employees);
       setAdmins(payload.admins);
       setPenalties(payload.penalties);
+      setPositions(payload.positions ?? positionsSeed);
       setRegions(payload.regions ?? regionsSeed);
     });
 
@@ -1192,11 +1239,23 @@ export function AttendanceApp({
 
   function saveEmployee(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    const normalizedEmployeeDraft = {
+      ...employeeDraft,
+      code:
+        employeeDraft.code.trim().replace(/\D/g, "").slice(0, 4) ||
+        nextEmployeeCode(employees),
+      position:
+        employeeDraft.position.trim() ||
+        activePositions[0]?.name ||
+        positionsSeed[0].name,
+    };
     const nextEmployees = editingEmployee
       ? employees.map((item) =>
-          item.id === editingEmployee ? { ...employeeDraft, id: editingEmployee } : item,
+          item.id === editingEmployee
+            ? { ...normalizedEmployeeDraft, id: editingEmployee }
+            : item,
         )
-      : [{ ...employeeDraft, id: nextId("emp") }, ...employees];
+      : [{ ...normalizedEmployeeDraft, id: nextId("emp") }, ...employees];
 
     setEmployees(nextEmployees);
     void pushAdminMasterToApi({ employees: nextEmployees });
@@ -1205,6 +1264,44 @@ export function AttendanceApp({
       setEditingEmployee(null);
     }
     setEmployeeDraft(emptyEmployee);
+    setCrudModal(null);
+  }
+
+  function savePosition(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const oldPositionName =
+      editingPosition ? positions.find((item) => item.id === editingPosition)?.name : null;
+    const normalizedPositionDraft = {
+      ...positionDraft,
+      name: positionDraft.name.trim(),
+    };
+    const nextPositions = editingPosition
+      ? positions.map((item) =>
+          item.id === editingPosition
+            ? { ...normalizedPositionDraft, id: editingPosition }
+            : item,
+        )
+      : [{ ...normalizedPositionDraft, id: nextId("position") }, ...positions];
+    const nextEmployees =
+      oldPositionName && oldPositionName !== normalizedPositionDraft.name
+        ? employees.map((employee) =>
+            employee.position === oldPositionName
+              ? { ...employee, position: normalizedPositionDraft.name }
+              : employee,
+          )
+        : employees;
+
+    setPositions(nextPositions);
+    if (nextEmployees !== employees) setEmployees(nextEmployees);
+    void pushAdminMasterToApi({
+      employees: nextEmployees !== employees ? nextEmployees : undefined,
+      positions: nextPositions,
+    });
+
+    if (editingPosition) {
+      setEditingPosition(null);
+    }
+    setPositionDraft(emptyPosition);
     setCrudModal(null);
   }
 
@@ -1435,11 +1532,13 @@ export function AttendanceApp({
     setEditingAdmin(null);
     setEditingOutlet(null);
     setEditingRegion(null);
+    setEditingPosition(null);
     setEditingPenalty(null);
     setEmployeeDraft(emptyEmployee);
     setAdminDraft(emptyAdmin);
     setOutletDraft(emptyOutlet);
     setRegionDraft(emptyRegion);
+    setPositionDraft(emptyPosition);
     setPenaltyDraft(emptyPenalty);
     setAttendanceEditDraft(emptyAttendanceEditDraft);
   }
@@ -1452,7 +1551,12 @@ export function AttendanceApp({
       return;
     }
     setEditingEmployee(null);
-    setEmployeeDraft(emptyEmployee);
+    setEmployeeDraft({
+      ...emptyEmployee,
+      code: nextEmployeeCode(employees),
+      outletId: activeOutlets[0]?.id ?? emptyEmployee.outletId,
+      position: activePositions[0]?.name ?? positionsSeed[0].name,
+    });
     setCrudModal({ type: "employee", mode: "create" });
   }
 
@@ -1479,6 +1583,18 @@ export function AttendanceApp({
     setEditingRegion(null);
     setRegionDraft({ ...emptyRegion, code: nextRegionCode(regions) });
     setCrudModal({ type: "region", mode: "create" });
+  }
+
+  function openPositionModal(position?: Position) {
+    if (position) {
+      setEditingPosition(position.id);
+      setPositionDraft(position);
+      setCrudModal({ type: "position", mode: "edit" });
+      return;
+    }
+    setEditingPosition(null);
+    setPositionDraft(emptyPosition);
+    setCrudModal({ type: "position", mode: "create" });
   }
 
   function useDeviceLocationForOutlet() {
@@ -1568,6 +1684,13 @@ export function AttendanceApp({
       setOutlets(nextOutlets);
       void pushAdminMasterToApi({ regions: nextRegions });
       persistDemoOutlets(nextOutlets);
+    }
+    if (crudModal.entity === "position") {
+      const nextPositions = positions.map((item) =>
+        item.id === crudModal.id ? { ...item, status: "Nonaktif" as const } : item,
+      );
+      setPositions(nextPositions);
+      void pushAdminMasterToApi({ positions: nextPositions });
     }
     if (crudModal.entity === "admin") {
       const nextAdmins = admins.map((item) =>
@@ -1938,6 +2061,67 @@ export function AttendanceApp({
           </section>
         ) : null}
 
+        {activeTab === "posisi" ? (
+          <section className="content-grid">
+            <DataPanel
+              actions={
+                <button className="secondary-button" onClick={() => openPositionModal()} type="button">
+                  Tambah posisi
+                </button>
+              }
+              title="Master posisi"
+            >
+              <div className="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Posisi</th>
+                      <th>Karyawan</th>
+                      <th>Status</th>
+                      <th>Aksi</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {activePositions.map((position) => {
+                      const employeeCount = employees.filter(
+                        (employee) => employee.position === position.name,
+                      ).length;
+                      return (
+                        <tr key={position.id}>
+                          <td>
+                            <strong>{position.name}</strong>
+                            <small>Dipakai sebagai pilihan posisi karyawan</small>
+                          </td>
+                          <td>{employeeCount} karyawan</td>
+                          <td>
+                            <span className={`badge ${statusTone(position.status)}`}>
+                              {position.status}
+                            </span>
+                          </td>
+                          <td>
+                            <ActionButtons
+                              deleteLabel="Hapus"
+                              onEdit={() => openPositionModal(position)}
+                              onDelete={() =>
+                                setCrudModal({
+                                  type: "delete",
+                                  entity: "position",
+                                  id: position.id,
+                                  label: position.name,
+                                })
+                              }
+                            />
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </DataPanel>
+          </section>
+        ) : null}
+
         {activeTab === "outlet" ? (
           <section className="content-grid">
             <DataPanel
@@ -2118,20 +2302,14 @@ export function AttendanceApp({
               />
             </label>
             <label>
-              Kode login 4 digit
+              Kode login otomatis
               <input
                 required
                 inputMode="numeric"
                 maxLength={4}
                 pattern="[0-9]{4}"
-                placeholder="1001"
+                readOnly
                 value={employeeDraft.code}
-                onChange={(event) =>
-                  setEmployeeDraft({
-                    ...employeeDraft,
-                    code: event.target.value.replace(/\D/g, "").slice(0, 4),
-                  })
-                }
               />
             </label>
             <label>
@@ -2152,13 +2330,30 @@ export function AttendanceApp({
             </label>
             <label>
               Posisi
-              <input
+              <select
                 required
                 value={employeeDraft.position}
                 onChange={(event) =>
                   setEmployeeDraft({ ...employeeDraft, position: event.target.value })
                 }
-              />
+              >
+                {activePositions.length === 0 ? (
+                  <option value="Karyawan">Karyawan</option>
+                ) : null}
+                {employeeDraft.position &&
+                !activePositions.some(
+                  (position) => position.name === employeeDraft.position,
+                ) ? (
+                  <option value={employeeDraft.position}>
+                    {employeeDraft.position}
+                  </option>
+                ) : null}
+                {activePositions.map((position) => (
+                  <option key={position.id} value={position.name}>
+                    {position.name}
+                  </option>
+                ))}
+              </select>
             </label>
             <label>
               Outlet
@@ -2473,6 +2668,49 @@ export function AttendanceApp({
                 onChange={(event) =>
                   setRegionDraft({
                     ...regionDraft,
+                    status: event.target.value as "Aktif" | "Nonaktif",
+                  })
+                }
+              >
+                <option>Aktif</option>
+                <option>Nonaktif</option>
+              </select>
+            </label>
+            <div className="button-row span-two">
+              <button className="primary-button" type="submit">
+                {crudModal.mode === "edit" ? "Simpan perubahan" : "Tambah data"}
+              </button>
+              <button className="ghost-button" onClick={closeCrudModal} type="button">
+                Batal
+              </button>
+            </div>
+          </form>
+        </CrudModalShell>
+      ) : null}
+
+      {crudModal?.type === "position" ? (
+        <CrudModalShell
+          title={crudModal.mode === "edit" ? "Edit posisi" : "Tambah posisi"}
+          onClose={closeCrudModal}
+        >
+          <form className="form-grid modal-form" onSubmit={savePosition}>
+            <label>
+              Nama posisi
+              <input
+                required
+                value={positionDraft.name}
+                onChange={(event) =>
+                  setPositionDraft({ ...positionDraft, name: event.target.value })
+                }
+              />
+            </label>
+            <label>
+              Status
+              <select
+                value={positionDraft.status}
+                onChange={(event) =>
+                  setPositionDraft({
+                    ...positionDraft,
                     status: event.target.value as "Aktif" | "Nonaktif",
                   })
                 }

@@ -10,6 +10,14 @@ export const regions = sqliteTable("regions", {
   updatedAt: text("updated_at").notNull().default(sql`CURRENT_TIMESTAMP`),
 });
 
+export const positions = sqliteTable("positions", {
+  id: text("id").primaryKey(),
+  name: text("name").notNull().unique(),
+  status: text("status", { enum: ["Aktif", "Nonaktif"] }).notNull().default("Aktif"),
+  createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+  updatedAt: text("updated_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+});
+
 export const outlets = sqliteTable("outlets", {
   id: text("id").primaryKey(),
   regionId: text("region_id")

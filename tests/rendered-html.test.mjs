@@ -86,7 +86,8 @@ test("attendance app includes requested product modules", async () => {
   assert.match(adminSession, /parseAdminSession/);
   assert.match(app, /anti-photo\/video spoofing/);
   assert.match(app, /birthDate/);
-  assert.match(app, /Kode login 4 digit/);
+  assert.match(app, /Kode login otomatis/);
+  assert.match(app, /Master posisi/);
   assert.match(app, /Tanggal lahir/);
   assert.match(app, /14\/05\/1998/);
   assert.match(app, /DEMO_ATTENDANCE_STORAGE_KEY/);

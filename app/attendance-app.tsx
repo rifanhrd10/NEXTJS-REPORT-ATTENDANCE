@@ -281,6 +281,10 @@ function parseRupiahInput(value: string) {
   return Number(value.replace(/\D/g, "")) || 0;
 }
 
+function formatRupiahInputElement(input: HTMLInputElement) {
+  input.value = rupiahInputValue(parseRupiahInput(input.value));
+}
+
 function timeLabel(value: string) {
   return new Intl.DateTimeFormat("id-ID", {
     dateStyle: "medium",
@@ -1217,10 +1221,14 @@ export function AttendanceApp({
 
   function saveRegion(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    const formData = new FormData(event.currentTarget);
+    const dailyBaseSalary = parseRupiahInput(
+      String(formData.get("dailyBaseSalary") ?? ""),
+    );
     const normalizedRegionDraft = {
       ...regionDraft,
       code: regionDraft.code.trim() || nextRegionCode(regions),
-      dailyBaseSalary: Number(regionDraft.dailyBaseSalary) || 0,
+      dailyBaseSalary,
       name: regionDraft.name.trim(),
     };
     const nextRegions = editingRegion
@@ -1243,11 +1251,19 @@ export function AttendanceApp({
 
   function savePenalty(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    const formData = new FormData(event.currentTarget);
+    const deduction = parseRupiahInput(String(formData.get("deduction") ?? ""));
+    const normalizedPenaltyDraft = {
+      ...penaltyDraft,
+      deduction,
+    };
     const nextPenalties = editingPenalty
       ? penalties.map((item) =>
-          item.id === editingPenalty ? { ...penaltyDraft, id: editingPenalty } : item,
+          item.id === editingPenalty
+            ? { ...normalizedPenaltyDraft, id: editingPenalty }
+            : item,
         )
-      : [{ ...penaltyDraft, id: nextId("pen") }, ...penalties];
+      : [{ ...normalizedPenaltyDraft, id: nextId("pen") }, ...penalties];
 
     setPenalties(nextPenalties);
     void pushAdminMasterToApi({ penalties: nextPenalties });
@@ -2561,15 +2577,12 @@ export function AttendanceApp({
             <label>
               Gaji pokok harian
               <input
+                key={`region-salary-${editingRegion ?? "create"}-${regionDraft.dailyBaseSalary}`}
                 required
                 inputMode="numeric"
-                value={rupiahInputValue(regionDraft.dailyBaseSalary)}
-                onChange={(event) =>
-                  setRegionDraft({
-                    ...regionDraft,
-                    dailyBaseSalary: parseRupiahInput(event.target.value),
-                  })
-                }
+                name="dailyBaseSalary"
+                defaultValue={rupiahInputValue(regionDraft.dailyBaseSalary)}
+                onBlur={(event) => formatRupiahInputElement(event.currentTarget)}
               />
             </label>
             <label>
@@ -2770,15 +2783,12 @@ export function AttendanceApp({
             <label>
               Potongan rupiah
               <input
+                key={`penalty-deduction-${editingPenalty ?? "create"}-${penaltyDraft.deduction}`}
                 required
                 inputMode="numeric"
-                value={rupiahInputValue(penaltyDraft.deduction)}
-                onChange={(event) =>
-                  setPenaltyDraft({
-                    ...penaltyDraft,
-                    deduction: parseRupiahInput(event.target.value),
-                  })
-                }
+                name="deduction"
+                defaultValue={rupiahInputValue(penaltyDraft.deduction)}
+                onBlur={(event) => formatRupiahInputElement(event.currentTarget)}
               />
             </label>
             <div className="button-row span-two">

@@ -27,9 +27,7 @@ export type DemoAttendanceRecord = {
 };
 
 function lightweightAttendanceRecord(record: DemoAttendanceRecord) {
-  const lightweightRecord = { ...record };
-  delete lightweightRecord.facePhoto;
-  return lightweightRecord;
+  return { ...record };
 }
 
 function lightweightAttendanceRecords(records: DemoAttendanceRecord[]) {
@@ -45,22 +43,9 @@ export function readDemoAttendanceRecords() {
     const records = JSON.parse(rawRecords);
     if (!Array.isArray(records)) return [];
 
-    const parsedRecords = records as DemoAttendanceRecord[];
-    const hadStoredPhotos = parsedRecords.some(
-      (record) => typeof record.facePhoto === "string" && record.facePhoto.length > 0,
-    );
-    const normalizedRecords = parsedRecords
+    return (records as DemoAttendanceRecord[])
       .filter((record) => !LEGACY_DEMO_ATTENDANCE_RECORD_IDS.has(record.id))
       .map(lightweightAttendanceRecord);
-
-    if (hadStoredPhotos) {
-      window.localStorage.setItem(
-        DEMO_ATTENDANCE_STORAGE_KEY,
-        JSON.stringify(normalizedRecords),
-      );
-    }
-
-    return normalizedRecords;
   } catch {
     return [];
   }

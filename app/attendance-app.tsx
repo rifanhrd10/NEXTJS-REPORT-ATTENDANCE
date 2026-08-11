@@ -536,9 +536,17 @@ function detectShiftKeyByAttendanceTime(
 }
 
 function getLateMinutes(now: Date, shift: Shift) {
-  const nowMinutes = now.getHours() * 60 + now.getMinutes();
+  const nowMinutes = minutesFromDate(now);
   const startMinutes = minutesFromTime(shift.start);
   return Math.max(0, nowMinutes - startMinutes);
+}
+
+function attendanceLateMinutes(record: AttendanceRecord | undefined, outlet: Outlet | undefined) {
+  if (!record || record.type !== "Masuk") return 0;
+  if (record.lateMinutes > 0) return record.lateMinutes;
+
+  const shift = outlet?.shifts[record.shiftKey];
+  return shift ? getLateMinutes(new Date(record.time), shift) : 0;
 }
 
 function getPenalty(lateMinutes: number, rules: PenaltyRule[]) {
@@ -1436,7 +1444,10 @@ export function AttendanceApp({
       checkIn: clockInputValue(inRecord?.time),
       checkOut: clockInputValue(outRecord?.time),
       status: baseRecord?.status ?? "Tepat waktu",
-      lateMinutes: inRecord?.lateMinutes ?? 0,
+      lateMinutes: attendanceLateMinutes(
+        inRecord,
+        outlets.find((outlet) => outlet.id === (baseRecord?.outletId ?? employee?.outletId)),
+      ),
     });
     setCrudModal({ type: "attendance", mode: "edit" });
   }
@@ -3174,7 +3185,7 @@ function AttendanceReport({
       const rejectedRecord = sortedRecords.find(
         (record) => record.status === "Ditolak",
       );
-      const lateMinutes = inRecord?.lateMinutes ?? 0;
+      const lateMinutes = attendanceLateMinutes(inRecord, outlet);
       const note = rejectedRecord
         ? rejectedRecord.faceStatus
         : !outRecord
@@ -3240,7 +3251,7 @@ function AttendanceReport({
         const rejectedRecord = sortedRecords.find(
           (record) => record.status === "Ditolak",
         );
-        const lateMinutes = inRecord?.lateMinutes ?? 0;
+        const lateMinutes = attendanceLateMinutes(inRecord, outlet);
         const note = rejectedRecord
           ? rejectedRecord.faceStatus
           : !outRecord
@@ -3312,7 +3323,9 @@ function AttendanceReport({
           (record) => record.status === "Ditolak",
         );
         const hasValidCheckIn = Boolean(inRecord) && !rejectedRecord;
-        const lateMinutes = hasValidCheckIn ? inRecord?.lateMinutes ?? 0 : 0;
+        const lateMinutes = hasValidCheckIn
+          ? attendanceLateMinutes(inRecord, attendanceOutlet)
+          : 0;
         const lateDeduction = hasValidCheckIn ? payrollLatePenalty(lateMinutes) : 0;
         const salaryPaid = hasValidCheckIn && lateDeduction === 0 ? dailySalary : 0;
         const lostBaseSalary =

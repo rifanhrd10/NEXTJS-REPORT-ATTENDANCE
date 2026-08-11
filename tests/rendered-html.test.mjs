@@ -183,6 +183,7 @@ test("attendance app includes requested product modules", async () => {
   assert.match(app, /writeDemoAttendanceRecords/);
   assert.match(attendanceStorage, /writeDemoAttendanceRecords/);
   assert.match(attendanceStorage, /lightweightAttendanceRecord/);
+  assert.doesNotMatch(attendanceStorage, /delete lightweightRecord\.facePhoto/);
   assert.match(attendanceStorage, /LEGACY_DEMO_ATTENDANCE_RECORD_IDS/);
   assert.match(attendanceStorage, /att-1/);
   assert.match(app, /const attendanceSeed: AttendanceRecord\[\] = \[\]/);
@@ -193,6 +194,7 @@ test("attendance app includes requested product modules", async () => {
   assert.match(app, /hasCheckOut/);
   assert.match(attendanceStorage, /facePhoto/);
   assert.match(attendanceStorage, /outletLatitude/);
+  assert.match(app, /attendanceLateMinutes/);
   assert.match(app, /CrudModalShell/);
   assert.match(app, /Form data/);
   assert.match(app, /Tambah karyawan/);
@@ -329,6 +331,8 @@ test("server-renders the standalone mobile attendance page", async () => {
   assert.match(mobileApp, /readDemoAttendanceRecords/);
   assert.match(mobileApp, /SHIFT_DETECTION_WINDOW_MINUTES = 180/);
   assert.match(mobileApp, /detectShiftKeyByAttendanceTime/);
+  assert.match(mobileApp, /getLateMinutes/);
+  assert.match(mobileApp, /getLateDeduction/);
   assert.match(mobileApp, /DEFAULT_MOBILE_SHIFTS/);
   assert.match(mobileApp, /DEMO_ATTENDANCE_CHANGED_EVENT/);
   assert.match(mobileApp, /DEMO_ATTENDANCE_STORAGE_KEY/);

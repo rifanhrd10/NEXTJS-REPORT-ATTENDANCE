@@ -227,6 +227,16 @@ function detectShiftKeyByAttendanceTime(
   return candidates[0]?.shiftKey ?? null;
 }
 
+function getLateMinutes(attendanceTime: Date, shiftStart: string) {
+  return Math.max(0, minutesFromDate(attendanceTime) - minutesFromTime(shiftStart));
+}
+
+function getLateDeduction(lateMinutes: number) {
+  if (lateMinutes > 20) return 20000;
+  if (lateMinutes > 10) return 10000;
+  return 0;
+}
+
 function nowLabel() {
   return new Intl.DateTimeFormat("id-ID", {
     weekday: "long",
@@ -864,6 +874,11 @@ export function MobileAttendance() {
     if (mode === "Masuk") {
       const detectedShiftKey =
         detectShiftKeyByAttendanceTime(outletProfile, submittedDate) ?? "shift1";
+      const lateMinutes = getLateMinutes(
+        submittedDate,
+        outletProfile.shifts[detectedShiftKey].start,
+      );
+      const lateDeduction = getLateDeduction(lateMinutes);
       setCheckInAt(submittedDate);
       setAttendancePhase("sudah_masuk");
       setMode("Pulang");
@@ -874,9 +889,9 @@ export function MobileAttendance() {
         shiftKey: detectedShiftKey,
         type: "Masuk",
         time: submittedDate.toISOString(),
-        lateMinutes: 0,
-        deduction: 0,
-        status: "Tepat waktu",
+        lateMinutes,
+        deduction: lateDeduction,
+        status: lateMinutes > 10 ? "Terlambat" : "Tepat waktu",
         faceStatus: "Wajah valid",
         locationStatus: locationStatus,
         antiSpoofScore: 95,

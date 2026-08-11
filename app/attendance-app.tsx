@@ -6,7 +6,6 @@ import {
   ADMIN_ACTIVE_TAB_STORAGE_KEY,
   ADMIN_REPORT_STATE_STORAGE_KEY,
   ADMIN_SESSION_STORAGE_KEY,
-  ADMIN_TAB_ITEMS,
   AdminReportSheet,
   AdminTabId,
   clearCookie,
@@ -154,6 +153,35 @@ type LocationCheck = {
   label: string;
   signals: string[];
 };
+
+const ADMIN_NAV_GROUPS: Array<{
+  title: string;
+  items: Array<[AdminTabId, string]>;
+}> = [
+  {
+    title: "Overview",
+    items: [
+      ["dashboard", "Dashboard"],
+      ["laporan", "Laporan Absensi"],
+    ],
+  },
+  {
+    title: "Data Master",
+    items: [
+      ["karyawan", "Karyawan"],
+      ["wilayah", "Wilayah"],
+      ["posisi", "Posisi"],
+      ["outlet", "Outlet & Shift"],
+    ],
+  },
+  {
+    title: "Sistem",
+    items: [
+      ["admin", "Admin"],
+      ["aturan", "Aturan Potongan"],
+    ],
+  },
+];
 
 const outletsSeed: Outlet[] = [
   {
@@ -1763,28 +1791,44 @@ export function AttendanceApp({
   return (
     <main className="app-shell">
       <aside className="sidebar">
-        <div>
-          <p className="eyebrow">Attendance Control</p>
-          <h1>Admin Console</h1>
+        <div className="sidebar-brand">
+          <span className="sidebar-logo">AC</span>
+          <div>
+            <p className="eyebrow">Attendance Control</p>
+            <h1>Admin Console</h1>
+          </div>
         </div>
         <nav aria-label="Navigasi admin">
-          {ADMIN_TAB_ITEMS.map(([id, label]) => (
-            <button
-              className={activeTab === id ? "nav-item active" : "nav-item"}
-              key={id}
-              onClick={() => handleAdminTabChange(id)}
-              type="button"
-            >
-              {label}
-            </button>
+          {ADMIN_NAV_GROUPS.map((group) => (
+            <div className="nav-group" key={group.title}>
+              <p>{group.title}</p>
+              <div className="nav-stack">
+                {group.items.map(([id, label]) => (
+                  <button
+                    className={activeTab === id ? "nav-item active" : "nav-item"}
+                    key={id}
+                    onClick={() => handleAdminTabChange(id)}
+                    type="button"
+                  >
+                    <span>{label}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
           ))}
-          <a className="nav-item nav-link" href="/absensi">
-            Link Absensi
-          </a>
         </nav>
-        <button className="ghost-button" onClick={handleLogout} type="button">
-          Keluar
-        </button>
+        <div className="sidebar-footer">
+          <a className="attendance-shortcut" href="/absensi">
+            <span>
+              <strong>Link Absensi</strong>
+              <small>Buka halaman presensi karyawan</small>
+            </span>
+            <b>→</b>
+          </a>
+          <button className="ghost-button" onClick={handleLogout} type="button">
+            Keluar
+          </button>
+        </div>
       </aside>
 
       <section className="workspace">

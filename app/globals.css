@@ -229,7 +229,7 @@ small {
 
 .app-shell {
   display: grid;
-  grid-template-columns: 260px minmax(0, 1fr);
+  grid-template-columns: 280px minmax(0, 1fr);
   min-height: 100vh;
 }
 
@@ -238,50 +238,171 @@ small {
   top: 0;
   display: flex;
   flex-direction: column;
-  gap: 28px;
+  gap: 24px;
   height: 100vh;
-  padding: 24px;
+  padding: 20px 18px;
   color: #f8fafc;
-  background: var(--sidebar);
+  background:
+    radial-gradient(circle at 18% 0%, rgba(14, 165, 233, 0.24), transparent 34%),
+    linear-gradient(180deg, #0b2540 0%, #0f2742 52%, #081b30 100%);
+  box-shadow: inset -1px 0 rgba(255, 255, 255, 0.08);
+}
+
+.sidebar-brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 8px 16px;
+  border-bottom: 1px solid rgba(226, 232, 240, 0.12);
+}
+
+.sidebar-logo {
+  display: inline-grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  border-radius: 16px;
+  color: #e0f7ff;
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  background: linear-gradient(135deg, #0ea5e9, #22d3ee);
+  box-shadow: 0 16px 36px rgba(14, 165, 233, 0.28);
 }
 
 .sidebar .eyebrow {
-  color: #5eead4;
+  color: #67e8f9;
+  font-size: 11px;
 }
 
 .sidebar h1 {
-  margin-top: 8px;
-  font-size: 24px;
+  margin-top: 5px;
+  font-size: 20px;
+  letter-spacing: -0.02em;
 }
 
 .sidebar nav {
   display: grid;
+  gap: 18px;
+  min-height: 0;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.nav-group {
+  display: grid;
   gap: 8px;
 }
 
+.nav-group > p {
+  margin: 0;
+  padding: 0 10px;
+  color: rgba(226, 232, 240, 0.48);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+}
+
+.nav-stack {
+  display: grid;
+  gap: 4px;
+}
+
 .nav-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-height: 42px;
   border: 1px solid transparent;
-  border-radius: 8px;
+  border-radius: 14px;
   background: transparent;
-  color: #dbe5ee;
-  padding: 11px 12px;
+  color: rgba(226, 232, 240, 0.82);
+  font-weight: 650;
+  padding: 11px 12px 11px 16px;
   text-align: left;
+  transition:
+    background 160ms ease,
+    border-color 160ms ease,
+    color 160ms ease,
+    transform 160ms ease;
+}
+
+.nav-item::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  margin-right: 10px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.54);
+  transition:
+    background 160ms ease,
+    box-shadow 160ms ease,
+    transform 160ms ease;
 }
 
 .nav-item:hover,
 .nav-item.active {
-  border-color: rgba(255, 255, 255, 0.14);
-  background: rgba(255, 255, 255, 0.1);
+  border-color: rgba(125, 211, 252, 0.24);
+  background: rgba(255, 255, 255, 0.09);
   color: #ffffff;
+  transform: translateX(2px);
 }
 
-.nav-link {
-  display: block;
+.nav-item.active {
+  background: linear-gradient(135deg, rgba(14, 165, 233, 0.28), rgba(255, 255, 255, 0.09));
+  box-shadow: inset 0 0 0 1px rgba(125, 211, 252, 0.18);
+}
+
+.nav-item.active::before,
+.nav-item:hover::before {
+  background: #38bdf8;
+  box-shadow: 0 0 0 5px rgba(56, 189, 248, 0.12);
+  transform: scale(1.12);
+}
+
+.sidebar-footer {
+  display: grid;
+  gap: 10px;
+  margin-top: auto;
+  padding-top: 14px;
+  border-top: 1px solid rgba(226, 232, 240, 0.12);
+}
+
+.attendance-shortcut {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  border: 1px solid rgba(125, 211, 252, 0.28);
+  border-radius: 18px;
+  padding: 14px;
+  color: #ffffff;
   text-decoration: none;
+  background: rgba(14, 165, 233, 0.16);
+}
+
+.attendance-shortcut span {
+  display: grid;
+  gap: 4px;
+}
+
+.attendance-shortcut small {
+  color: rgba(226, 232, 240, 0.66);
+  font-size: 12px;
+}
+
+.attendance-shortcut b {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 999px;
+  color: #0f2742;
+  background: #e0f7ff;
 }
 
 .sidebar .ghost-button {
-  margin-top: auto;
   color: #ffffff;
   border-color: rgba(255, 255, 255, 0.16);
 }
@@ -961,6 +1082,13 @@ td small {
 
   .sidebar nav {
     grid-template-columns: repeat(3, minmax(0, 1fr));
+    align-items: start;
+    overflow: visible;
+  }
+
+  .sidebar-footer {
+    grid-template-columns: 1fr auto;
+    align-items: center;
   }
 }
 
@@ -985,6 +1113,7 @@ td small {
   .form-grid,
   .report-filter,
   .sidebar nav,
+  .sidebar-footer,
   .penalty-row,
   .outlet-row,
   .outlet-map-preview {

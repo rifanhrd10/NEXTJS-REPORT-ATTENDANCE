@@ -169,8 +169,8 @@ const ADMIN_NAV_GROUPS: Array<{
     title: "Data Master",
     items: [
       ["wilayah", "Wilayah"],
-      ["posisi", "Posisi"],
       ["outlet", "Outlet & Shift"],
+      ["posisi", "Posisi"],
       ["karyawan", "Karyawan"],
     ],
   },

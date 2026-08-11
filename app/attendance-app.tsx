@@ -1826,13 +1826,19 @@ export function AttendanceApp({
 
       <section className="workspace">
         <header className="topbar">
-          <div>
-            <p className="eyebrow">24 Juli 2026</p>
-            <h2>{tabTitle(activeTab)}</h2>
+          <div className="topbar-title">
+            <span className="date-chip">24 Juli 2026</span>
+            <div>
+              <p>Admin Control Panel</p>
+              <h2>{tabTitle(activeTab)}</h2>
+            </div>
           </div>
           <div className="admin-pill">
-            <span>Super Admin</span>
-            <strong>Semua outlet</strong>
+            <span className="admin-avatar">SA</span>
+            <div>
+              <small>Super Admin</small>
+              <strong>Semua outlet</strong>
+            </div>
           </div>
         </header>
 
@@ -2989,6 +2995,7 @@ function tabTitle(tab: string) {
     absensi: "Absensi wajah dan lokasi",
     karyawan: "Data karyawan",
     wilayah: "Master wilayah",
+    posisi: "Master posisi",
     outlet: "Outlet dan dua shift",
     admin: "Data admin",
     aturan: "Aturan potongan telat",

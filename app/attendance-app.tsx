@@ -25,6 +25,7 @@ type ShiftKey = "shift1" | "shift2";
 type AttendanceStatus = "Tepat waktu" | "Terlambat" | "Ditolak";
 type AdminRole = "Super Admin" | "HR Admin" | "Outlet Manager";
 type EmploymentStatus = "Aktif" | "Cuti" | "Nonaktif";
+type SalaryPeriodKey = "period1" | "period2";
 
 type Shift = {
   name: string;
@@ -370,6 +371,40 @@ function currentMonthDays() {
       }).format(date),
     };
   });
+}
+
+function currentSalaryPeriodDays(period: SalaryPeriodKey) {
+  const now = new Date();
+  const year = now.getFullYear();
+  const month = now.getMonth();
+  const lastDate = new Date(year, month + 1, 0).getDate();
+  const startDay = period === "period1" ? 1 : 16;
+  const endDay = period === "period1" ? 15 : lastDate;
+
+  return Array.from({ length: endDay - startDay + 1 }, (_, index) => {
+    const day = startDay + index;
+    const date = new Date(year, month, day);
+    return {
+      key: `${year}-${String(month + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}`,
+      label: new Intl.DateTimeFormat("id-ID", {
+        day: "2-digit",
+        month: "short",
+        timeZone: "Asia/Jakarta",
+      }).format(date),
+    };
+  });
+}
+
+function currentSalaryPeriodLabel(period: SalaryPeriodKey) {
+  const now = new Date();
+  const year = now.getFullYear();
+  const month = now.getMonth();
+  const lastDate = new Date(year, month + 1, 0).getDate();
+  const monthLabel = currentMonthLabel();
+
+  return period === "period1"
+    ? `Periode 1 · 1–15 ${monthLabel}`
+    : `Periode 2 · 16–${lastDate} ${monthLabel}`;
 }
 
 function currentMonthLabel() {
@@ -2967,6 +3002,7 @@ function AttendanceReport({
 }) {
   const [selectedSalaryEmployeeId, setSelectedSalaryEmployeeId] =
     useState<string | null>(null);
+  const [salaryPeriod, setSalaryPeriod] = useState<SalaryPeriodKey>("period1");
   const selectedReportEmployee = employees.find(
     (employee) => employee.id === reportEmployeeDetailId,
   );
@@ -3118,7 +3154,7 @@ function AttendanceReport({
   }, [attendance, employees, outlets, reportOutletId]);
 
   const salaryRows = useMemo(() => {
-    const monthDays = currentMonthDays();
+    const periodDays = currentSalaryPeriodDays(salaryPeriod);
 
     return employees.map((employee) => {
       const employeeOutlet =
@@ -3136,7 +3172,7 @@ function AttendanceReport({
           groups.set(key, [...(groups.get(key) ?? []), record]);
         });
 
-      const days = monthDays.map((day) => {
+      const days = periodDays.map((day) => {
         const records = groups.get(day.key) ?? [];
         const sortedRecords = [...records].sort(
           (first, second) =>
@@ -3197,10 +3233,11 @@ function AttendanceReport({
         regionName: employeeRegion?.name ?? "-",
       };
     });
-  }, [attendance, employees, outlets, regions]);
+  }, [attendance, employees, outlets, regions, salaryPeriod]);
 
   const selectedSalaryRow =
     salaryRows.find((row) => row.employee.id === selectedSalaryEmployeeId) ?? null;
+  const salaryPeriodLabel = currentSalaryPeriodLabel(salaryPeriod);
   const showOutletReport = false;
 
   return (
@@ -3423,7 +3460,35 @@ function AttendanceReport({
 
       {reportSheet === "salary" ? (
         <>
-          <DataPanel title={`Perhitungan gaji · ${currentMonthLabel()}`}>
+          <DataPanel
+            actions={
+              <div className="period-toggle" role="tablist" aria-label="Periode gaji">
+                <button
+                  className={salaryPeriod === "period1" ? "active" : ""}
+                  onClick={() => {
+                    setSalaryPeriod("period1");
+                    setSelectedSalaryEmployeeId(null);
+                  }}
+                  type="button"
+                >
+                  Periode 1
+                  <small>1–15</small>
+                </button>
+                <button
+                  className={salaryPeriod === "period2" ? "active" : ""}
+                  onClick={() => {
+                    setSalaryPeriod("period2");
+                    setSelectedSalaryEmployeeId(null);
+                  }}
+                  type="button"
+                >
+                  Periode 2
+                  <small>16–akhir bulan</small>
+                </button>
+              </div>
+            }
+            title={`Perhitungan gaji · ${salaryPeriodLabel}`}
+          >
             <div className="table-wrap">
               <table className="report-table">
                 <thead>
@@ -3490,7 +3555,7 @@ function AttendanceReport({
                 <div className="salary-slip-header">
                   <div>
                     <p className="eyebrow">Periode</p>
-                    <h3>{currentMonthLabel()}</h3>
+                    <h3>{salaryPeriodLabel}</h3>
                     <span>
                       {selectedSalaryRow.regionName} · {selectedSalaryRow.outletName}
                     </span>

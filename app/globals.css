@@ -654,6 +654,40 @@ small {
   color: var(--primary-dark);
 }
 
+.period-toggle {
+  display: inline-flex;
+  gap: 6px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: #f8fafc;
+  padding: 5px;
+}
+
+.period-toggle button {
+  display: inline-grid;
+  gap: 2px;
+  min-width: 112px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: #344255;
+  padding: 8px 12px;
+  font-weight: 900;
+  text-align: left;
+}
+
+.period-toggle button small {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.period-toggle button.active {
+  box-shadow: 0 8px 18px rgba(14, 165, 233, 0.14);
+  background: #ffffff;
+  color: var(--primary-dark);
+}
+
 .report-table {
   min-width: 760px;
 }

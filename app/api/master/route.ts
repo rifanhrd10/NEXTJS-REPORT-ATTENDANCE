@@ -1,6 +1,7 @@
 import {
   ApiAdmin,
   ApiEmployee,
+  ApiOutlet,
   ApiPenaltyRule,
   ApiPosition,
   ApiRegion,
@@ -26,6 +27,7 @@ export async function POST(request: Request) {
     const payload = (await request.json()) as {
       admins?: ApiAdmin[];
       employees?: ApiEmployee[];
+      outlets?: ApiOutlet[];
       penalties?: ApiPenaltyRule[];
       positions?: ApiPosition[];
       regions?: ApiRegion[];

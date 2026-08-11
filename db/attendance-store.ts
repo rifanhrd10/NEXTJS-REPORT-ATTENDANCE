@@ -176,144 +176,13 @@ type PenaltyRuleRow = {
   deduction: number;
 };
 
-const defaultOutlets: ApiOutlet[] = [
-  {
-    id: "outlet-1",
-    regionId: "region-1",
-    name: "Outlet Sudirman",
-    address: "Jl. Jend. Sudirman, Jakarta",
-    latitude: "-6.2088",
-    longitude: "106.8456",
-    radius: 120,
-    timezone: "Asia/Jakarta",
-    status: "Aktif",
-    shifts: {
-      shift1: { name: "Pagi", start: "08:00", end: "16:00" },
-      shift2: { name: "Sore", start: "14:00", end: "22:00" },
-    },
-  },
-  {
-    id: "outlet-2",
-    regionId: "region-2",
-    name: "Outlet Bandung",
-    address: "Jl. Asia Afrika, Bandung",
-    latitude: "-6.9219",
-    longitude: "107.6071",
-    radius: 100,
-    timezone: "Asia/Jakarta",
-    status: "Aktif",
-    shifts: {
-      shift1: { name: "Pagi", start: "07:30", end: "15:30" },
-      shift2: { name: "Malam", start: "15:00", end: "23:00" },
-    },
-  },
-  {
-    id: "outlet-3",
-    regionId: "region-3",
-    name: "Outlet Bekasi",
-    address: "Jl. Ahmad Yani, Bekasi",
-    latitude: "-6.2383",
-    longitude: "106.9756",
-    radius: 90,
-    timezone: "Asia/Jakarta",
-    status: "Aktif",
-    shifts: {
-      shift1: { name: "Pagi", start: "09:00", end: "17:00" },
-      shift2: { name: "Sore", start: "16:00", end: "00:00" },
-    },
-  },
-  {
-    id: "outlet-4",
-    regionId: "region-3",
-    name: "Outlet Depok",
-    address: "Jl. Margonda Raya, Depok",
-    latitude: "-6.4025",
-    longitude: "106.7942",
-    radius: 110,
-    timezone: "Asia/Jakarta",
-    status: "Aktif",
-    shifts: {
-      shift1: { name: "Pagi", start: "08:30", end: "16:30" },
-      shift2: { name: "Malam", start: "18:00", end: "02:00" },
-    },
-  },
-  {
-    id: "outlet-5",
-    regionId: "region-4",
-    name: "Outlet Tangerang",
-    address: "Jl. BSD Raya, Tangerang",
-    latitude: "-6.3016",
-    longitude: "106.6527",
-    radius: 130,
-    timezone: "Asia/Jakarta",
-    status: "Aktif",
-    shifts: {
-      shift1: { name: "Pagi", start: "07:00", end: "15:00" },
-      shift2: { name: "Sore", start: "13:00", end: "21:00" },
-    },
-  },
-];
+const defaultOutlets: ApiOutlet[] = [];
 
-const defaultRegions: ApiRegion[] = [
-  { id: "region-1", code: "JKT", dailyBaseSalary: 150000, name: "Jakarta", status: "Aktif" },
-  { id: "region-2", code: "BDG", dailyBaseSalary: 130000, name: "Bandung", status: "Aktif" },
-  { id: "region-3", code: "BODETABEK", dailyBaseSalary: 140000, name: "Bodetabek", status: "Aktif" },
-  { id: "region-4", code: "TNG", dailyBaseSalary: 135000, name: "Tangerang", status: "Aktif" },
-];
+const defaultRegions: ApiRegion[] = [];
 
-const defaultPositions: ApiPosition[] = [
-  { id: "position-1", name: "Kasir", status: "Aktif" },
-  { id: "position-2", name: "Supervisor", status: "Aktif" },
-  { id: "position-3", name: "Barista", status: "Aktif" },
-  { id: "position-4", name: "Crew", status: "Aktif" },
-];
+const defaultPositions: ApiPosition[] = [];
 
-const defaultEmployees: ApiEmployee[] = [
-  {
-    id: "emp-1",
-    name: "Dina Prameswari",
-    code: "1001",
-    birthDate: "14/05/1998",
-    outletId: "outlet-1",
-    shiftKey: "shift1",
-    position: "Kasir",
-    status: "Aktif",
-    faceEnrollment: "Terdaftar",
-  },
-  {
-    id: "emp-2",
-    name: "Rafi Nugraha",
-    code: "1002",
-    birthDate: "22/11/1994",
-    outletId: "outlet-2",
-    shiftKey: "shift2",
-    position: "Supervisor",
-    status: "Aktif",
-    faceEnrollment: "Terdaftar",
-  },
-  {
-    id: "emp-3",
-    name: "Maya Lestari",
-    code: "1003",
-    birthDate: "03/02/2000",
-    outletId: "outlet-3",
-    shiftKey: "shift1",
-    position: "Barista",
-    status: "Aktif",
-    faceEnrollment: "Belum",
-  },
-  {
-    id: "emp-4",
-    name: "Bima Pratama",
-    code: "1004",
-    birthDate: "19/08/1996",
-    outletId: "outlet-4",
-    shiftKey: "shift2",
-    position: "Crew",
-    status: "Cuti",
-    faceEnrollment: "Terdaftar",
-  },
-];
+const defaultEmployees: ApiEmployee[] = [];
 
 const defaultAdmins: ApiAdmin[] = [
   {
@@ -324,40 +193,9 @@ const defaultAdmins: ApiAdmin[] = [
     outletScope: "Semua outlet",
     status: "Aktif",
   },
-  {
-    id: "adm-2",
-    name: "Manager Sudirman",
-    email: "sudirman@attendance.local",
-    role: "Outlet Manager",
-    outletScope: "Outlet Sudirman",
-    status: "Aktif",
-  },
 ];
 
-const defaultPenaltyRules: ApiPenaltyRule[] = [
-  { id: "pen-1", label: "Toleransi", fromMinute: 1, toMinute: 10, deduction: 0 },
-  {
-    id: "pen-2",
-    label: "Telat ringan",
-    fromMinute: 11,
-    toMinute: 30,
-    deduction: 10000,
-  },
-  {
-    id: "pen-3",
-    label: "Telat sedang",
-    fromMinute: 31,
-    toMinute: 60,
-    deduction: 25000,
-  },
-  {
-    id: "pen-4",
-    label: "Telat berat",
-    fromMinute: 61,
-    toMinute: 240,
-    deduction: 50000,
-  },
-];
+const defaultPenaltyRules: ApiPenaltyRule[] = [];
 
 async function getD1() {
   const { env } = await import("cloudflare:workers");
@@ -642,6 +480,7 @@ export async function ensureAttendanceSchema() {
   await ensureColumn("outlets", "region_id", "TEXT NOT NULL DEFAULT 'region-1'");
 
   await seedDefaultRows();
+  await hideDefaultSampleRows();
 }
 
 async function ensureColumn(tableName: string, columnName: string, columnSql: string) {
@@ -688,6 +527,79 @@ async function seedDefaultRows() {
   if ((penaltyCount?.total ?? 0) === 0) {
     await replacePenaltyRules(defaultPenaltyRules, false);
   }
+}
+
+async function hideDefaultSampleRows() {
+  const db = await getD1();
+
+  await db.batch([
+    db.prepare(
+      "UPDATE regions SET status = 'Nonaktif' WHERE id = 'region-1' AND code = 'JKT' AND name = 'Jakarta'",
+    ),
+    db.prepare(
+      "UPDATE regions SET status = 'Nonaktif' WHERE id = 'region-2' AND code = 'BDG' AND name = 'Bandung'",
+    ),
+    db.prepare(
+      "UPDATE regions SET status = 'Nonaktif' WHERE id = 'region-3' AND code = 'BODETABEK' AND name = 'Bodetabek'",
+    ),
+    db.prepare(
+      "UPDATE regions SET status = 'Nonaktif' WHERE id = 'region-4' AND code = 'TNG' AND name = 'Tangerang'",
+    ),
+    db.prepare(
+      "UPDATE positions SET status = 'Nonaktif' WHERE id = 'position-1' AND name = 'Kasir'",
+    ),
+    db.prepare(
+      "UPDATE positions SET status = 'Nonaktif' WHERE id = 'position-2' AND name = 'Supervisor'",
+    ),
+    db.prepare(
+      "UPDATE positions SET status = 'Nonaktif' WHERE id = 'position-3' AND name = 'Barista'",
+    ),
+    db.prepare(
+      "UPDATE positions SET status = 'Nonaktif' WHERE id = 'position-4' AND name = 'Crew'",
+    ),
+    db.prepare(
+      "UPDATE outlets SET status = 'Nonaktif' WHERE id = 'outlet-1' AND name = 'Outlet Sudirman'",
+    ),
+    db.prepare(
+      "UPDATE outlets SET status = 'Nonaktif' WHERE id = 'outlet-2' AND name = 'Outlet Bandung'",
+    ),
+    db.prepare(
+      "UPDATE outlets SET status = 'Nonaktif' WHERE id = 'outlet-3' AND name = 'Outlet Bekasi'",
+    ),
+    db.prepare(
+      "UPDATE outlets SET status = 'Nonaktif' WHERE id = 'outlet-4' AND name = 'Outlet Depok'",
+    ),
+    db.prepare(
+      "UPDATE outlets SET status = 'Nonaktif' WHERE id = 'outlet-5' AND name = 'Outlet Tangerang'",
+    ),
+    db.prepare(
+      "UPDATE employees SET status = 'Nonaktif' WHERE id = 'emp-1' AND code = '1001' AND name = 'Dina Prameswari'",
+    ),
+    db.prepare(
+      "UPDATE employees SET status = 'Nonaktif' WHERE id = 'emp-2' AND code = '1002' AND name = 'Rafi Nugraha'",
+    ),
+    db.prepare(
+      "UPDATE employees SET status = 'Nonaktif' WHERE id = 'emp-3' AND code = '1003' AND name = 'Maya Lestari'",
+    ),
+    db.prepare(
+      "UPDATE employees SET status = 'Nonaktif' WHERE id = 'emp-4' AND code = '1004' AND name = 'Bima Pratama'",
+    ),
+    db.prepare(
+      "UPDATE admins SET status = 'Nonaktif' WHERE id = 'adm-2' AND email = 'sudirman@attendance.local'",
+    ),
+    db.prepare(
+      "DELETE FROM penalty_rules WHERE id = 'pen-1' AND label = 'Toleransi' AND from_minute = 1 AND to_minute = 10 AND deduction = 0",
+    ),
+    db.prepare(
+      "DELETE FROM penalty_rules WHERE id = 'pen-2' AND label = 'Telat ringan' AND from_minute = 11 AND to_minute = 30 AND deduction = 10000",
+    ),
+    db.prepare(
+      "DELETE FROM penalty_rules WHERE id = 'pen-3' AND label = 'Telat sedang' AND from_minute = 31 AND to_minute = 60 AND deduction = 25000",
+    ),
+    db.prepare(
+      "DELETE FROM penalty_rules WHERE id = 'pen-4' AND label = 'Telat berat' AND from_minute = 61 AND to_minute = 240 AND deduction = 50000",
+    ),
+  ]);
 }
 
 async function seedDefaultRegions() {
@@ -783,12 +695,14 @@ export async function listAdminMasterData() {
   const db = await getD1();
 
   const [
+    { results: outletRows = [] },
     { results: employeeRows = [] },
     { results: adminRows = [] },
     { results: regionRows = [] },
     { results: positionRows = [] },
     { results: penaltyRows = [] },
   ] = await Promise.all([
+    db.prepare("SELECT * FROM outlets ORDER BY name ASC").all<OutletRow>(),
     db.prepare("SELECT * FROM employees ORDER BY name ASC").all<EmployeeRow>(),
     db.prepare("SELECT * FROM admins ORDER BY name ASC").all<AdminRow>(),
     db.prepare("SELECT * FROM regions ORDER BY name ASC").all<RegionRow>(),
@@ -801,6 +715,7 @@ export async function listAdminMasterData() {
   return {
     admins: adminRows.map(mapAdminRow),
     employees: employeeRows.map(mapEmployeeRow),
+    outlets: outletRows.map(mapOutletRow),
     penalties: penaltyRows.map(mapPenaltyRuleRow),
     positions: positionRows.map(mapPositionRow),
     regions: regionRows.map(mapRegionRow),
@@ -978,18 +893,21 @@ export async function replacePenaltyRules(
 export async function saveAdminMasterData({
   admins,
   employees,
+  outlets,
   penalties,
   positions,
   regions,
 }: {
   admins?: ApiAdmin[];
   employees?: ApiEmployee[];
+  outlets?: ApiOutlet[];
   penalties?: ApiPenaltyRule[];
   positions?: ApiPosition[];
   regions?: ApiRegion[];
 }) {
   await ensureAttendanceSchema();
   if (regions) await upsertRegions(regions, false);
+  if (outlets) await upsertOutlets(outlets, false);
   if (positions) await upsertPositions(positions, false);
   if (employees) await upsertEmployees(employees, false);
   if (admins) await upsertAdmins(admins, false);

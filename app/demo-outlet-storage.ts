@@ -1,7 +1,5 @@
 export const DEMO_OUTLETS_STORAGE_KEY = "attendance-control-demo-outlets";
 export const DEMO_OUTLETS_CHANGED_EVENT = "attendance-control-demo-outlets-changed";
-const DEMO_OUTLETS_API_BOOTSTRAP_KEY =
-  "attendance-control-demo-outlets-api-bootstrapped";
 let outletsSyncPromise: Promise<DemoStoredOutlet[]> | null = null;
 
 export type DemoStoredOutlet = {
@@ -100,33 +98,16 @@ export async function syncDemoOutletsFromApi() {
 
   outletsSyncPromise = (async () => {
     try {
-      const cachedOutlets = readDemoOutlets();
-      const hasBootstrapped =
-        window.localStorage.getItem(DEMO_OUTLETS_API_BOOTSTRAP_KEY) === "true";
-
       const response = await fetch("/api/outlets", { cache: "no-store" });
-      if (!response.ok) return cachedOutlets;
+      if (!response.ok) return readDemoOutlets();
 
       const payload = (await response.json()) as { outlets?: DemoStoredOutlet[] };
       const apiOutlets = Array.isArray(payload.outlets)
         ? normalizeDemoOutlets(payload.outlets)
         : [];
 
-      if (cachedOutlets.length > 0 && !hasBootstrapped) {
-        await pushDemoOutletsToApi(cachedOutlets);
-        window.localStorage.setItem(DEMO_OUTLETS_API_BOOTSTRAP_KEY, "true");
-        writeDemoOutletsCache(cachedOutlets);
-        return cachedOutlets;
-      }
-
-      if (apiOutlets.length > 0) {
-        window.localStorage.setItem(DEMO_OUTLETS_API_BOOTSTRAP_KEY, "true");
-        writeDemoOutletsCache(apiOutlets);
-        return apiOutlets;
-      }
-
-      window.localStorage.setItem(DEMO_OUTLETS_API_BOOTSTRAP_KEY, "true");
-      return cachedOutlets;
+      writeDemoOutletsCache(apiOutlets);
+      return apiOutlets;
     } catch {
       return readDemoOutlets();
     } finally {

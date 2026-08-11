@@ -19,13 +19,7 @@ import {
   syncDemoAttendanceRecordsFromApi,
   writeDemoAttendanceRecords,
 } from "./demo-attendance-storage";
-import {
-  DEMO_OUTLETS_CHANGED_EVENT,
-  DEMO_OUTLETS_STORAGE_KEY,
-  readDemoOutlets,
-  syncDemoOutletsFromApi,
-  writeDemoOutlets,
-} from "./demo-outlet-storage";
+import { writeDemoOutlets } from "./demo-outlet-storage";
 
 type ShiftKey = "shift1" | "shift2";
 type AttendanceStatus = "Tepat waktu" | "Terlambat" | "Ditolak";
@@ -184,144 +178,13 @@ const ADMIN_NAV_GROUPS: Array<{
   },
 ];
 
-const outletsSeed: Outlet[] = [
-  {
-    id: "outlet-1",
-    regionId: "region-1",
-    name: "Outlet Sudirman",
-    address: "Jl. Jend. Sudirman, Jakarta",
-    latitude: "-6.2088",
-    longitude: "106.8456",
-    radius: 120,
-    timezone: "Asia/Jakarta",
-    status: "Aktif",
-    shifts: {
-      shift1: { name: "Pagi", start: "08:00", end: "16:00" },
-      shift2: { name: "Sore", start: "14:00", end: "22:00" },
-    },
-  },
-  {
-    id: "outlet-2",
-    regionId: "region-2",
-    name: "Outlet Bandung",
-    address: "Jl. Asia Afrika, Bandung",
-    latitude: "-6.9219",
-    longitude: "107.6071",
-    radius: 100,
-    timezone: "Asia/Jakarta",
-    status: "Aktif",
-    shifts: {
-      shift1: { name: "Pagi", start: "07:30", end: "15:30" },
-      shift2: { name: "Malam", start: "15:00", end: "23:00" },
-    },
-  },
-  {
-    id: "outlet-3",
-    regionId: "region-3",
-    name: "Outlet Bekasi",
-    address: "Jl. Ahmad Yani, Bekasi",
-    latitude: "-6.2383",
-    longitude: "106.9756",
-    radius: 90,
-    timezone: "Asia/Jakarta",
-    status: "Aktif",
-    shifts: {
-      shift1: { name: "Pagi", start: "09:00", end: "17:00" },
-      shift2: { name: "Sore", start: "16:00", end: "00:00" },
-    },
-  },
-  {
-    id: "outlet-4",
-    regionId: "region-3",
-    name: "Outlet Depok",
-    address: "Jl. Margonda Raya, Depok",
-    latitude: "-6.4025",
-    longitude: "106.7942",
-    radius: 110,
-    timezone: "Asia/Jakarta",
-    status: "Aktif",
-    shifts: {
-      shift1: { name: "Pagi", start: "08:30", end: "16:30" },
-      shift2: { name: "Malam", start: "18:00", end: "02:00" },
-    },
-  },
-  {
-    id: "outlet-5",
-    regionId: "region-4",
-    name: "Outlet Tangerang",
-    address: "Jl. BSD Raya, Tangerang",
-    latitude: "-6.3016",
-    longitude: "106.6527",
-    radius: 130,
-    timezone: "Asia/Jakarta",
-    status: "Aktif",
-    shifts: {
-      shift1: { name: "Pagi", start: "07:00", end: "15:00" },
-      shift2: { name: "Sore", start: "13:00", end: "21:00" },
-    },
-  },
-];
+const outletsSeed: Outlet[] = [];
 
-const regionsSeed: Region[] = [
-  { id: "region-1", code: "JKT", dailyBaseSalary: 150000, name: "Jakarta", status: "Aktif" },
-  { id: "region-2", code: "BDG", dailyBaseSalary: 130000, name: "Bandung", status: "Aktif" },
-  { id: "region-3", code: "BODETABEK", dailyBaseSalary: 140000, name: "Bodetabek", status: "Aktif" },
-  { id: "region-4", code: "TNG", dailyBaseSalary: 135000, name: "Tangerang", status: "Aktif" },
-];
+const regionsSeed: Region[] = [];
 
-const positionsSeed: Position[] = [
-  { id: "position-1", name: "Kasir", status: "Aktif" },
-  { id: "position-2", name: "Supervisor", status: "Aktif" },
-  { id: "position-3", name: "Barista", status: "Aktif" },
-  { id: "position-4", name: "Crew", status: "Aktif" },
-];
+const positionsSeed: Position[] = [];
 
-const employeesSeed: Employee[] = [
-  {
-    id: "emp-1",
-    name: "Dina Prameswari",
-    code: "1001",
-    birthDate: "14/05/1998",
-    outletId: "outlet-1",
-    shiftKey: "shift1",
-    position: "Kasir",
-    status: "Aktif",
-    faceEnrollment: "Terdaftar",
-  },
-  {
-    id: "emp-2",
-    name: "Rafi Nugraha",
-    code: "1002",
-    birthDate: "22/11/1994",
-    outletId: "outlet-2",
-    shiftKey: "shift2",
-    position: "Supervisor",
-    status: "Aktif",
-    faceEnrollment: "Terdaftar",
-  },
-  {
-    id: "emp-3",
-    name: "Maya Lestari",
-    code: "1003",
-    birthDate: "03/02/2000",
-    outletId: "outlet-3",
-    shiftKey: "shift1",
-    position: "Barista",
-    status: "Aktif",
-    faceEnrollment: "Belum",
-  },
-  {
-    id: "emp-4",
-    name: "Bima Pratama",
-    code: "1004",
-    birthDate: "19/08/1996",
-    outletId: "outlet-4",
-    shiftKey: "shift2",
-    position: "Crew",
-    status: "Cuti",
-    faceEnrollment: "Terdaftar",
-  },
-];
+const employeesSeed: Employee[] = [];
 
 const adminsSeed: Admin[] = [
   {
@@ -332,22 +195,9 @@ const adminsSeed: Admin[] = [
     outletScope: "Semua outlet",
     status: "Aktif",
   },
-  {
-    id: "adm-2",
-    name: "Manager Sudirman",
-    email: "sudirman@attendance.local",
-    role: "Outlet Manager",
-    outletScope: "Outlet Sudirman",
-    status: "Aktif",
-  },
 ];
 
-const penaltiesSeed: PenaltyRule[] = [
-  { id: "pen-1", label: "Toleransi", fromMinute: 1, toMinute: 10, deduction: 0 },
-  { id: "pen-2", label: "Telat ringan", fromMinute: 11, toMinute: 30, deduction: 10000 },
-  { id: "pen-3", label: "Telat sedang", fromMinute: 31, toMinute: 60, deduction: 25000 },
-  { id: "pen-4", label: "Telat berat", fromMinute: 61, toMinute: 240, deduction: 50000 },
-];
+const penaltiesSeed: PenaltyRule[] = [];
 
 const attendanceSeed: AttendanceRecord[] = [];
 
@@ -357,7 +207,7 @@ const emptyEmployee: Omit<Employee, "id"> = {
   birthDate: "",
   outletId: "outlet-1",
   shiftKey: "shift1",
-  position: "Kasir",
+  position: "",
   status: "Aktif",
   faceEnrollment: "Belum",
 };
@@ -735,48 +585,6 @@ function storedDemoRecordsForAdmin() {
   }));
 }
 
-function outletNameKey(name: string) {
-  return name.trim().toLowerCase();
-}
-
-function storedDemoOutletsForAdmin() {
-  const storedOutlets = readDemoOutlets();
-  if (storedOutlets.length === 0) return outletsSeed;
-
-  const seedIds = new Set(outletsSeed.map((outlet) => outlet.id));
-  const seedNames = new Set(outletsSeed.map((outlet) => outletNameKey(outlet.name)));
-  const storedOutletsById = new Map(storedOutlets.map((outlet) => [outlet.id, outlet]));
-  const mergedSeedOutlets = outletsSeed.map((seedOutlet) => {
-    const storedOutlet = storedOutletsById.get(seedOutlet.id);
-    return storedOutlet
-      ? {
-          ...seedOutlet,
-          ...storedOutlet,
-          radius: Number.isFinite(storedOutlet.radius)
-            ? storedOutlet.radius
-            : seedOutlet.radius,
-          regionId: storedOutlet.regionId ?? seedOutlet.regionId,
-          shifts: (storedOutlet.shifts as Record<ShiftKey, Shift> | undefined) ?? seedOutlet.shifts,
-          status: storedOutlet.status === "Nonaktif" ? "Nonaktif" : "Aktif",
-          timezone: storedOutlet.timezone ?? seedOutlet.timezone,
-        }
-      : seedOutlet;
-  });
-  const customOutlets = storedOutlets
-    .filter((outlet) => !seedIds.has(outlet.id))
-    .filter((outlet) => !seedNames.has(outletNameKey(outlet.name)))
-    .map((outlet) => ({
-      ...emptyOutlet,
-      ...outlet,
-      radius: Number.isFinite(outlet.radius) ? outlet.radius : emptyOutlet.radius,
-      regionId: outlet.regionId ?? emptyOutlet.regionId,
-      shifts: (outlet.shifts as Record<ShiftKey, Shift> | undefined) ?? emptyOutlet.shifts,
-      status: outlet.status === "Nonaktif" ? "Nonaktif" : "Aktif",
-      timezone: outlet.timezone ?? emptyOutlet.timezone,
-    }));
-  return [...mergedSeedOutlets, ...customOutlets];
-}
-
 function persistDemoOutlets(outlets: Outlet[]) {
   writeDemoOutlets(
     outlets.map((outlet) => ({
@@ -797,6 +605,7 @@ function persistDemoOutlets(outlets: Outlet[]) {
 type AdminMasterPayload = {
   admins: Admin[];
   employees: Employee[];
+  outlets: Outlet[];
   penalties: PenaltyRule[];
   positions: Position[];
   regions: Region[];
@@ -915,10 +724,35 @@ export function AttendanceApp({
     () => positions.filter((position) => position.status === "Aktif"),
     [positions],
   );
+  const activeEmployees = useMemo(
+    () => employees.filter((employee) => employee.status !== "Nonaktif"),
+    [employees],
+  );
+  const activeAdmins = useMemo(
+    () => admins.filter((admin) => admin.status === "Aktif"),
+    [admins],
+  );
+  const activeEmployeeIds = useMemo(
+    () => new Set(activeEmployees.map((employee) => employee.id)),
+    [activeEmployees],
+  );
+  const activeOutletIds = useMemo(
+    () => new Set(activeOutlets.map((outlet) => outlet.id)),
+    [activeOutlets],
+  );
+  const visibleAttendance = useMemo(
+    () =>
+      attendance.filter(
+        (record) =>
+          activeEmployeeIds.has(record.employeeId) &&
+          activeOutletIds.has(record.outletId),
+      ),
+    [activeEmployeeIds, activeOutletIds, attendance],
+  );
   const activeReportOutletId = activeOutlets.some((outlet) => outlet.id === reportOutletId)
     ? reportOutletId
     : activeOutlets[0]?.id ?? reportOutletId;
-  const selectedEmployee = employees.find((item) => item.id === selectedEmployeeId);
+  const selectedEmployee = activeEmployees.find((item) => item.id === selectedEmployeeId);
   const selectedOutlet = activeOutlets.find(
     (item) => item.id === selectedEmployee?.outletId,
   );
@@ -965,21 +799,21 @@ export function AttendanceApp({
   );
 
   const metrics = useMemo(() => {
-    const today = attendance.filter((item) => item.type === "Masuk");
+    const today = visibleAttendance.filter((item) => item.type === "Masuk");
     return {
       present: today.filter((item) => item.status !== "Ditolak").length,
       late: today.filter((item) => item.status === "Terlambat").length,
       rejected: today.filter((item) => item.status === "Ditolak").length,
       deduction: today.reduce((sum, item) => sum + item.deduction, 0),
     };
-  }, [attendance]);
+  }, [visibleAttendance]);
 
   const outletSummary = useMemo(() => {
-    return outlets.map((outlet) => {
-      const outletEmployees = employees.filter(
+    return activeOutlets.map((outlet) => {
+      const outletEmployees = activeEmployees.filter(
         (employee) => employee.outletId === outlet.id && employee.status === "Aktif",
       );
-      const records = attendance.filter((item) => item.outletId === outlet.id);
+      const records = visibleAttendance.filter((item) => item.outletId === outlet.id);
       return {
         ...outlet,
         employees: outletEmployees.length,
@@ -987,7 +821,7 @@ export function AttendanceApp({
         rejected: records.filter((item) => item.status === "Ditolak").length,
       };
     });
-  }, [attendance, employees, outlets]);
+  }, [activeEmployees, activeOutlets, visibleAttendance]);
 
   useEffect(() => {
     return () => {
@@ -1003,6 +837,7 @@ export function AttendanceApp({
 
       setEmployees(payload.employees);
       setAdmins(payload.admins);
+      setOutlets(payload.outlets ?? outletsSeed);
       setPenalties(payload.penalties);
       setPositions(payload.positions ?? positionsSeed);
       setRegions(payload.regions ?? regionsSeed);
@@ -1010,27 +845,6 @@ export function AttendanceApp({
 
     return () => {
       isActive = false;
-    };
-  }, []);
-
-  useEffect(() => {
-    function syncDemoOutlets() {
-      setOutlets(storedDemoOutletsForAdmin());
-    }
-
-    function handleStorage(event: StorageEvent) {
-      if (event.key && event.key !== DEMO_OUTLETS_STORAGE_KEY) return;
-      syncDemoOutlets();
-    }
-
-    const syncTimer = window.setTimeout(syncDemoOutlets, 0);
-    void syncDemoOutletsFromApi().then(syncDemoOutlets);
-    window.addEventListener("storage", handleStorage);
-    window.addEventListener(DEMO_OUTLETS_CHANGED_EVENT, syncDemoOutlets);
-    return () => {
-      window.clearTimeout(syncTimer);
-      window.removeEventListener("storage", handleStorage);
-      window.removeEventListener(DEMO_OUTLETS_CHANGED_EVENT, syncDemoOutlets);
     };
   }, []);
 
@@ -1305,7 +1119,7 @@ export function AttendanceApp({
       position:
         employeeDraft.position.trim() ||
         activePositions[0]?.name ||
-        positionsSeed[0].name,
+        "Karyawan",
     };
     const nextEmployees = editingEmployee
       ? employees.map((item) =>
@@ -1389,11 +1203,13 @@ export function AttendanceApp({
       );
       setOutlets(nextOutlets);
       persistDemoOutlets(nextOutlets);
+      void pushAdminMasterToApi({ outlets: nextOutlets });
       setEditingOutlet(null);
     } else {
       const nextOutlets = [{ ...outletDraft, id: nextId("outlet") }, ...outlets];
       setOutlets(nextOutlets);
       persistDemoOutlets(nextOutlets);
+      void pushAdminMasterToApi({ outlets: nextOutlets });
     }
     setOutletDraft(emptyOutlet);
     setCrudModal(null);
@@ -1614,7 +1430,7 @@ export function AttendanceApp({
       ...emptyEmployee,
       code: nextEmployeeCode(employees),
       outletId: activeOutlets[0]?.id ?? emptyEmployee.outletId,
-      position: activePositions[0]?.name ?? positionsSeed[0].name,
+      position: activePositions[0]?.name ?? "Karyawan",
     });
     setCrudModal({ type: "employee", mode: "create" });
   }
@@ -1628,7 +1444,10 @@ export function AttendanceApp({
       return;
     }
     setEditingOutlet(null);
-    setOutletDraft(emptyOutlet);
+    setOutletDraft({
+      ...emptyOutlet,
+      regionId: activeRegions[0]?.id ?? "",
+    });
     setCrudModal({ type: "outlet", mode: "create" });
   }
 
@@ -1725,6 +1544,7 @@ export function AttendanceApp({
       setOutlets(nextOutlets);
       if (reportOutletId === crudModal.id) setReportOutletId(nextActiveOutletId);
       persistDemoOutlets(nextOutlets);
+      void pushAdminMasterToApi({ outlets: nextOutlets });
     }
     if (crudModal.entity === "region") {
       const nextRegions = regions.map((item) =>
@@ -1741,7 +1561,7 @@ export function AttendanceApp({
       );
       setRegions(nextRegions);
       setOutlets(nextOutlets);
-      void pushAdminMasterToApi({ regions: nextRegions });
+      void pushAdminMasterToApi({ outlets: nextOutlets, regions: nextRegions });
       persistDemoOutlets(nextOutlets);
     }
     if (crudModal.entity === "position") {
@@ -1875,8 +1695,8 @@ export function AttendanceApp({
 
         {activeTab === "dashboard" ? (
           <Dashboard
-            attendance={attendance}
-            employees={employees}
+            attendance={visibleAttendance}
+            employees={activeEmployees}
             metrics={metrics}
             outlets={outletSummary}
           />
@@ -1885,11 +1705,11 @@ export function AttendanceApp({
         {activeTab === "laporan" ? (
           <AttendanceReport
             activeOutlets={activeOutlets}
-            attendance={attendance}
-            employees={employees}
+            attendance={visibleAttendance}
+            employees={activeEmployees}
             onEditAttendanceDay={openAttendanceEditModal}
-            outlets={outlets}
-            regions={regions}
+            outlets={activeOutlets}
+            regions={activeRegions}
             reportEmployeeDetailId={reportEmployeeDetailId}
             reportOutletId={activeReportOutletId}
             reportSheet={reportSheet}
@@ -1922,7 +1742,7 @@ export function AttendanceApp({
                       setLocationCheck(null);
                     }}
                   >
-                    {employees.map((employee) => (
+                    {activeEmployees.map((employee) => (
                       <option key={employee.id} value={employee.id}>
                         {employee.code} - {employee.name}
                       </option>
@@ -2002,9 +1822,9 @@ export function AttendanceApp({
               </button>
             </div>
             <AttendanceTable
-              attendance={attendance}
-              employees={employees}
-              outlets={outlets}
+              attendance={visibleAttendance}
+              employees={activeEmployees}
+              outlets={activeOutlets}
               title="Log absensi terbaru"
             />
           </section>
@@ -2032,8 +1852,8 @@ export function AttendanceApp({
                     </tr>
                   </thead>
                   <tbody>
-                    {employees.map((employee) => {
-                      const outlet = outlets.find((item) => item.id === employee.outletId);
+                    {activeEmployees.map((employee) => {
+                      const outlet = activeOutlets.find((item) => item.id === employee.outletId);
                       return (
                         <tr key={employee.id}>
                           <td>
@@ -2104,7 +1924,6 @@ export function AttendanceApp({
                         <tr key={region.id}>
                           <td>
                             <strong>{region.name}</strong>
-                            <small>Area operasional outlet</small>
                           </td>
                           <td>{region.code}</td>
                           <td>{currency(region.dailyBaseSalary)}</td>
@@ -2161,13 +1980,14 @@ export function AttendanceApp({
                   <tbody>
                     {activePositions.map((position) => {
                       const employeeCount = employees.filter(
-                        (employee) => employee.position === position.name,
+                        (employee) =>
+                          employee.position === position.name &&
+                          employee.status !== "Nonaktif",
                       ).length;
                       return (
                         <tr key={position.id}>
                           <td>
                             <strong>{position.name}</strong>
-                            <small>Dipakai sebagai pilihan posisi karyawan</small>
                           </td>
                           <td>{employeeCount} karyawan</td>
                           <td>
@@ -2276,7 +2096,7 @@ export function AttendanceApp({
                     </tr>
                   </thead>
                   <tbody>
-                    {admins.map((admin) => (
+                    {activeAdmins.map((admin) => (
                       <tr key={admin.id}>
                         <td>
                           <strong>{admin.name}</strong>
@@ -2871,7 +2691,7 @@ export function AttendanceApp({
                 }
               >
                 <option>Semua outlet</option>
-                {outlets.map((outlet) => (
+                {activeOutlets.map((outlet) => (
                   <option key={outlet.id}>{outlet.name}</option>
                 ))}
               </select>

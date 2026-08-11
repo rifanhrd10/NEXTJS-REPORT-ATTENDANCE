@@ -147,6 +147,7 @@ test("attendance app includes requested product modules", async () => {
   assert.match(app, /writeDemoAttendanceRecord/);
   assert.match(app, /writeDemoAttendanceRecords/);
   assert.match(attendanceStorage, /writeDemoAttendanceRecords/);
+  assert.match(attendanceStorage, /lightweightAttendanceRecord/);
   assert.match(attendanceStorage, /LEGACY_DEMO_ATTENDANCE_RECORD_IDS/);
   assert.match(attendanceStorage, /att-1/);
   assert.match(app, /const attendanceSeed: AttendanceRecord\[\] = \[\]/);
@@ -249,7 +250,7 @@ test("server-renders the standalone mobile attendance page", async () => {
   assert.match(mobileApp, /locationSnapshot/);
   assert.doesNotMatch(mobileApp, /coordinateLabel/);
   assert.match(mobileApp, /captureFacePhoto/);
-  assert.match(mobileApp, /canvas\.toDataURL\("image\/jpeg", 0\.72\)/);
+  assert.match(mobileApp, /canvas\.toDataURL\("image\/jpeg", 0\.5\)/);
   assert.match(mobileApp, /facePhoto/);
   assert.match(mobileApp, /submittedFacePhoto/);
   assert.match(mobileApp, /submittedLocation/);
@@ -270,8 +271,10 @@ test("server-renders the standalone mobile attendance page", async () => {
   assert.match(mobileApp, /attendanceTimeLabel/);
   assert.match(mobileApp, /liveClockLabel/);
   assert.match(mobileApp, /scanDateLabel/);
-  assert.match(mobileApp, /currentTimeLabel/);
-  assert.match(mobileApp, /currentDateLabel/);
+  assert.match(mobileApp, /LiveClockLabel/);
+  assert.match(mobileApp, /LiveScanTime/);
+  assert.doesNotMatch(mobileApp, /setCurrentTime/);
+  assert.match(mobileApp, /60000/);
   assert.match(mobileApp, /mobile-scan-time/);
   assert.match(mobileApp, /Jam Saat Ini/);
   assert.match(mobileApp, /checkInAt/);

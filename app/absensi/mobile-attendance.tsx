@@ -254,12 +254,38 @@ function MobileAppHeader({
   );
 }
 
+function LiveClockLabel() {
+  const [time, setTime] = useState(() => new Date());
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setTime(new Date()), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  return <>{liveClockLabel(time)}</>;
+}
+
+function LiveScanTime() {
+  const [time, setTime] = useState(() => new Date());
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setTime(new Date()), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  return (
+    <>
+      <strong>{liveClockLabel(time)}</strong>
+      <span>{scanDateLabel(time)}</span>
+    </>
+  );
+}
+
 export function MobileAttendance() {
   const [step, setStep] = useState<MobileStep>("login");
   const [employeeCode, setEmployeeCode] = useState(employeeProfile.code);
   const [birthDate, setBirthDate] = useState(employeeProfile.birthDate);
   const [loginError, setLoginError] = useState("");
-  const [currentTime, setCurrentTime] = useState(() => new Date());
   const [workDate, setWorkDate] = useState(() => workDateKey());
   const [mode, setMode] = useState<AttendanceMode>("Masuk");
   const [attendancePhase, setAttendancePhase] =
@@ -297,8 +323,6 @@ export function MobileAttendance() {
         ? "Sudah absen masuk, lanjut absen pulang"
         : "Absensi hari ini sudah lengkap";
   const attendanceTimeLabel = `Masuk ${clockLabel(checkInAt)} - Pulang ${clockLabel(checkOutAt)}`;
-  const currentTimeLabel = liveClockLabel(currentTime);
-  const currentDateLabel = scanDateLabel(currentTime);
   const attendanceRows = [
     {
       date: compactDateLabel(),
@@ -368,10 +392,11 @@ export function MobileAttendance() {
 
   useEffect(() => {
     const clockTimer = window.setInterval(() => {
-      const nextTime = new Date();
-      setCurrentTime(nextTime);
-      setWorkDate(workDateKey(nextTime));
-    }, 1000);
+      const nextWorkDate = workDateKey();
+      setWorkDate((currentWorkDate) =>
+        currentWorkDate === nextWorkDate ? currentWorkDate : nextWorkDate,
+      );
+    }, 60000);
 
     return () => window.clearInterval(clockTimer);
   }, []);
@@ -611,7 +636,7 @@ export function MobileAttendance() {
     if (!video || !video.videoWidth || !video.videoHeight) return "";
 
     const canvas = document.createElement("canvas");
-    const size = 360;
+    const size = 240;
     const sourceSize = Math.min(video.videoWidth, video.videoHeight);
     const sourceX = (video.videoWidth - sourceSize) / 2;
     const sourceY = (video.videoHeight - sourceSize) / 2;
@@ -634,7 +659,7 @@ export function MobileAttendance() {
       size,
     );
 
-    return canvas.toDataURL("image/jpeg", 0.72);
+    return canvas.toDataURL("image/jpeg", 0.5);
   }
 
   function submitAttendance() {
@@ -844,7 +869,9 @@ export function MobileAttendance() {
               <h2>{outletProfile.name}</h2>
               <div className="mobile-current-time">
                 <small>Jam Saat Ini</small>
-                <strong>{currentTimeLabel}</strong>
+                <strong>
+                  <LiveClockLabel />
+                </strong>
               </div>
               <p>{phaseLabel}</p>
               <div className="mobile-attendance-time">
@@ -933,8 +960,7 @@ export function MobileAttendance() {
               ))}
             </div>
             <div className="mobile-scan-time">
-              <strong>{currentTimeLabel}</strong>
-              <span>{currentDateLabel}</span>
+              <LiveScanTime />
             </div>
             <div className="mobile-camera">
               <video ref={videoRef} autoPlay muted playsInline />

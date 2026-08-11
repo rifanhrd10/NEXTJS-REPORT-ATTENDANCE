@@ -1,7 +1,5 @@
 export const DEMO_ATTENDANCE_STORAGE_KEY = "attendance-control-demo-records";
 export const DEMO_ATTENDANCE_CHANGED_EVENT = "attendance-control-demo-records-changed";
-const DEMO_ATTENDANCE_API_BOOTSTRAP_KEY =
-  "attendance-control-demo-records-api-bootstrapped";
 const LEGACY_DEMO_ATTENDANCE_RECORD_IDS = new Set(["att-1", "att-2", "att-3"]);
 let attendanceSyncPromise: Promise<DemoAttendanceRecord[]> | null = null;
 
@@ -28,6 +26,16 @@ export type DemoAttendanceRecord = {
   deleted?: boolean;
 };
 
+function lightweightAttendanceRecord(record: DemoAttendanceRecord) {
+  const lightweightRecord = { ...record };
+  delete lightweightRecord.facePhoto;
+  return lightweightRecord;
+}
+
+function lightweightAttendanceRecords(records: DemoAttendanceRecord[]) {
+  return records.map(lightweightAttendanceRecord);
+}
+
 export function readDemoAttendanceRecords() {
   if (typeof window === "undefined") return [];
 
@@ -35,11 +43,24 @@ export function readDemoAttendanceRecords() {
     const rawRecords = window.localStorage.getItem(DEMO_ATTENDANCE_STORAGE_KEY);
     if (!rawRecords) return [];
     const records = JSON.parse(rawRecords);
-    return Array.isArray(records)
-      ? (records as DemoAttendanceRecord[]).filter(
-          (record) => !LEGACY_DEMO_ATTENDANCE_RECORD_IDS.has(record.id),
-        )
-      : [];
+    if (!Array.isArray(records)) return [];
+
+    const parsedRecords = records as DemoAttendanceRecord[];
+    const hadStoredPhotos = parsedRecords.some(
+      (record) => typeof record.facePhoto === "string" && record.facePhoto.length > 0,
+    );
+    const normalizedRecords = parsedRecords
+      .filter((record) => !LEGACY_DEMO_ATTENDANCE_RECORD_IDS.has(record.id))
+      .map(lightweightAttendanceRecord);
+
+    if (hadStoredPhotos) {
+      window.localStorage.setItem(
+        DEMO_ATTENDANCE_STORAGE_KEY,
+        JSON.stringify(normalizedRecords),
+      );
+    }
+
+    return normalizedRecords;
   } catch {
     return [];
   }
@@ -61,7 +82,7 @@ export function writeDemoAttendanceRecord(record: DemoAttendanceRecord) {
 
   const records = readDemoAttendanceRecords();
   const nextRecords = [
-    record,
+    lightweightAttendanceRecord(record),
     ...records.filter((item) => item.id !== record.id),
   ];
   window.localStorage.setItem(
@@ -77,7 +98,7 @@ export function writeDemoAttendanceRecords(records: DemoAttendanceRecord[]) {
 
   window.localStorage.setItem(
     DEMO_ATTENDANCE_STORAGE_KEY,
-    JSON.stringify(records),
+    JSON.stringify(lightweightAttendanceRecords(records)),
   );
   void pushDemoAttendanceRecordsToApi(records);
   window.dispatchEvent(new Event(DEMO_ATTENDANCE_CHANGED_EVENT));
@@ -88,7 +109,7 @@ function writeDemoAttendanceCache(records: DemoAttendanceRecord[]) {
 
   window.localStorage.setItem(
     DEMO_ATTENDANCE_STORAGE_KEY,
-    JSON.stringify(records),
+    JSON.stringify(lightweightAttendanceRecords(records)),
   );
   window.dispatchEvent(new Event(DEMO_ATTENDANCE_CHANGED_EVENT));
 }
@@ -114,24 +135,14 @@ export async function syncDemoAttendanceRecordsFromApi() {
 
   attendanceSyncPromise = (async () => {
     try {
-      const cachedRecords = readDemoAttendanceRecords();
       const response = await fetch("/api/attendance", { cache: "no-store" });
-      if (!response.ok) return cachedRecords;
+      if (!response.ok) return readDemoAttendanceRecords();
 
       const payload = (await response.json()) as {
         records?: DemoAttendanceRecord[];
       };
       const apiRecords = Array.isArray(payload.records) ? payload.records : [];
-      const hasBootstrapped =
-        window.localStorage.getItem(DEMO_ATTENDANCE_API_BOOTSTRAP_KEY) === "true";
 
-      if (apiRecords.length === 0 && cachedRecords.length > 0 && !hasBootstrapped) {
-        await pushDemoAttendanceRecordsToApi(cachedRecords);
-        window.localStorage.setItem(DEMO_ATTENDANCE_API_BOOTSTRAP_KEY, "true");
-        return cachedRecords;
-      }
-
-      window.localStorage.setItem(DEMO_ATTENDANCE_API_BOOTSTRAP_KEY, "true");
       writeDemoAttendanceCache(apiRecords);
       return apiRecords;
     } catch {

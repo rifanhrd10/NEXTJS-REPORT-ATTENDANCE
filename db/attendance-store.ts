@@ -176,6 +176,8 @@ type PenaltyRuleRow = {
   deduction: number;
 };
 
+let schemaReadyPromise: Promise<void> | null = null;
+
 const defaultOutlets: ApiOutlet[] = [];
 
 const defaultRegions: ApiRegion[] = [];
@@ -358,9 +360,27 @@ function mapPenaltyRuleRow(row: PenaltyRuleRow): ApiPenaltyRule {
 }
 
 export async function ensureAttendanceSchema() {
+  if (schemaReadyPromise) return schemaReadyPromise;
+
+  schemaReadyPromise = initializeAttendanceSchema().catch((error) => {
+    schemaReadyPromise = null;
+    throw error;
+  });
+
+  return schemaReadyPromise;
+}
+
+async function initializeAttendanceSchema() {
   const db = await getD1();
 
   await db.batch([
+    db.prepare(`
+      CREATE TABLE IF NOT EXISTS app_meta (
+        key TEXT PRIMARY KEY,
+        value TEXT NOT NULL,
+        updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+      )
+    `),
     db.prepare(`
       CREATE TABLE IF NOT EXISTS regions (
         id TEXT PRIMARY KEY,
@@ -531,6 +551,11 @@ async function seedDefaultRows() {
 
 async function hideDefaultSampleRows() {
   const db = await getD1();
+  const cleanupMeta = await db
+    .prepare("SELECT value FROM app_meta WHERE key = 'default_sample_cleanup_v1'")
+    .first<{ value: string }>();
+
+  if (cleanupMeta?.value === "done") return;
 
   await db.batch([
     db.prepare(
@@ -598,6 +623,15 @@ async function hideDefaultSampleRows() {
     ),
     db.prepare(
       "DELETE FROM penalty_rules WHERE id = 'pen-4' AND label = 'Telat berat' AND from_minute = 61 AND to_minute = 240 AND deduction = 50000",
+    ),
+    db.prepare(
+      `
+        INSERT INTO app_meta (key, value, updated_at)
+        VALUES ('default_sample_cleanup_v1', 'done', CURRENT_TIMESTAMP)
+        ON CONFLICT(key) DO UPDATE SET
+          value = excluded.value,
+          updated_at = CURRENT_TIMESTAMP
+      `,
     ),
   ]);
 }

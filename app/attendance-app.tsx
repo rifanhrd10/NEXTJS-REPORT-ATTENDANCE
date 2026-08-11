@@ -693,7 +693,9 @@ export function AttendanceApp({
   const [crudModal, setCrudModal] = useState<CrudModal>(null);
   const [selectedEmployeeId, setSelectedEmployeeId] = useState("emp-1");
   const [reportSheet, setReportSheet] =
-    useState<AdminReportSheet>(initialReportSheet);
+    useState<AdminReportSheet>(
+      initialReportSheet === "outlet" ? "employee" : initialReportSheet,
+    );
   const [reportEmployeeDetailId, setReportEmployeeDetailId] = useState<string | null>(
     initialReportEmployeeDetailId,
   );
@@ -3199,6 +3201,7 @@ function AttendanceReport({
 
   const selectedSalaryRow =
     salaryRows.find((row) => row.employee.id === selectedSalaryEmployeeId) ?? null;
+  const showOutletReport = false;
 
   return (
     <section className="content-grid">
@@ -3214,17 +3217,6 @@ function AttendanceReport({
             type="button"
           >
             Karyawan
-          </button>
-          <button
-            className={reportSheet === "outlet" ? "sheet-tab active" : "sheet-tab"}
-            onClick={() => {
-              setReportSheet("outlet");
-              setReportEmployeeDetailId(null);
-              setSelectedSalaryEmployeeId(null);
-            }}
-            type="button"
-          >
-            Outlet
           </button>
           <button
             className={reportSheet === "salary" ? "sheet-tab active" : "sheet-tab"}
@@ -3352,7 +3344,7 @@ function AttendanceReport({
         </DataPanel>
       ) : null}
 
-      {reportSheet === "outlet" ? (
+      {showOutletReport && reportSheet === "outlet" ? (
         <>
           <DataPanel title="Filter sheet outlet">
             <div className="report-filter">

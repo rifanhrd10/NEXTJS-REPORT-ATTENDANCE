@@ -3202,7 +3202,7 @@ function AttendanceReport({
 
   return (
     <section className="content-grid">
-      <DataPanel title="Workbook laporan absensi">
+      <section className="panel report-nav-panel" aria-label="Navigasi laporan absensi">
         <div className="sheet-tabs" role="tablist" aria-label="Sheet laporan absensi">
           <button
             className={reportSheet === "employee" ? "sheet-tab active" : "sheet-tab"}
@@ -3213,7 +3213,7 @@ function AttendanceReport({
             }}
             type="button"
           >
-            Sheet 1 · Karyawan
+            Karyawan
           </button>
           <button
             className={reportSheet === "outlet" ? "sheet-tab active" : "sheet-tab"}
@@ -3224,7 +3224,7 @@ function AttendanceReport({
             }}
             type="button"
           >
-            Sheet 2 · Outlet
+            Outlet
           </button>
           <button
             className={reportSheet === "salary" ? "sheet-tab active" : "sheet-tab"}
@@ -3234,13 +3234,13 @@ function AttendanceReport({
             }}
             type="button"
           >
-            Sheet 3 · Gaji
+            Gaji
           </button>
         </div>
-      </DataPanel>
+      </section>
 
       {reportSheet === "employee" && !reportEmployeeDetailId ? (
-        <DataPanel title="Sheet karyawan">
+        <DataPanel title="Daftar karyawan">
           <div className="table-wrap">
             <table className="employee-report-table">
               <thead>
@@ -3372,7 +3372,7 @@ function AttendanceReport({
             </div>
           </DataPanel>
 
-          <DataPanel title="Laporan per outlet">
+          <DataPanel title="Laporan outlet">
             <div className="table-wrap">
               <table className="report-table">
                 <thead>

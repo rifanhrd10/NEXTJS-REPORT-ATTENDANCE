@@ -423,6 +423,14 @@ function currency(value: number) {
   }).format(value);
 }
 
+function rupiahInputValue(value: number) {
+  return `Rp ${new Intl.NumberFormat("id-ID").format(Number(value) || 0)}`;
+}
+
+function parseRupiahInput(value: string) {
+  return Number(value.replace(/\D/g, "")) || 0;
+}
+
 function timeLabel(value: string) {
   return new Intl.DateTimeFormat("id-ID", {
     dateStyle: "medium",
@@ -2734,13 +2742,12 @@ export function AttendanceApp({
               Gaji pokok harian
               <input
                 required
-                min={0}
-                type="number"
-                value={regionDraft.dailyBaseSalary}
+                inputMode="numeric"
+                value={rupiahInputValue(regionDraft.dailyBaseSalary)}
                 onChange={(event) =>
                   setRegionDraft({
                     ...regionDraft,
-                    dailyBaseSalary: Number(event.target.value),
+                    dailyBaseSalary: parseRupiahInput(event.target.value),
                   })
                 }
               />
@@ -2944,12 +2951,12 @@ export function AttendanceApp({
               Potongan rupiah
               <input
                 required
-                type="number"
-                value={penaltyDraft.deduction}
+                inputMode="numeric"
+                value={rupiahInputValue(penaltyDraft.deduction)}
                 onChange={(event) =>
                   setPenaltyDraft({
                     ...penaltyDraft,
-                    deduction: Number(event.target.value),
+                    deduction: parseRupiahInput(event.target.value),
                   })
                 }
               />

@@ -90,6 +90,7 @@ test("attendance app includes requested product modules", async () => {
   assert.match(app, /Kode login otomatis/);
   assert.match(app, /Master posisi/);
   assert.match(app, /Tanggal lahir/);
+  assert.doesNotMatch(app, /<label>\s*Enrollment wajah/);
   assert.doesNotMatch(app, /14\/05\/1998/);
   assert.match(app, /DEMO_ATTENDANCE_STORAGE_KEY/);
   assert.match(app, /DEMO_ATTENDANCE_CHANGED_EVENT/);

@@ -2451,21 +2451,6 @@ export function AttendanceApp({
                 <option>Nonaktif</option>
               </select>
             </label>
-            <label>
-              Enrollment wajah
-              <select
-                value={employeeDraft.faceEnrollment}
-                onChange={(event) =>
-                  setEmployeeDraft({
-                    ...employeeDraft,
-                    faceEnrollment: event.target.value as "Terdaftar" | "Belum",
-                  })
-                }
-              >
-                <option>Terdaftar</option>
-                <option>Belum</option>
-              </select>
-            </label>
             <div className="button-row span-two">
               <button className="primary-button" type="submit">
                 {crudModal.mode === "edit" ? "Simpan perubahan" : "Tambah data"}

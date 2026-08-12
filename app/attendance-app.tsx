@@ -3287,53 +3287,26 @@ function AttendanceReport({
             <div className="salary-detail-grid">
               <article className="salary-detail-card primary">
                 <span>Masuk dibayar</span>
-                <strong>
-                  {selectedSalaryRow.paidDays} hari × {currency(selectedSalaryRow.dailyBaseSalary)}
-                </strong>
-                <small>Total gaji masuk: {currency(selectedSalaryRow.grossSalary)}</small>
+                <strong>{selectedSalaryRow.paidDays} × {currency(selectedSalaryRow.dailyBaseSalary)}</strong>
+                <small>{currency(selectedSalaryRow.grossSalary)}</small>
               </article>
               <article className="salary-detail-card">
                 <span>Rekap shift</span>
                 <strong>
-                  Pagi {selectedSalaryRow.shiftMorningDays} hari · Siang{" "}
-                  {selectedSalaryRow.shiftAfternoonDays} hari
+                  Pagi {selectedSalaryRow.shiftMorningDays} · Siang{" "}
+                  {selectedSalaryRow.shiftAfternoonDays}
                 </strong>
-                <small>
-                  Dihitung dari shift yang otomatis terbaca saat karyawan absen masuk.
-                </small>
+                <small>Berdasarkan absen masuk</small>
               </article>
               <article className="salary-detail-card">
                 <span>Terlambat</span>
                 <strong>{selectedSalaryRow.latePenaltyDays} hari</strong>
-                {selectedSalaryRow.lateDays.length ? (
-                  <ul className="salary-detail-list">
-                    {selectedSalaryRow.lateDays.map((day) => (
-                      <li key={`${selectedSalaryRow.employee.id}-${day.dateKey}-late`}>
-                        <span>{day.date}</span>
-                        <small>
-                          {day.lateMinutes} menit · {currency(day.lateDeduction)}
-                        </small>
-                      </li>
-                    ))}
-                  </ul>
-                ) : (
-                  <small>Tidak ada keterlambatan.</small>
-                )}
+                <small>Potongan {currency(selectedSalaryRow.lateDeductions)}</small>
               </article>
               <article className="salary-detail-card">
                 <span>Tidak masuk</span>
                 <strong>{selectedSalaryRow.absentDays.length} hari</strong>
-                {selectedSalaryRow.absentDays.length ? (
-                  <ul className="salary-detail-list compact">
-                    {selectedSalaryRow.absentDays.map((day) => (
-                      <li key={`${selectedSalaryRow.employee.id}-${day.dateKey}-absent`}>
-                        <span>{day.date}</span>
-                      </li>
-                    ))}
-                  </ul>
-                ) : (
-                  <small>Tidak ada tanggal kosong.</small>
-                )}
+                <small>{selectedSalaryPeriod.days.length} hari periode</small>
               </article>
               <article className="salary-detail-card total">
                 <span>Total keseluruhan</span>

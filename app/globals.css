@@ -1135,19 +1135,19 @@ td small {
 
 .salary-detail-grid {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 12px;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 10px;
 }
 
 .salary-detail-card {
   display: grid;
   align-content: start;
-  gap: 10px;
-  min-height: 150px;
+  gap: 6px;
+  min-height: 0;
   border: 1px solid var(--line);
-  border-radius: 18px;
+  border-radius: 14px;
   background: #ffffff;
-  padding: 16px;
+  padding: 12px 14px;
 }
 
 .salary-detail-card.primary {
@@ -1170,7 +1170,7 @@ td small {
 
 .salary-detail-card strong {
   color: var(--ink);
-  font-size: 18px;
+  font-size: 15px;
   line-height: 1.35;
 }
 
@@ -1418,7 +1418,6 @@ td small {
   .login-shell,
   .content-grid.two,
   .metric-grid,
-  .salary-detail-grid,
   .salary-summary-grid {
     grid-template-columns: 1fr;
   }
@@ -2369,6 +2368,12 @@ td small {
 
 .success-summary strong {
   font-size: 13px;
+}
+
+@media (max-width: 760px) {
+  .salary-detail-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
 @media (max-width: 460px) {

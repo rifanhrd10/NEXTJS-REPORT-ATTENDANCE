@@ -557,10 +557,27 @@ function getPenalty(lateMinutes: number, rules: PenaltyRule[]) {
   return rule?.deduction ?? rules.at(-1)?.deduction ?? 0;
 }
 
-function payrollLatePenalty(lateMinutes: number) {
-  if (lateMinutes > 20) return 20000;
-  if (lateMinutes > 10) return 10000;
-  return 0;
+function payrollLatePenalty(lateMinutes: number, rules: PenaltyRule[]) {
+  if (lateMinutes <= 10) return 0;
+
+  const configuredPenalty = getPenalty(lateMinutes, rules);
+  return configuredPenalty > 0 ? configuredPenalty : 10000;
+}
+
+function payrollLosesDailySalary(lateMinutes: number) {
+  return lateMinutes > 20;
+}
+
+function payrollPaidSalary(lateMinutes: number, dailySalary: number) {
+  return payrollLosesDailySalary(lateMinutes) ? 0 : dailySalary;
+}
+
+function payrollLostBaseSalary(lateMinutes: number, dailySalary: number) {
+  return payrollLosesDailySalary(lateMinutes) ? dailySalary : 0;
+}
+
+function payrollNetSalary(salaryPaid: number, lateDeduction: number) {
+  return Math.max(0, salaryPaid - lateDeduction);
 }
 
 function payrollStatus(lateMinutes: number, hasValidCheckIn: boolean) {
@@ -1885,6 +1902,7 @@ export function AttendanceApp({
             employees={activeEmployees}
             onEditAttendanceDay={openAttendanceEditModal}
             outlets={activeOutlets}
+            penalties={penalties}
             regions={activeRegions}
             reportEmployeeDetailId={reportEmployeeDetailId}
             reportOutletId={activeReportOutletId}
@@ -3091,6 +3109,7 @@ function AttendanceReport({
   employees,
   onEditAttendanceDay,
   outlets,
+  penalties,
   regions,
   reportEmployeeDetailId,
   reportOutletId,
@@ -3108,6 +3127,7 @@ function AttendanceReport({
   employees: Employee[];
   onEditAttendanceDay: (employeeId: string, workDate: string) => void;
   outlets: Outlet[];
+  penalties: PenaltyRule[];
   regions: Region[];
   reportEmployeeDetailId: string | null;
   reportOutletId: string;
@@ -3324,11 +3344,15 @@ function AttendanceReport({
         const lateMinutes = hasValidCheckIn
           ? attendanceLateMinutes(inRecord, attendanceOutlet)
           : 0;
-        const lateDeduction = hasValidCheckIn ? payrollLatePenalty(lateMinutes) : 0;
-        const salaryPaid = hasValidCheckIn && lateDeduction === 0 ? dailySalary : 0;
+        const lateDeduction = hasValidCheckIn
+          ? payrollLatePenalty(lateMinutes, penalties)
+          : 0;
+        const salaryPaid = hasValidCheckIn
+          ? payrollPaidSalary(lateMinutes, dailySalary)
+          : 0;
         const lostBaseSalary =
-          hasValidCheckIn && lateDeduction > 0 ? dailySalary : 0;
-        const netSalary = Math.max(0, salaryPaid - lateDeduction);
+          hasValidCheckIn ? payrollLostBaseSalary(lateMinutes, dailySalary) : 0;
+        const netSalary = payrollNetSalary(salaryPaid, lateDeduction);
 
         return {
           date: day.label,
@@ -3372,7 +3396,7 @@ function AttendanceReport({
         regionName: employeeRegion?.name ?? "-",
       };
     });
-  }, [attendance, employees, outlets, regions, selectedSalaryPeriod.days]);
+  }, [attendance, employees, outlets, penalties, regions, selectedSalaryPeriod.days]);
 
   const selectedSalaryRow =
     salaryRows.find((row) => row.employee.id === selectedSalaryEmployeeId) ?? null;
@@ -3526,9 +3550,10 @@ function AttendanceReport({
               </table>
             </div>
             <p className="hint">
-              Aturan: telat sampai 10 menit tetap dibayar. Telat di atas 10 menit
-              membuat gaji harian hari itu tidak dibayar dan potongan telat tercatat
-              Rp10.000. Telat di atas 20 menit tercatat Rp20.000.
+              Aturan: telat sampai 10 menit tetap dibayar penuh. Telat di atas 10
+              menit mengikuti nominal Aturan Potongan, default Rp10.000 jika aturan
+              belum ada. Telat di atas 20 menit membuat gaji pokok harian hari itu
+              hangus.
             </p>
           </div>
         </DataPanel>

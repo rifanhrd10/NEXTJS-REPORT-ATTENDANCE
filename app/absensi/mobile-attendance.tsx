@@ -232,7 +232,6 @@ function getLateMinutes(attendanceTime: Date, shiftStart: string) {
 }
 
 function getLateDeduction(lateMinutes: number) {
-  if (lateMinutes > 20) return 20000;
   if (lateMinutes > 10) return 10000;
   return 0;
 }

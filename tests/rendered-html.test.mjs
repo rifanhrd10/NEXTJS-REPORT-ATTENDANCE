@@ -163,6 +163,11 @@ test("attendance app includes requested product modules", async () => {
   assert.match(app, /window\.print/);
   assert.match(app, /Gaji masuk/);
   assert.match(app, /Potongan telat/);
+  assert.match(app, /payrollLatePenalty\(lateMinutes, penalties\)/);
+  assert.match(app, /getPenalty\(lateMinutes, rules\)/);
+  assert.match(app, /payrollLosesDailySalary/);
+  assert.match(app, /payrollLostBaseSalary/);
+  assert.match(app, /gaji pokok harian hari itu\s+hangus/);
   assert.match(app, /Masuk dibayar/);
   assert.match(app, /Terlambat/);
   assert.match(app, /Tidak masuk/);
@@ -338,6 +343,7 @@ test("server-renders the standalone mobile attendance page", async () => {
   assert.match(mobileApp, /detectShiftKeyByAttendanceTime/);
   assert.match(mobileApp, /getLateMinutes/);
   assert.match(mobileApp, /getLateDeduction/);
+  assert.doesNotMatch(mobileApp, /if \(lateMinutes > 20\) return 20000/);
   assert.match(mobileApp, /DEFAULT_MOBILE_SHIFTS/);
   assert.match(mobileApp, /DEMO_ATTENDANCE_CHANGED_EVENT/);
   assert.match(mobileApp, /DEMO_ATTENDANCE_STORAGE_KEY/);

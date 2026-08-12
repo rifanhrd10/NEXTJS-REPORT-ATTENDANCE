@@ -558,6 +558,11 @@ function payrollStatus(lateMinutes: number, hasValidCheckIn: boolean) {
   return "Dibayar";
 }
 
+function attendanceShiftLabel(shiftKey?: ShiftKey | null) {
+  if (!shiftKey) return "-";
+  return shiftKey === "shift1" ? "Shift pagi" : "Shift siang";
+}
+
 function distanceMeters(
   lat1: number,
   lon1: number,
@@ -2976,6 +2981,7 @@ function AttendanceReport({
           outRecord: undefined,
           outletName: "-",
           outTime: "-",
+          shiftName: "-",
         };
       }
 
@@ -3025,6 +3031,7 @@ function AttendanceReport({
         outRecord,
         outletName: outlet?.name ?? "-",
         outTime: clockOnlyLabel(outRecord?.time),
+        shiftName: attendanceShiftLabel(baseRecord.shiftKey),
       };
     });
   }, [attendance, outlets, reportEmployeeDetailId]);
@@ -3089,6 +3096,7 @@ function AttendanceReport({
           lateMinutes,
           note,
           outRecord,
+          shiftName: attendanceShiftLabel(baseRecord.shiftKey),
           outTime: clockOnlyLabel(outRecord?.time),
           earlyLeaveMinutes,
         };
@@ -3156,6 +3164,7 @@ function AttendanceReport({
           date: day.label,
           dateKey: day.key,
           dailySalary,
+          isPresent: hasValidCheckIn,
           lateDeduction,
           lateMinutes,
           lostBaseSalary,
@@ -3163,6 +3172,8 @@ function AttendanceReport({
           outletName: attendanceOutlet?.name ?? "-",
           regionName: attendanceRegion?.name ?? employeeRegion?.name ?? "-",
           salaryPaid,
+          shiftKey: hasValidCheckIn ? inRecord?.shiftKey : null,
+          shiftName: hasValidCheckIn ? attendanceShiftLabel(inRecord?.shiftKey) : "-",
           status: payrollStatus(lateMinutes, hasValidCheckIn),
         };
       });
@@ -3176,6 +3187,12 @@ function AttendanceReport({
       const lateDeductions = days.reduce((sum, day) => sum + day.lateDeduction, 0);
       const lostBaseSalary = days.reduce((sum, day) => sum + day.lostBaseSalary, 0);
       const netSalary = days.reduce((sum, day) => sum + day.netSalary, 0);
+      const shiftMorningDays = days.filter(
+        (day) => day.shiftKey === "shift1" && day.isPresent,
+      ).length;
+      const shiftAfternoonDays = days.filter(
+        (day) => day.shiftKey === "shift2" && day.isPresent,
+      ).length;
 
       return {
         absentDays,
@@ -3192,6 +3209,8 @@ function AttendanceReport({
         paidDays,
         paidSalaryDays,
         regionName: employeeRegion?.name ?? "-",
+        shiftAfternoonDays,
+        shiftMorningDays,
       };
     });
   }, [attendance, employees, outlets, regions, selectedSalaryPeriod.days]);
@@ -3274,6 +3293,16 @@ function AttendanceReport({
                 <small>Total gaji masuk: {currency(selectedSalaryRow.grossSalary)}</small>
               </article>
               <article className="salary-detail-card">
+                <span>Rekap shift</span>
+                <strong>
+                  Pagi {selectedSalaryRow.shiftMorningDays} hari · Siang{" "}
+                  {selectedSalaryRow.shiftAfternoonDays} hari
+                </strong>
+                <small>
+                  Dihitung dari shift yang otomatis terbaca saat karyawan absen masuk.
+                </small>
+              </article>
+              <article className="salary-detail-card">
                 <span>Terlambat</span>
                 <strong>{selectedSalaryRow.latePenaltyDays} hari</strong>
                 {selectedSalaryRow.lateDays.length ? (
@@ -3321,6 +3350,7 @@ function AttendanceReport({
                   <tr>
                     <th>Tanggal</th>
                     <th>Outlet</th>
+                    <th>Shift</th>
                     <th>Gaji harian</th>
                     <th>Telat</th>
                     <th>Potongan</th>
@@ -3333,6 +3363,7 @@ function AttendanceReport({
                     <tr key={`${selectedSalaryRow.employee.id}-${day.date}`}>
                       <td>{day.date}</td>
                       <td>{day.outletName}</td>
+                      <td>{day.shiftName}</td>
                       <td>{currency(day.dailySalary)}</td>
                       <td>{day.lateMinutes ? `${day.lateMinutes} menit` : "-"}</td>
                       <td>{currency(day.lateDeduction)}</td>
@@ -3444,6 +3475,7 @@ function AttendanceReport({
                 <tr>
                   <th>Tanggal</th>
                   <th>Outlet</th>
+                  <th>Shift</th>
                   <th>In</th>
                   <th>Bukti In</th>
                   <th>Out</th>
@@ -3459,6 +3491,7 @@ function AttendanceReport({
                   <tr key={row.dateKey}>
                     <td>{row.date}</td>
                     <td>{row.outletName}</td>
+                    <td>{row.shiftName}</td>
                     <td>{row.inTime}</td>
                     <td>
                       <AttendanceEvidence record={row.inRecord} />
@@ -3526,6 +3559,7 @@ function AttendanceReport({
                   <tr>
                     <th>Karyawan</th>
                     <th>Tanggal</th>
+                    <th>Shift</th>
                     <th>In</th>
                     <th>Bukti In</th>
                     <th>Out</th>
@@ -3541,6 +3575,7 @@ function AttendanceReport({
                       <tr key={`${row.employeeName}-${row.date}`}>
                         <td>{row.employeeName}</td>
                         <td>{row.date}</td>
+                        <td>{row.shiftName}</td>
                         <td>{row.inTime}</td>
                         <td>
                           <AttendanceEvidence record={row.inRecord} />
@@ -3564,7 +3599,7 @@ function AttendanceReport({
                     ))
                   ) : (
                     <tr>
-                      <td colSpan={9}>
+                      <td colSpan={10}>
                         Belum ada data absensi untuk outlet ini.
                       </td>
                     </tr>

@@ -168,6 +168,12 @@ test("attendance app includes requested product modules", async () => {
   assert.match(app, /payrollLostBaseSalary/);
   assert.match(app, /gaji pokok\s+harian hari itu hangus/);
   assert.match(app, /Masuk dibayar/);
+  assert.match(app, /Rekap shift/);
+  assert.match(app, /attendanceShiftLabel/);
+  assert.match(app, /Shift pagi/);
+  assert.match(app, /Shift siang/);
+  assert.match(app, /shiftMorningDays/);
+  assert.match(app, /shiftAfternoonDays/);
   assert.match(app, /Terlambat/);
   assert.match(app, /Tidak masuk/);
   assert.match(app, /Total keseluruhan/);

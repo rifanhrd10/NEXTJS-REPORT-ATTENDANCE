@@ -586,6 +586,26 @@ small {
   color: var(--warning);
 }
 
+.badge.pending {
+  background: #fef3c7;
+  color: #b45309;
+}
+
+.badge.late {
+  background: #ffedd5;
+  color: #c2410c;
+}
+
+.badge.absent {
+  background: #e2e8f0;
+  color: #475569;
+}
+
+.badge.early {
+  background: #ede9fe;
+  color: #6d28d9;
+}
+
 .badge.danger {
   background: var(--danger-soft);
   color: var(--danger);

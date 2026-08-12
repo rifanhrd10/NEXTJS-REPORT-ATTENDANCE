@@ -671,20 +671,33 @@ function nextEmployeeCode(employees: Employee[]) {
 function statusTone(status: string) {
   if (
     status.includes("Ditolak") ||
-    status.includes("Nonaktif") ||
-    status.includes("Tidak masuk")
+    status.includes("Nonaktif")
   ) {
     return "danger";
   }
+
+  if (status.includes("Tidak masuk") || status.includes("Belum ada absensi")) {
+    return "absent";
+  }
+
+  if (status.includes("Belum absen pulang") || status.includes("Belum")) {
+    return "pending";
+  }
+
+  if (status.includes("Terlambat") || status.includes("Telat >")) {
+    return "late";
+  }
+
+  if (status.includes("Pulang cepat")) {
+    return "early";
+  }
+
   if (
-    status.includes("Terlambat") ||
-    status.includes("Cuti") ||
-    status.includes("Belum") ||
-    status.includes("Pulang cepat") ||
-    status.includes("Telat >")
+    status.includes("Cuti")
   ) {
     return "warn";
   }
+
   return "good";
 }
 

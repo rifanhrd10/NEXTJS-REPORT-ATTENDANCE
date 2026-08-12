@@ -134,6 +134,10 @@ test("attendance app includes requested product modules", async () => {
   assert.match(app, /Detail/);
   assert.match(app, /Kembali ke sheet/);
   assert.match(app, /Belum ada absensi/);
+  assert.match(app, /return "absent"/);
+  assert.match(app, /return "pending"/);
+  assert.match(app, /return "late"/);
+  assert.match(app, /return "early"/);
   assert.match(app, /currentMonthDays/);
   assert.match(app, /currentSalaryPeriodStartKey/);
   assert.match(app, /salaryPeriodFromStartKey/);
@@ -410,6 +414,10 @@ test("server-renders the standalone mobile attendance page", async () => {
   assert.match(styles, /mobile-footer-nav/);
   assert.match(styles, /mobile-app-header/);
   assert.match(styles, /mobile-header-badge/);
+  assert.match(styles, /\.badge\.absent/);
+  assert.match(styles, /\.badge\.pending/);
+  assert.match(styles, /\.badge\.late/);
+  assert.match(styles, /\.badge\.early/);
   assert.match(styles, /outlet-location-tools/);
   assert.match(styles, /attendance-evidence/);
   assert.match(styles, /evidence-empty/);

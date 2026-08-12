@@ -348,26 +348,6 @@ function minutesFromIso(value: string) {
   return hour * 60 + minute;
 }
 
-function currentMonthDays() {
-  const now = new Date();
-  const year = now.getFullYear();
-  const month = now.getMonth();
-  const daysInMonth = new Date(year, month + 1, 0).getDate();
-
-  return Array.from({ length: daysInMonth }, (_, index) => {
-    const day = index + 1;
-    const date = new Date(year, month, day);
-    return {
-      key: `${year}-${String(month + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}`,
-      label: new Intl.DateTimeFormat("id-ID", {
-        day: "2-digit",
-        month: "short",
-        timeZone: "Asia/Jakarta",
-      }).format(date),
-    };
-  });
-}
-
 function localDateKeyFromDate(date: Date) {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
 }
@@ -469,14 +449,6 @@ function salaryPeriodFromStartKey(startKey: string) {
     payrollMonth: payrollMonthFromSalaryPeriodStart(startDate),
     startDate,
   };
-}
-
-function currentMonthLabel() {
-  return new Intl.DateTimeFormat("id-ID", {
-    month: "long",
-    timeZone: "Asia/Jakarta",
-    year: "numeric",
-  }).format(new Date());
 }
 
 function minutesFromTime(time: string) {
@@ -2983,10 +2955,15 @@ function AttendanceReport({
   const selectedReportEmployee = employees.find(
     (employee) => employee.id === reportEmployeeDetailId,
   );
+  const selectedSalaryPeriod = useMemo(
+    () => salaryPeriodFromStartKey(salaryPeriodStartKey),
+    [salaryPeriodStartKey],
+  );
+  const salaryPeriod = selectedSalaryPeriod.key;
+  const salaryPeriodLabel = selectedSalaryPeriod.label;
 
   const employeeDetailRows = useMemo(() => {
     if (!reportEmployeeDetailId) return [];
-    const monthDays = currentMonthDays();
     const groups = new Map<string, AttendanceRecord[]>();
 
     attendance
@@ -2996,7 +2973,7 @@ function AttendanceReport({
         groups.set(key, [...(groups.get(key) ?? []), record]);
       });
 
-    return monthDays.map((day) => {
+    return selectedSalaryPeriod.days.map((day) => {
       const records = groups.get(day.key) ?? [];
       if (!records.length) {
         return {
@@ -3063,7 +3040,7 @@ function AttendanceReport({
         shiftName: attendanceShiftLabel(baseRecord.shiftKey),
       };
     });
-  }, [attendance, outlets, reportEmployeeDetailId]);
+  }, [attendance, outlets, reportEmployeeDetailId, selectedSalaryPeriod.days]);
 
   const outletRows = useMemo(() => {
     const groups = new Map<string, AttendanceRecord[]>();
@@ -3129,12 +3106,6 @@ function AttendanceReport({
       })
       .sort((first, second) => second.dateSort.localeCompare(first.dateSort));
   }, [attendance, employees, outlets, reportOutletId]);
-
-  const selectedSalaryPeriod = useMemo(
-    () => salaryPeriodFromStartKey(salaryPeriodStartKey),
-    [salaryPeriodStartKey],
-  );
-  const salaryPeriod = selectedSalaryPeriod.key;
 
   const salaryRows = useMemo(() => {
     const periodDays = selectedSalaryPeriod.days;
@@ -3249,8 +3220,71 @@ function AttendanceReport({
 
   const selectedSalaryRow =
     salaryRows.find((row) => row.employee.id === selectedSalaryEmployeeId) ?? null;
-  const salaryPeriodLabel = selectedSalaryPeriod.label;
   const showOutletReport = false;
+  const reportPeriodControls = (
+    <div className="salary-period-controls">
+      <button
+        aria-label="Periode sebelumnya"
+        className="period-step"
+        onClick={() => {
+          setSalaryPeriodStartKey((startKey) =>
+            shiftSalaryPeriodStartKey(startKey, -1),
+          );
+          setSelectedSalaryEmployeeId(null);
+        }}
+        type="button"
+      >
+        ‹
+      </button>
+      <div className="period-toggle" role="tablist" aria-label="Periode laporan">
+        <button
+          className={salaryPeriod === "period1" ? "active" : ""}
+          onClick={() => {
+            setSalaryPeriodStartKey(
+              salaryPeriodStartKeyForPayrollMonth(
+                "period1",
+                selectedSalaryPeriod.payrollMonth,
+              ),
+            );
+            setSelectedSalaryEmployeeId(null);
+          }}
+          type="button"
+        >
+          Periode 1
+          <small>29–13</small>
+        </button>
+        <button
+          className={salaryPeriod === "period2" ? "active" : ""}
+          onClick={() => {
+            setSalaryPeriodStartKey(
+              salaryPeriodStartKeyForPayrollMonth(
+                "period2",
+                selectedSalaryPeriod.payrollMonth,
+              ),
+            );
+            setSelectedSalaryEmployeeId(null);
+          }}
+          type="button"
+        >
+          Periode 2
+          <small>14–28</small>
+        </button>
+      </div>
+      <button
+        aria-label="Periode berikutnya"
+        className="period-step"
+        onClick={() => {
+          setSalaryPeriodStartKey((startKey) =>
+            shiftSalaryPeriodStartKey(startKey, 1),
+          );
+          setSelectedSalaryEmployeeId(null);
+        }}
+        type="button"
+      >
+        ›
+      </button>
+    </div>
+  );
 
   if (reportSheet === "salary" && selectedSalaryRow) {
     return (
@@ -3464,15 +3498,18 @@ function AttendanceReport({
       {reportSheet === "employee" && reportEmployeeDetailId ? (
         <DataPanel
           actions={
-            <button
-              className="ghost-button"
-              onClick={() => setReportEmployeeDetailId(null)}
-              type="button"
-            >
-              Kembali ke sheet
-            </button>
+            <div className="salary-detail-actions">
+              <button
+                className="ghost-button"
+                onClick={() => setReportEmployeeDetailId(null)}
+                type="button"
+              >
+                Kembali ke sheet
+              </button>
+              {reportPeriodControls}
+            </div>
           }
-          title={`Absensi ${selectedReportEmployee?.name ?? "Karyawan"} · ${currentMonthLabel()}`}
+          title={`Absensi ${selectedReportEmployee?.name ?? "Karyawan"} · ${salaryPeriodLabel}`}
         >
           <div className="table-wrap">
             <table className="report-table">
@@ -3619,70 +3656,7 @@ function AttendanceReport({
       {reportSheet === "salary" ? (
         <>
           <DataPanel
-            actions={
-              <div className="salary-period-controls">
-                <button
-                  aria-label="Periode sebelumnya"
-                  className="period-step"
-                  onClick={() => {
-                    setSalaryPeriodStartKey((startKey) =>
-                      shiftSalaryPeriodStartKey(startKey, -1),
-                    );
-                    setSelectedSalaryEmployeeId(null);
-                  }}
-                  type="button"
-                >
-                  ‹
-                </button>
-                <div className="period-toggle" role="tablist" aria-label="Periode gaji">
-                  <button
-                    className={salaryPeriod === "period1" ? "active" : ""}
-                    onClick={() => {
-                      setSalaryPeriodStartKey(
-                        salaryPeriodStartKeyForPayrollMonth(
-                          "period1",
-                          selectedSalaryPeriod.payrollMonth,
-                        ),
-                      );
-                      setSelectedSalaryEmployeeId(null);
-                    }}
-                    type="button"
-                  >
-                    Periode 1
-                    <small>29–13</small>
-                  </button>
-                  <button
-                    className={salaryPeriod === "period2" ? "active" : ""}
-                    onClick={() => {
-                      setSalaryPeriodStartKey(
-                        salaryPeriodStartKeyForPayrollMonth(
-                          "period2",
-                          selectedSalaryPeriod.payrollMonth,
-                        ),
-                      );
-                      setSelectedSalaryEmployeeId(null);
-                    }}
-                    type="button"
-                  >
-                    Periode 2
-                    <small>14–28</small>
-                  </button>
-                </div>
-                <button
-                  aria-label="Periode berikutnya"
-                  className="period-step"
-                  onClick={() => {
-                    setSalaryPeriodStartKey((startKey) =>
-                      shiftSalaryPeriodStartKey(startKey, 1),
-                    );
-                    setSelectedSalaryEmployeeId(null);
-                  }}
-                  type="button"
-                >
-                  ›
-                </button>
-              </div>
-            }
+            actions={reportPeriodControls}
             title={`Perhitungan gaji · ${salaryPeriodLabel}`}
           >
             <div className="table-wrap">

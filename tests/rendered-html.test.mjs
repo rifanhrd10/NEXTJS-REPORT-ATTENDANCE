@@ -145,7 +145,8 @@ test("attendance app includes requested product modules", async () => {
   assert.match(app, /return "pending"/);
   assert.match(app, /return "late"/);
   assert.match(app, /return "early"/);
-  assert.match(app, /currentMonthDays/);
+  assert.match(app, /selectedSalaryPeriod\.days\.map/);
+  assert.match(app, /Periode laporan/);
   assert.match(app, /currentSalaryPeriodStartKey/);
   assert.match(app, /salaryPeriodFromStartKey/);
   assert.match(app, /shiftSalaryPeriodStartKey/);

@@ -8,7 +8,7 @@ export type DemoAttendanceRecord = {
   employeeId: string;
   outletId: string;
   shiftKey: string;
-  type: "Masuk" | "Pulang";
+  type: "Masuk" | "Pulang" | "Izin" | "Cuti";
   time: string;
   lateMinutes: number;
   deduction: number;
@@ -22,6 +22,7 @@ export type DemoAttendanceRecord = {
   regionName?: string;
   shiftStart?: string;
   shiftEnd?: string;
+  attendanceNote?: string;
   latitude?: number;
   longitude?: number;
   accuracy?: number;

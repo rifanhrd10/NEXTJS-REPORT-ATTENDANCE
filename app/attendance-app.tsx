@@ -22,6 +22,8 @@ import {
 import { writeDemoOutlets } from "./demo-outlet-storage";
 
 type ShiftKey = "shift1" | "shift2";
+type AttendanceType = "Masuk" | "Pulang" | "Izin" | "Cuti";
+type AttendanceNoteType = "" | "Izin" | "Cuti";
 type AttendanceStatus = "Tepat waktu" | "Terlambat" | "Ditolak";
 type AdminRole = "Super Admin" | "HR Admin" | "Outlet Manager";
 type EmploymentStatus = "Aktif" | "Cuti" | "Nonaktif";
@@ -101,7 +103,7 @@ type AttendanceRecord = {
   employeeId: string;
   outletId: string;
   shiftKey: ShiftKey;
-  type: "Masuk" | "Pulang";
+  type: AttendanceType;
   time: string;
   lateMinutes: number;
   deduction: number;
@@ -115,6 +117,7 @@ type AttendanceRecord = {
   regionName?: string;
   shiftStart?: string;
   shiftEnd?: string;
+  attendanceNote?: string;
   latitude?: number;
   longitude?: number;
   accuracy?: number;
@@ -132,6 +135,8 @@ type AttendanceEditDraft = {
   checkOut: string;
   status: AttendanceStatus;
   lateMinutes: number;
+  noteType: AttendanceNoteType;
+  noteText: string;
 };
 
 const SHIFT_DETECTION_WINDOW_MINUTES = 180;
@@ -250,6 +255,8 @@ const emptyAttendanceEditDraft: AttendanceEditDraft = {
   checkOut: "",
   status: "Tepat waktu",
   lateMinutes: 0,
+  noteType: "",
+  noteText: "",
 };
 
 function currency(value: number) {
@@ -650,7 +657,11 @@ function statusTone(status: string) {
     return "danger";
   }
 
-  if (status.includes("Tidak masuk") || status.includes("Belum ada absensi")) {
+  if (
+    status.includes("Tidak masuk") ||
+    status.includes("Belum ada absensi") ||
+    status.includes("Izin")
+  ) {
     return "absent";
   }
 
@@ -1395,7 +1406,10 @@ export function AttendanceApp({
     const outRecord = [...dayRecords]
       .reverse()
       .find((record) => record.type === "Pulang");
-    const baseRecord = inRecord ?? outRecord;
+    const noteRecord = dayRecords.find(
+      (record) => record.type === "Izin" || record.type === "Cuti",
+    );
+    const baseRecord = inRecord ?? outRecord ?? noteRecord;
 
     setAttendanceEditDraft({
       employeeId,
@@ -1409,6 +1423,11 @@ export function AttendanceApp({
         inRecord,
         outlets.find((outlet) => outlet.id === (baseRecord?.outletId ?? employee?.outletId)),
       ),
+      noteType:
+        noteRecord?.type === "Izin" || noteRecord?.type === "Cuti"
+          ? noteRecord.type
+          : "",
+      noteText: noteRecord?.attendanceNote ?? "",
     });
     setCrudModal({ type: "attendance", mode: "edit" });
   }
@@ -1426,8 +1445,12 @@ export function AttendanceApp({
     const existingOutRecord = [...dayRecords]
       .reverse()
       .find((record) => record.type === "Pulang");
+    const existingNoteRecord = dayRecords.find(
+      (record) => record.type === "Izin" || record.type === "Cuti",
+    );
     const editedOutlet = outlets.find((outlet) => outlet.id === attendanceEditDraft.outletId);
     const editedRegion = regions.find((region) => region.id === editedOutlet?.regionId);
+    const hasNote = attendanceEditDraft.noteType === "Izin" || attendanceEditDraft.noteType === "Cuti";
     const hasCheckIn = attendanceEditDraft.checkIn.trim().length > 0;
     const hasCheckOut = attendanceEditDraft.checkOut.trim().length > 0;
     const editedCheckInDate = hasCheckIn
@@ -1456,7 +1479,33 @@ export function AttendanceApp({
 
     const editedRecords: AttendanceRecord[] = [];
 
-    if (hasCheckIn) {
+    if (hasNote) {
+      editedRecords.push({
+        ...(existingNoteRecord ?? {}),
+        antiSpoofScore: existingNoteRecord?.antiSpoofScore ?? 100,
+        attendanceNote: attendanceEditDraft.noteText.trim(),
+        dailyBaseSalary: Number(editedRegion?.dailyBaseSalary) || 0,
+        deduction: 0,
+        employeeId: attendanceEditDraft.employeeId,
+        faceStatus: existingNoteRecord?.faceStatus ?? "Diubah admin",
+        id:
+          existingNoteRecord?.id ??
+          `att-edit-${attendanceEditDraft.employeeId}-${attendanceEditDraft.noteType.toLowerCase()}-${attendanceEditDraft.workDate}`,
+        lateMinutes: 0,
+        locationStatus: existingNoteRecord?.locationStatus ?? "Diubah admin",
+        outletId: attendanceEditDraft.outletId,
+        regionId: editedOutlet?.regionId,
+        regionName: editedRegion?.name ?? "",
+        shiftKey: detectedShiftKey,
+        shiftStart: editedShift?.start,
+        shiftEnd: editedShift?.end,
+        status: "Tepat waktu",
+        time: localDateTimeIso(attendanceEditDraft.workDate, "00:00"),
+        type: attendanceEditDraft.noteType,
+      });
+    }
+
+    if (!hasNote && hasCheckIn) {
       editedRecords.push({
         ...(existingInRecord ?? {}),
         antiSpoofScore: existingInRecord?.antiSpoofScore ?? 100,
@@ -1481,7 +1530,7 @@ export function AttendanceApp({
       });
     }
 
-    if (hasCheckOut) {
+    if (!hasNote && hasCheckOut) {
       editedRecords.push({
         ...(existingOutRecord ?? {}),
         antiSpoofScore: existingOutRecord?.antiSpoofScore ?? 100,
@@ -1509,7 +1558,12 @@ export function AttendanceApp({
       });
     }
 
-    const replacingTypes = new Set<AttendanceRecord["type"]>(["Masuk", "Pulang"]);
+    const replacingTypes = new Set<AttendanceRecord["type"]>([
+      "Masuk",
+      "Pulang",
+      "Izin",
+      "Cuti",
+    ]);
     const replacedRecords = attendance.filter(
       (record) =>
         record.employeeId === attendanceEditDraft.employeeId &&
@@ -2781,17 +2835,20 @@ export function AttendanceApp({
       ) : null}
 
       {crudModal?.type === "attendance" ? (
-        <CrudModalShell title="Edit jam absensi" onClose={closeCrudModal}>
+        <CrudModalShell title="Edit absensi & keterangan" onClose={closeCrudModal}>
           <form className="form-grid modal-form" onSubmit={saveAttendanceEdit}>
             <label>
               Jam masuk
               <input
+                disabled={attendanceEditDraft.noteType !== ""}
                 type="time"
                 value={attendanceEditDraft.checkIn}
                 onChange={(event) =>
                   setAttendanceEditDraft({
                     ...attendanceEditDraft,
                     checkIn: event.target.value,
+                    noteType: "",
+                    noteText: "",
                   })
                 }
               />
@@ -2799,16 +2856,56 @@ export function AttendanceApp({
             <label>
               Jam pulang
               <input
+                disabled={attendanceEditDraft.noteType !== ""}
                 type="time"
                 value={attendanceEditDraft.checkOut}
                 onChange={(event) =>
                   setAttendanceEditDraft({
                     ...attendanceEditDraft,
                     checkOut: event.target.value,
+                    noteType: "",
+                    noteText: "",
                   })
                 }
               />
             </label>
+            <label>
+              Keterangan
+              <select
+                value={attendanceEditDraft.noteType}
+                onChange={(event) =>
+                  setAttendanceEditDraft({
+                    ...attendanceEditDraft,
+                    checkIn: event.target.value ? "" : attendanceEditDraft.checkIn,
+                    checkOut: event.target.value ? "" : attendanceEditDraft.checkOut,
+                    noteType: event.target.value as AttendanceNoteType,
+                  })
+                }
+              >
+                <option value="">Absensi biasa</option>
+                <option value="Izin">Izin</option>
+                <option value="Cuti">Cuti</option>
+              </select>
+            </label>
+            <label className="span-two">
+              Catatan keterangan
+              <textarea
+                disabled={attendanceEditDraft.noteType === ""}
+                placeholder="Contoh: izin keluarga, cuti tahunan, sakit, dll"
+                value={attendanceEditDraft.noteText}
+                onChange={(event) =>
+                  setAttendanceEditDraft({
+                    ...attendanceEditDraft,
+                    noteText: event.target.value,
+                  })
+                }
+              />
+            </label>
+            <p className="hint span-two">
+              Jika memilih Izin/Cuti, jam masuk dan pulang hari tersebut akan
+              dikosongkan. Izin tidak dibayar, sedangkan Cuti tetap mendapat
+              gaji pokok harian.
+            </p>
             <div className="button-row span-two">
               <button className="primary-button" type="submit">
                 Simpan absensi
@@ -2999,7 +3096,10 @@ function AttendanceReport({
       const outRecord = [...sortedRecords]
         .reverse()
         .find((record) => record.type === "Pulang");
-      const baseRecord = inRecord ?? outRecord ?? sortedRecords[0];
+      const noteRecord = sortedRecords.find(
+        (record) => record.type === "Izin" || record.type === "Cuti",
+      );
+      const baseRecord = inRecord ?? outRecord ?? noteRecord ?? sortedRecords[0];
       const outlet = outlets.find((item) => item.id === baseRecord.outletId);
       const shift = outlet?.shifts[baseRecord.shiftKey];
       const shiftStart = shift ? minutesFromTime(shift.start) : 0;
@@ -3016,28 +3116,32 @@ function AttendanceReport({
         (record) => record.status === "Ditolak",
       );
       const lateMinutes = attendanceLateMinutes(inRecord, outlet);
-      const note = rejectedRecord
-        ? rejectedRecord.faceStatus
-        : !outRecord
-          ? "Belum absen pulang"
-          : earlyLeaveMinutes && earlyLeaveMinutes > 0
-            ? "Pulang cepat"
-            : lateMinutes > 0
-              ? "Terlambat"
-              : "Lengkap";
+      const note = noteRecord
+        ? noteRecord.attendanceNote
+          ? `${noteRecord.type}: ${noteRecord.attendanceNote}`
+          : noteRecord.type
+        : rejectedRecord
+          ? rejectedRecord.faceStatus
+          : !outRecord
+            ? "Belum absen pulang"
+            : earlyLeaveMinutes && earlyLeaveMinutes > 0
+              ? "Pulang cepat"
+              : lateMinutes > 0
+                ? "Terlambat"
+                : "Lengkap";
 
       return {
         date: day.label,
         dateKey: day.key,
-        earlyLeaveMinutes,
+        earlyLeaveMinutes: noteRecord ? null : earlyLeaveMinutes,
         inRecord,
-        inTime: clockOnlyLabel(inRecord?.time),
-        lateMinutes,
+        inTime: noteRecord ? "-" : clockOnlyLabel(inRecord?.time),
+        lateMinutes: noteRecord ? null : lateMinutes,
         note,
         outRecord,
         outletName: outlet?.name ?? "-",
-        outTime: clockOnlyLabel(outRecord?.time),
-        shiftName: attendanceShiftLabel(baseRecord.shiftKey),
+        outTime: noteRecord ? "-" : clockOnlyLabel(outRecord?.time),
+        shiftName: noteRecord ? "-" : attendanceShiftLabel(baseRecord.shiftKey),
       };
     });
   }, [attendance, outlets, reportEmployeeDetailId, selectedSalaryPeriod.days]);
@@ -3062,7 +3166,10 @@ function AttendanceReport({
         const outRecord = [...sortedRecords]
           .reverse()
           .find((record) => record.type === "Pulang");
-        const baseRecord = inRecord ?? outRecord ?? sortedRecords[0];
+        const noteRecord = sortedRecords.find(
+          (record) => record.type === "Izin" || record.type === "Cuti",
+        );
+        const baseRecord = inRecord ?? outRecord ?? noteRecord ?? sortedRecords[0];
         const employee = employees.find((item) => item.id === baseRecord.employeeId);
         const outlet = outlets.find((item) => item.id === baseRecord.outletId);
         const shift = outlet?.shifts[baseRecord.shiftKey];
@@ -3080,28 +3187,32 @@ function AttendanceReport({
           (record) => record.status === "Ditolak",
         );
         const lateMinutes = attendanceLateMinutes(inRecord, outlet);
-        const note = rejectedRecord
-          ? rejectedRecord.faceStatus
-          : !outRecord
-            ? "Belum absen pulang"
-            : earlyLeaveMinutes && earlyLeaveMinutes > 0
-              ? "Pulang cepat"
-              : lateMinutes > 0
-                ? "Terlambat"
-                : "Lengkap";
+        const note = noteRecord
+          ? noteRecord.attendanceNote
+            ? `${noteRecord.type}: ${noteRecord.attendanceNote}`
+            : noteRecord.type
+          : rejectedRecord
+            ? rejectedRecord.faceStatus
+            : !outRecord
+              ? "Belum absen pulang"
+              : earlyLeaveMinutes && earlyLeaveMinutes > 0
+                ? "Pulang cepat"
+                : lateMinutes > 0
+                  ? "Terlambat"
+                  : "Lengkap";
 
         return {
           date: dateOnlyLabel(baseRecord.time),
           dateSort: dateKey(baseRecord.time),
           employeeName: employee?.name ?? "-",
           inRecord,
-          inTime: clockOnlyLabel(inRecord?.time),
-          lateMinutes,
+          inTime: noteRecord ? "-" : clockOnlyLabel(inRecord?.time),
+          lateMinutes: noteRecord ? 0 : lateMinutes,
           note,
           outRecord,
-          shiftName: attendanceShiftLabel(baseRecord.shiftKey),
-          outTime: clockOnlyLabel(outRecord?.time),
-          earlyLeaveMinutes,
+          shiftName: noteRecord ? "-" : attendanceShiftLabel(baseRecord.shiftKey),
+          outTime: noteRecord ? "-" : clockOnlyLabel(outRecord?.time),
+          earlyLeaveMinutes: noteRecord ? null : earlyLeaveMinutes,
         };
       })
       .sort((first, second) => second.dateSort.localeCompare(first.dateSort));
@@ -3133,7 +3244,10 @@ function AttendanceReport({
             new Date(first.time).getTime() - new Date(second.time).getTime(),
         );
         const inRecord = sortedRecords.find((record) => record.type === "Masuk");
-        const baseRecord = inRecord ?? sortedRecords[0];
+        const noteRecord = sortedRecords.find(
+          (record) => record.type === "Izin" || record.type === "Cuti",
+        );
+        const baseRecord = inRecord ?? noteRecord ?? sortedRecords[0];
         const attendanceOutlet =
           outlets.find((outlet) => outlet.id === baseRecord?.outletId) ??
           employeeOutlet;
@@ -3147,23 +3261,36 @@ function AttendanceReport({
         const rejectedRecord = sortedRecords.find(
           (record) => record.status === "Ditolak",
         );
+        const isLeave = noteRecord?.type === "Cuti";
+        const isPermission = noteRecord?.type === "Izin";
         const hasValidCheckIn = Boolean(inRecord) && !rejectedRecord;
         const lateMinutes = hasValidCheckIn
           ? attendanceLateMinutes(inRecord, attendanceOutlet)
           : 0;
         const lateDeduction = hasValidCheckIn ? payrollLatePenalty(lateMinutes) : 0;
-        const salaryPaid = hasValidCheckIn
+        const salaryPaid = isLeave
+          ? dailySalary
+          : hasValidCheckIn
           ? payrollPaidSalary(lateMinutes, dailySalary)
           : 0;
         const lostBaseSalary =
-          hasValidCheckIn ? payrollLostBaseSalary(lateMinutes, dailySalary) : 0;
+          hasValidCheckIn && !isPermission
+            ? payrollLostBaseSalary(lateMinutes, dailySalary)
+            : 0;
         const netSalary = payrollNetSalary(salaryPaid, lateDeduction);
+        const status = isLeave
+          ? "Cuti"
+          : isPermission
+            ? "Izin"
+            : payrollStatus(lateMinutes, hasValidCheckIn);
 
         return {
           date: day.label,
           dateKey: day.key,
           dailySalary,
           isPresent: hasValidCheckIn,
+          isLeave,
+          isPermission,
           lateDeduction,
           lateMinutes,
           lostBaseSalary,
@@ -3177,13 +3304,15 @@ function AttendanceReport({
           salaryPaid,
           shiftKey: hasValidCheckIn ? inRecord?.shiftKey : null,
           shiftName: hasValidCheckIn ? attendanceShiftLabel(inRecord?.shiftKey) : "-",
-          status: payrollStatus(lateMinutes, hasValidCheckIn),
+          status,
         };
       });
 
       const paidDays = days.filter((day) => day.salaryPaid > 0).length;
       const paidSalaryDays = days.filter((day) => day.salaryPaid > 0);
       const lateDays = days.filter((day) => day.lateDeduction > 0);
+      const permissionDays = days.filter((day) => day.isPermission);
+      const leaveDays = days.filter((day) => day.isLeave);
       const absentDays = days.filter((day) => day.status === "Tidak masuk");
       const latePenaltyDays = lateDays.length;
       const grossSalary = days.reduce((sum, day) => sum + day.salaryPaid, 0);
@@ -3206,11 +3335,13 @@ function AttendanceReport({
         lateDays,
         lateDeductions,
         latePenaltyDays,
+        leaveDays,
         lostBaseSalary,
         netSalary,
         outletName: employeeOutlet?.name ?? "-",
         paidDays,
         paidSalaryDays,
+        permissionDays,
         regionName: employeeRegion?.name ?? "-",
         shiftAfternoonDays,
         shiftMorningDays,
@@ -3332,7 +3463,7 @@ function AttendanceReport({
               </div>
               <div className="salary-print-lines">
                 <div>
-                  <span>Gaji masuk</span>
+                  <span>Gaji dibayar</span>
                   <strong>
                     {selectedSalaryRow.paidDays} × {currency(selectedSalaryRow.dailyBaseSalary)}
                   </strong>
@@ -3352,7 +3483,7 @@ function AttendanceReport({
             </div>
             <div className="salary-detail-grid">
               <article className="salary-detail-card primary">
-                <span>Masuk dibayar</span>
+                <span>Hari dibayar</span>
                 <strong>{selectedSalaryRow.paidDays} × {currency(selectedSalaryRow.dailyBaseSalary)}</strong>
                 <small>{currency(selectedSalaryRow.grossSalary)}</small>
               </article>
@@ -3370,15 +3501,18 @@ function AttendanceReport({
                 <small>Potongan {currency(selectedSalaryRow.lateDeductions)}</small>
               </article>
               <article className="salary-detail-card">
-                <span>Tidak masuk</span>
-                <strong>{selectedSalaryRow.absentDays.length} hari</strong>
-                <small>{selectedSalaryPeriod.days.length} hari periode</small>
+                <span>Izin / Cuti / Tidak masuk</span>
+                <strong>
+                  Izin {selectedSalaryRow.permissionDays.length} · Cuti{" "}
+                  {selectedSalaryRow.leaveDays.length}
+                </strong>
+                <small>Tidak masuk {selectedSalaryRow.absentDays.length} hari</small>
               </article>
               <article className="salary-detail-card total">
                 <span>Total keseluruhan</span>
                 <strong>{currency(selectedSalaryRow.netSalary)}</strong>
                 <small>
-                  Gaji masuk {currency(selectedSalaryRow.grossSalary)} · Potongan telat{" "}
+                  Gaji dibayar {currency(selectedSalaryRow.grossSalary)} · Potongan telat{" "}
                   {currency(selectedSalaryRow.lateDeductions)}
                 </small>
               </article>

@@ -11,6 +11,7 @@ type D1DatabaseLike = {
 };
 
 export type ApiShiftKey = "shift1" | "shift2";
+export type ApiAttendanceType = "Masuk" | "Pulang" | "Izin" | "Cuti";
 
 export type ApiOutlet = {
   id: string;
@@ -44,7 +45,7 @@ export type ApiAttendanceRecord = {
   employeeId: string;
   outletId: string;
   shiftKey: ApiShiftKey;
-  type: "Masuk" | "Pulang";
+  type: ApiAttendanceType;
   time: string;
   lateMinutes: number;
   deduction: number;
@@ -58,6 +59,7 @@ export type ApiAttendanceRecord = {
   regionName?: string;
   shiftStart?: string;
   shiftEnd?: string;
+  attendanceNote?: string;
   latitude?: number;
   longitude?: number;
   accuracy?: number;
@@ -126,7 +128,7 @@ type AttendanceRow = {
   employee_id: string;
   outlet_id: string;
   shift_key: ApiShiftKey;
-  type: "Masuk" | "Pulang";
+  type: ApiAttendanceType;
   time: string;
   late_minutes: number;
   deduction: number;
@@ -140,6 +142,7 @@ type AttendanceRow = {
   region_name: string | null;
   shift_start: string | null;
   shift_end: string | null;
+  attendance_note: string | null;
   latitude: number | null;
   longitude: number | null;
   accuracy: number | null;
@@ -314,6 +317,7 @@ function mapAttendanceRow(row: AttendanceRow): ApiAttendanceRecord {
     shiftKey: row.shift_key,
     shiftEnd: row.shift_end ?? undefined,
     shiftStart: row.shift_start ?? undefined,
+    attendanceNote: row.attendance_note ?? undefined,
     status: row.status,
     time: row.time,
     type: row.type,
@@ -460,6 +464,7 @@ async function initializeAttendanceSchema() {
         region_name TEXT,
         shift_start TEXT,
         shift_end TEXT,
+        attendance_note TEXT,
         latitude REAL,
         longitude REAL,
         accuracy REAL,
@@ -484,6 +489,7 @@ async function initializeAttendanceSchema() {
   await ensureColumn("attendance_records", "region_name", "TEXT");
   await ensureColumn("attendance_records", "shift_start", "TEXT");
   await ensureColumn("attendance_records", "shift_end", "TEXT");
+  await ensureColumn("attendance_records", "attendance_note", "TEXT");
 
   await seedDefaultRows();
   await hideDefaultSampleRows();
@@ -942,10 +948,10 @@ export async function upsertAttendanceRecords(records: ApiAttendanceRecord[]) {
             id, employee_id, outlet_id, shift_key, type, time, work_date,
             late_minutes, deduction, status, face_status, location_status,
             anti_spoof_score, face_photo, daily_base_salary, region_id, region_name,
-            shift_start, shift_end, latitude, longitude, accuracy, distance,
+            shift_start, shift_end, attendance_note, latitude, longitude, accuracy, distance,
             outlet_latitude, outlet_longitude, deleted, updated_at
           )
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
           ON CONFLICT(id) DO UPDATE SET
             employee_id = excluded.employee_id,
             outlet_id = excluded.outlet_id,
@@ -965,6 +971,7 @@ export async function upsertAttendanceRecords(records: ApiAttendanceRecord[]) {
             region_name = excluded.region_name,
             shift_start = excluded.shift_start,
             shift_end = excluded.shift_end,
+            attendance_note = excluded.attendance_note,
             latitude = excluded.latitude,
             longitude = excluded.longitude,
             accuracy = excluded.accuracy,
@@ -995,6 +1002,7 @@ export async function upsertAttendanceRecords(records: ApiAttendanceRecord[]) {
         record.regionName ?? null,
         record.shiftStart ?? null,
         record.shiftEnd ?? null,
+        record.attendanceNote ?? null,
         nullableNumber(record.latitude),
         nullableNumber(record.longitude),
         nullableNumber(record.accuracy),

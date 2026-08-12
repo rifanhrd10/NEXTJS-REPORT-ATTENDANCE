@@ -89,7 +89,7 @@ export const attendanceRecords = sqliteTable("attendance_records", {
     .notNull()
     .references(() => outlets.id),
   shiftKey: text("shift_key", { enum: ["shift1", "shift2"] }).notNull(),
-  type: text("type", { enum: ["Masuk", "Pulang"] }).notNull(),
+  type: text("type", { enum: ["Masuk", "Pulang", "Izin", "Cuti"] }).notNull(),
   time: text("time").notNull(),
   workDate: text("work_date").notNull(),
   lateMinutes: integer("late_minutes").notNull().default(0),
@@ -104,6 +104,7 @@ export const attendanceRecords = sqliteTable("attendance_records", {
   regionName: text("region_name"),
   shiftStart: text("shift_start"),
   shiftEnd: text("shift_end"),
+  attendanceNote: text("attendance_note"),
   latitude: real("latitude"),
   longitude: real("longitude"),
   accuracy: real("accuracy"),

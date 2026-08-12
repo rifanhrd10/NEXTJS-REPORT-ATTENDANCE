@@ -1,0 +1,36 @@
+{
+  "name": "Absensi Control",
+  "short_name": "Absensi",
+  "description": "Aplikasi absensi karyawan berbasis wajah dan lokasi outlet.",
+  "start_url": "/absensi",
+  "scope": "/absensi",
+  "display": "standalone",
+  "display_override": ["window-controls-overlay", "standalone", "minimal-ui"],
+  "orientation": "portrait",
+  "background_color": "#eaf8ff",
+  "theme_color": "#0ea5e9",
+  "categories": ["business", "productivity"],
+  "icons": [
+    {
+      "src": "/attendance-icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Buka Absensi",
+      "short_name": "Absensi",
+      "description": "Buka halaman presensi karyawan",
+      "url": "/absensi",
+      "icons": [
+        {
+          "src": "/attendance-icon.svg",
+          "sizes": "any",
+          "type": "image/svg+xml"
+        }
+      ]
+    }
+  ]
+}

@@ -169,14 +169,14 @@ test("attendance app includes requested product modules", async () => {
   assert.match(app, /Kembali ke daftar gaji/);
   assert.match(app, /Cetak slip gaji/);
   assert.match(app, /window\.print/);
-  assert.match(app, /Gaji masuk/);
+  assert.match(app, /Gaji dibayar/);
   assert.match(app, /Potongan telat/);
   assert.match(app, /payrollLatePenalty\(lateMinutes\)/);
   assert.doesNotMatch(app, /payrollLatePenalty\(lateMinutes, penalties\)|getPenalty\(lateMinutes, rules\)/);
   assert.match(app, /payrollLosesDailySalary/);
   assert.match(app, /payrollLostBaseSalary/);
   assert.match(app, /gaji pokok\s+harian hari itu hangus/);
-  assert.match(app, /Masuk dibayar/);
+  assert.match(app, /Hari dibayar/);
   assert.match(app, /Rekap shift/);
   assert.match(app, /attendanceShiftLabel/);
   assert.match(app, /Shift pagi/);
@@ -201,7 +201,14 @@ test("attendance app includes requested product modules", async () => {
   assert.match(app, /AttendanceEvidence/);
   assert.match(app, /attendance-evidence/);
   assert.match(app, /evidenceLocationLabel/);
-  assert.match(app, /Edit jam absensi/);
+  assert.match(app, /Edit absensi & keterangan/);
+  assert.match(app, /AttendanceNoteType/);
+  assert.match(app, /Izin/);
+  assert.match(app, /Cuti/);
+  assert.match(app, /attendanceNote/);
+  assert.match(app, /permissionDays/);
+  assert.match(app, /leaveDays/);
+  assert.match(app, /Izin tidak dibayar/);
   assert.match(app, /AttendanceEditDraft/);
   assert.match(app, /openAttendanceEditModal/);
   assert.match(app, /saveAttendanceEdit/);
@@ -311,7 +318,27 @@ test("server-renders the standalone mobile attendance page", async () => {
     new URL("../app/demo-outlet-storage.ts", import.meta.url),
     "utf8",
   );
+  const mobileApi = await readFile(
+    new URL("../app/api/mobile/_lib.ts", import.meta.url),
+    "utf8",
+  );
+  const mobileApiDocs = await readFile(
+    new URL("../docs/mobile-attendance-api.md", import.meta.url),
+    "utf8",
+  );
+  assert.match(mobileApi, /createMobileToken/);
+  assert.match(mobileApi, /verifyMobileToken/);
+  assert.match(mobileApi, /submitMobileAttendance/);
+  assert.match(mobileApi, /OUT_OF_RADIUS/);
+  assert.match(mobileApi, /SHIFT_NOT_MATCHED/);
+  assert.match(mobileApiDocs, /POST \/api\/mobile\/auth\/login/);
+  assert.match(mobileApiDocs, /POST \/api\/mobile\/attendance\/submit/);
+  assert.match(mobileApiDocs, /Authorization: Bearer <token>/);
+  assert.match(mobileApiDocs, /Periode 1: tanggal 29 sampai 13/);
   assert.match(mobileApp, /startCameraAndDetectFace/);
+  assert.match(mobileApp, /serviceWorker/);
+  assert.match(mobileApp, /attendance-sw\.js/);
+  assert.match(mobileApp, /scope: "\/absensi"/);
   assert.match(mobileApp, /birthDate/);
   assert.match(mobileApp, /formatBirthDateInput/);
   assert.match(mobileApp, /useState\(""\)/);
@@ -365,6 +392,11 @@ test("server-renders the standalone mobile attendance page", async () => {
   assert.match(mobileApp, /checkOutAt/);
   assert.match(mobileApp, /workDateKey/);
   assert.match(mobileApp, /workDate/);
+  assert.match(mobileApp, /currentSalaryPeriodStartKey/);
+  assert.match(mobileApp, /salaryPeriodFromStartKey/);
+  assert.match(mobileApp, /historyPeriod\.days\.map/);
+  assert.match(mobileApp, /Periode 1/);
+  assert.match(mobileApp, /Periode 2/);
   assert.match(mobileApp, /writeDemoAttendanceRecord/);
   assert.match(mobileApp, /readDemoAttendanceRecords/);
   assert.match(mobileApp, /SHIFT_DETECTION_WINDOW_MINUTES = 180/);
@@ -439,6 +471,22 @@ test("server-renders the standalone mobile attendance page", async () => {
   assert.match(outletStorage, /attendance-control-demo-outlets/);
   assert.match(outletStorage, /readDemoOutlets/);
   assert.match(outletStorage, /writeDemoOutlets/);
+
+  const manifest = await readFile(
+    new URL("../public/attendance-manifest.webmanifest", import.meta.url),
+    "utf8",
+  );
+  const serviceWorker = await readFile(
+    new URL("../public/attendance-sw.js", import.meta.url),
+    "utf8",
+  );
+  assert.match(manifest, /"start_url": "\/absensi"/);
+  assert.match(manifest, /"scope": "\/absensi"/);
+  assert.match(manifest, /"display": "standalone"/);
+  assert.match(manifest, /"theme_color": "#0ea5e9"/);
+  assert.match(serviceWorker, /CACHE_NAME/);
+  assert.match(serviceWorker, /caches\.open/);
+  assert.match(serviceWorker, /\/absensi/);
 
   const styles = await readFile(
     new URL("../app/globals.css", import.meta.url),

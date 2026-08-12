@@ -5,6 +5,7 @@ import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "re
 import {
   DEMO_ATTENDANCE_CHANGED_EVENT,
   DEMO_ATTENDANCE_STORAGE_KEY,
+  type DemoAttendanceRecord,
   readDemoAttendanceRecords,
   syncDemoAttendanceRecordsFromApi,
   writeDemoAttendanceRecord,
@@ -20,6 +21,7 @@ import type { DemoStoredOutlet } from "../demo-outlet-storage";
 type MobileStep = "login" | "menu" | "home" | "history" | "success";
 type AttendanceMode = "Masuk" | "Pulang";
 type AttendancePhase = "belum_masuk" | "sudah_masuk" | "sudah_pulang";
+type SalaryPeriodKey = "period1" | "period2";
 type ShiftKey = "shift1" | "shift2";
 type FooterMenu = {
   icon: "home" | "attendance" | "history" | "logout";
@@ -327,6 +329,71 @@ function workDateKey(value = new Date()) {
   return `${dateParts.year}-${dateParts.month}-${dateParts.day}`;
 }
 
+function localDateKeyFromDate(date: Date) {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+}
+
+function dateFromLocalDateKey(value: string) {
+  const [year, month, day] = value.split("-").map(Number);
+  return new Date(year, month - 1, day);
+}
+
+function currentSalaryPeriodStartKey(now = new Date()) {
+  const currentYear = now.getFullYear();
+  const currentMonth = now.getMonth();
+  const currentDate = now.getDate();
+
+  if (currentDate <= 13) {
+    return localDateKeyFromDate(new Date(currentYear, currentMonth - 1, 29));
+  }
+
+  if (currentDate <= 28) {
+    return localDateKeyFromDate(new Date(currentYear, currentMonth, 14));
+  }
+
+  return localDateKeyFromDate(new Date(currentYear, currentMonth, 29));
+}
+
+function salaryPeriodKeyFromStartDate(startDate: Date): SalaryPeriodKey {
+  return startDate.getDate() === 14 ? "period2" : "period1";
+}
+
+function salaryPeriodEndDate(startDate: Date) {
+  return startDate.getDate() === 14
+    ? new Date(startDate.getFullYear(), startDate.getMonth(), 28)
+    : new Date(startDate.getFullYear(), startDate.getMonth() + 1, 13);
+}
+
+function salaryPeriodFromStartKey(startKey: string) {
+  const startDate = dateFromLocalDateKey(startKey);
+  const endDate = salaryPeriodEndDate(startDate);
+  const period = salaryPeriodKeyFromStartDate(startDate);
+  const rangeFormatter = new Intl.DateTimeFormat("id-ID", {
+    day: "numeric",
+    month: "long",
+    timeZone: "Asia/Jakarta",
+  });
+  const dayCount =
+    Math.round((endDate.getTime() - startDate.getTime()) / 86_400_000) + 1;
+
+  return {
+    days: Array.from({ length: dayCount }, (_, index) => {
+      const date = new Date(startDate);
+      date.setDate(startDate.getDate() + index);
+      return {
+        key: localDateKeyFromDate(date),
+        label: new Intl.DateTimeFormat("id-ID", {
+          day: "2-digit",
+          month: "short",
+          timeZone: "Asia/Jakarta",
+        }).format(date),
+      };
+    }),
+    key: period,
+    label: `${period === "period1" ? "Periode 1" : "Periode 2"} · ${rangeFormatter.format(startDate)}–${rangeFormatter.format(endDate)}`,
+  };
+}
+
 function clockLabel(value: Date | null) {
   if (!value) return "--:--";
   return new Intl.DateTimeFormat("id-ID", {
@@ -421,6 +488,9 @@ export function MobileAttendance() {
     readDemoOutlets(),
   );
   const [mobileRegions, setMobileRegions] = useState<MobileRegionProfile[]>([]);
+  const [attendanceRecords, setAttendanceRecords] = useState<DemoAttendanceRecord[]>(() =>
+    readDemoAttendanceRecords().filter((record) => !record.deleted),
+  );
   const [attendanceOutletId, setAttendanceOutletId] = useState(DEMO_OUTLET_ID);
   const [workDate, setWorkDate] = useState(() => workDateKey());
   const [mode, setMode] = useState<AttendanceMode>("Masuk");
@@ -465,6 +535,10 @@ export function MobileAttendance() {
     locationSnapshot !== null && distance !== null && distance <= outletProfile.radius;
   const attendanceComplete = attendancePhase === "sudah_pulang";
   const canSubmit = facePassed && locationPassed && !attendanceComplete;
+  const historyPeriod = useMemo(
+    () => salaryPeriodFromStartKey(currentSalaryPeriodStartKey(dateFromLocalDateKey(workDate))),
+    [workDate],
+  );
   const phaseLabel =
     attendancePhase === "belum_masuk"
       ? "Belum absen masuk"
@@ -472,13 +546,39 @@ export function MobileAttendance() {
         ? "Sudah absen masuk, lanjut absen pulang"
         : "Absensi hari ini sudah lengkap";
   const attendanceTimeLabel = `Masuk ${clockLabel(checkInAt)} - Pulang ${clockLabel(checkOutAt)}`;
-  const attendanceRows = [
-    {
-      date: compactDateLabel(),
-      masuk: clockLabel(checkInAt),
-      pulang: clockLabel(checkOutAt),
-    },
-  ];
+  const attendanceRows = useMemo(
+    () =>
+      historyPeriod.days.map((day) => {
+        const dayRecords = attendanceRecords
+          .filter(
+            (record) =>
+              record.employeeId === currentEmployeeId &&
+              workDateKey(new Date(record.time)) === day.key,
+          )
+          .sort(
+            (first, second) =>
+              new Date(first.time).getTime() - new Date(second.time).getTime(),
+          );
+        const noteRecord = dayRecords.find(
+          (record) => record.type === "Izin" || record.type === "Cuti",
+        );
+        const checkInRecord = dayRecords.find((record) => record.type === "Masuk");
+        const checkOutRecord = [...dayRecords]
+          .reverse()
+          .find((record) => record.type === "Pulang");
+
+        return {
+          date: day.label,
+          masuk: noteRecord
+            ? noteRecord.type
+            : clockLabel(checkInRecord ? new Date(checkInRecord.time) : null),
+          pulang: noteRecord
+            ? noteRecord.attendanceNote || "-"
+            : clockLabel(checkOutRecord ? new Date(checkOutRecord.time) : null),
+        };
+      }),
+    [attendanceRecords, currentEmployeeId, historyPeriod.days],
+  );
 
   function findLoginEmployee(
     employees: MobileEmployeeProfile[],
@@ -563,6 +663,26 @@ export function MobileAttendance() {
   }, [getFaceDetector]);
 
   useEffect(() => {
+    if (!("serviceWorker" in navigator)) return;
+
+    function registerAttendanceServiceWorker() {
+      void navigator.serviceWorker
+        .register("/attendance-sw.js", { scope: "/absensi" })
+        .catch(() => undefined);
+    }
+
+    if (document.readyState === "complete") {
+      registerAttendanceServiceWorker();
+      return;
+    }
+
+    window.addEventListener("load", registerAttendanceServiceWorker, { once: true });
+    return () => {
+      window.removeEventListener("load", registerAttendanceServiceWorker);
+    };
+  }, []);
+
+  useEffect(() => {
     return () => {
       if (faceScanTimerRef.current) {
         window.clearInterval(faceScanTimerRef.current);
@@ -604,10 +724,14 @@ export function MobileAttendance() {
 
   useEffect(() => {
     function syncAttendanceFromStorage() {
-      const storedRecords = readDemoAttendanceRecords()
+      const activeRecords = readDemoAttendanceRecords().filter(
+        (record) => !record.deleted,
+      );
+      setAttendanceRecords(activeRecords);
+
+      const storedRecords = activeRecords
         .filter(
           (record) =>
-            !record.deleted &&
             record.employeeId === currentEmployeeId &&
             workDateKey(new Date(record.time)) === workDate,
         )
@@ -1207,6 +1331,7 @@ export function MobileAttendance() {
               <div className="mobile-history-heading">
                 <div>
                   <span>Riwayat Absensi</span>
+                  <h2>{historyPeriod.label}</h2>
                 </div>
                 <small>{currentEmployeeProfile.code}</small>
               </div>

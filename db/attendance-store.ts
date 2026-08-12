@@ -53,6 +53,11 @@ export type ApiAttendanceRecord = {
   locationStatus: string;
   antiSpoofScore: number;
   facePhoto?: string;
+  dailyBaseSalary?: number;
+  regionId?: string;
+  regionName?: string;
+  shiftStart?: string;
+  shiftEnd?: string;
   latitude?: number;
   longitude?: number;
   accuracy?: number;
@@ -130,6 +135,11 @@ type AttendanceRow = {
   location_status: string;
   anti_spoof_score: number;
   face_photo: string | null;
+  daily_base_salary: number | null;
+  region_id: string | null;
+  region_name: string | null;
+  shift_start: string | null;
+  shift_end: string | null;
   latitude: number | null;
   longitude: number | null;
   accuracy: number | null;
@@ -291,6 +301,7 @@ function mapAttendanceRow(row: AttendanceRow): ApiAttendanceRecord {
     facePhoto: row.face_photo ?? undefined,
     faceStatus: row.face_status,
     id: row.id,
+    dailyBaseSalary: row.daily_base_salary ?? undefined,
     lateMinutes: row.late_minutes,
     latitude: row.latitude ?? undefined,
     locationStatus: row.location_status,
@@ -298,7 +309,11 @@ function mapAttendanceRow(row: AttendanceRow): ApiAttendanceRecord {
     outletId: row.outlet_id,
     outletLatitude: row.outlet_latitude ?? undefined,
     outletLongitude: row.outlet_longitude ?? undefined,
+    regionId: row.region_id ?? undefined,
+    regionName: row.region_name ?? undefined,
     shiftKey: row.shift_key,
+    shiftEnd: row.shift_end ?? undefined,
+    shiftStart: row.shift_start ?? undefined,
     status: row.status,
     time: row.time,
     type: row.type,
@@ -440,6 +455,11 @@ async function initializeAttendanceSchema() {
         location_status TEXT NOT NULL DEFAULT 'Lokasi valid',
         anti_spoof_score INTEGER NOT NULL DEFAULT 95,
         face_photo TEXT,
+        daily_base_salary INTEGER,
+        region_id TEXT,
+        region_name TEXT,
+        shift_start TEXT,
+        shift_end TEXT,
         latitude REAL,
         longitude REAL,
         accuracy REAL,
@@ -459,6 +479,11 @@ async function initializeAttendanceSchema() {
   await seedDefaultPositions();
   await ensureColumn("regions", "daily_base_salary", "INTEGER NOT NULL DEFAULT 125000");
   await ensureColumn("outlets", "region_id", "TEXT NOT NULL DEFAULT 'region-1'");
+  await ensureColumn("attendance_records", "daily_base_salary", "INTEGER");
+  await ensureColumn("attendance_records", "region_id", "TEXT");
+  await ensureColumn("attendance_records", "region_name", "TEXT");
+  await ensureColumn("attendance_records", "shift_start", "TEXT");
+  await ensureColumn("attendance_records", "shift_end", "TEXT");
 
   await seedDefaultRows();
   await hideDefaultSampleRows();
@@ -916,10 +941,11 @@ export async function upsertAttendanceRecords(records: ApiAttendanceRecord[]) {
           INSERT INTO attendance_records (
             id, employee_id, outlet_id, shift_key, type, time, work_date,
             late_minutes, deduction, status, face_status, location_status,
-            anti_spoof_score, face_photo, latitude, longitude, accuracy, distance,
+            anti_spoof_score, face_photo, daily_base_salary, region_id, region_name,
+            shift_start, shift_end, latitude, longitude, accuracy, distance,
             outlet_latitude, outlet_longitude, deleted, updated_at
           )
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
           ON CONFLICT(id) DO UPDATE SET
             employee_id = excluded.employee_id,
             outlet_id = excluded.outlet_id,
@@ -934,6 +960,11 @@ export async function upsertAttendanceRecords(records: ApiAttendanceRecord[]) {
             location_status = excluded.location_status,
             anti_spoof_score = excluded.anti_spoof_score,
             face_photo = excluded.face_photo,
+            daily_base_salary = excluded.daily_base_salary,
+            region_id = excluded.region_id,
+            region_name = excluded.region_name,
+            shift_start = excluded.shift_start,
+            shift_end = excluded.shift_end,
             latitude = excluded.latitude,
             longitude = excluded.longitude,
             accuracy = excluded.accuracy,
@@ -959,6 +990,11 @@ export async function upsertAttendanceRecords(records: ApiAttendanceRecord[]) {
         record.locationStatus || "Lokasi valid",
         Number(record.antiSpoofScore) || 95,
         record.facePhoto ?? null,
+        nullableNumber(record.dailyBaseSalary),
+        record.regionId ?? null,
+        record.regionName ?? null,
+        record.shiftStart ?? null,
+        record.shiftEnd ?? null,
         nullableNumber(record.latitude),
         nullableNumber(record.longitude),
         nullableNumber(record.accuracy),

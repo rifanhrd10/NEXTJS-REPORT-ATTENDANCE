@@ -110,6 +110,11 @@ type AttendanceRecord = {
   locationStatus: string;
   antiSpoofScore: number;
   facePhoto?: string;
+  dailyBaseSalary?: number;
+  regionId?: string;
+  regionName?: string;
+  shiftStart?: string;
+  shiftEnd?: string;
   latitude?: number;
   longitude?: number;
   accuracy?: number;
@@ -525,6 +530,10 @@ function getLateMinutes(now: Date, shift: Shift) {
 function attendanceLateMinutes(record: AttendanceRecord | undefined, outlet: Outlet | undefined) {
   if (!record || record.type !== "Masuk") return 0;
   if (record.lateMinutes > 0) return record.lateMinutes;
+
+  if (record.shiftStart) {
+    return Math.max(0, minutesFromDate(new Date(record.time)) - minutesFromTime(record.shiftStart));
+  }
 
   const shift = outlet?.shifts[record.shiftKey];
   return shift ? getLateMinutes(new Date(record.time), shift) : 0;
@@ -1213,6 +1222,7 @@ export function AttendanceApp({
           detectShiftKeyByAttendanceTime(selectedOutlet, submittedDate) ??
           selectedEmployee.shiftKey;
     const detectedShift = selectedOutlet.shifts[detectedShiftKey];
+    const detectedRegion = regions.find((region) => region.id === selectedOutlet.regionId);
     const lateMinutes =
       attendanceType === "Masuk" ? getLateMinutes(submittedDate, detectedShift) : 0;
     const deduction = attendanceType === "Masuk" ? payrollLatePenalty(lateMinutes) : 0;
@@ -1243,6 +1253,11 @@ export function AttendanceApp({
             ? "Liveness valid"
             : "Wajah ditolak",
         locationStatus: locationCheck?.label ?? "Belum dicek",
+        dailyBaseSalary: Number(detectedRegion?.dailyBaseSalary) || 0,
+        regionId: selectedOutlet.regionId,
+        regionName: detectedRegion?.name ?? "",
+        shiftStart: detectedShift.start,
+        shiftEnd: detectedShift.end,
         antiSpoofScore:
           (faceVerified ? 35 : 0) +
           (locationCheck?.signals.length ?? 0) * 15 +
@@ -1440,6 +1455,7 @@ export function AttendanceApp({
       .reverse()
       .find((record) => record.type === "Pulang");
     const editedOutlet = outlets.find((outlet) => outlet.id === attendanceEditDraft.outletId);
+    const editedRegion = regions.find((region) => region.id === editedOutlet?.regionId);
     const hasCheckIn = attendanceEditDraft.checkIn.trim().length > 0;
     const hasCheckOut = attendanceEditDraft.checkOut.trim().length > 0;
     const editedCheckInDate = hasCheckIn
@@ -1480,8 +1496,13 @@ export function AttendanceApp({
           `att-edit-${attendanceEditDraft.employeeId}-masuk-${attendanceEditDraft.workDate}`,
         lateMinutes: normalizedLateMinutes,
         locationStatus: existingInRecord?.locationStatus ?? "Diubah admin",
+        dailyBaseSalary: Number(editedRegion?.dailyBaseSalary) || 0,
         outletId: attendanceEditDraft.outletId,
+        regionId: editedOutlet?.regionId,
+        regionName: editedRegion?.name ?? "",
         shiftKey: detectedShiftKey,
+        shiftStart: editedShift?.start,
+        shiftEnd: editedShift?.end,
         status: computedStatus,
         time: localDateTimeIso(attendanceEditDraft.workDate, attendanceEditDraft.checkIn),
         type: "Masuk",
@@ -1500,8 +1521,16 @@ export function AttendanceApp({
           `att-edit-${attendanceEditDraft.employeeId}-pulang-${attendanceEditDraft.workDate}`,
         lateMinutes: 0,
         locationStatus: existingOutRecord?.locationStatus ?? "Diubah admin",
+        dailyBaseSalary:
+          Number(existingInRecord?.dailyBaseSalary) ||
+          Number(editedRegion?.dailyBaseSalary) ||
+          0,
         outletId: attendanceEditDraft.outletId,
+        regionId: existingInRecord?.regionId ?? editedOutlet?.regionId,
+        regionName: existingInRecord?.regionName ?? editedRegion?.name ?? "",
         shiftKey: detectedShiftKey,
+        shiftStart: existingInRecord?.shiftStart ?? editedShift?.start,
+        shiftEnd: existingInRecord?.shiftEnd ?? editedShift?.end,
         status: computedStatus,
         time: localDateTimeIso(attendanceEditDraft.workDate, attendanceEditDraft.checkOut),
         type: "Pulang",
@@ -3037,13 +3066,10 @@ function AttendanceReport({
   }, [attendance, outlets, reportEmployeeDetailId]);
 
   const outletRows = useMemo(() => {
-    const employeeIds = employees
-      .filter((employee) => employee.outletId === reportOutletId)
-      .map((employee) => employee.id);
     const groups = new Map<string, AttendanceRecord[]>();
 
     attendance
-      .filter((record) => employeeIds.includes(record.employeeId))
+      .filter((record) => record.outletId === reportOutletId)
       .forEach((record) => {
         const key = `${record.employeeId}-${dateKey(record.time)}`;
         groups.set(key, [...(groups.get(key) ?? []), record]);
@@ -3143,8 +3169,10 @@ function AttendanceReport({
         const attendanceRegion = regions.find(
           (region) => region.id === attendanceOutlet?.regionId,
         );
-        const dailySalary =
-          attendanceRegion?.dailyBaseSalary ?? defaultDailySalary;
+        const snapshotDailySalary = Number(baseRecord?.dailyBaseSalary);
+        const dailySalary = Number.isFinite(snapshotDailySalary) && snapshotDailySalary > 0
+          ? snapshotDailySalary
+          : attendanceRegion?.dailyBaseSalary ?? defaultDailySalary;
         const rejectedRecord = sortedRecords.find(
           (record) => record.status === "Ditolak",
         );
@@ -3170,7 +3198,11 @@ function AttendanceReport({
           lostBaseSalary,
           netSalary,
           outletName: attendanceOutlet?.name ?? "-",
-          regionName: attendanceRegion?.name ?? employeeRegion?.name ?? "-",
+          regionName:
+            baseRecord?.regionName ||
+            attendanceRegion?.name ||
+            employeeRegion?.name ||
+            "-",
           salaryPaid,
           shiftKey: hasValidCheckIn ? inRecord?.shiftKey : null,
           shiftName: hasValidCheckIn ? attendanceShiftLabel(inRecord?.shiftKey) : "-",

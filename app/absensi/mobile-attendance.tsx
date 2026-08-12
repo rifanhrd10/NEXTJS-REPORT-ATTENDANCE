@@ -32,11 +32,19 @@ type MediaPipeFaceDetector = {
   ) => { detections: unknown[] };
 };
 type MobileOutletProfile = {
+  id: string;
+  regionId: string;
   name: string;
   outletLat: number;
   outletLng: number;
   radius: number;
   shifts: Record<ShiftKey, { name: string; start: string; end: string }>;
+};
+type MobileRegionProfile = {
+  id: string;
+  dailyBaseSalary?: number;
+  name: string;
+  status?: string;
 };
 type MobileEmployeeProfile = {
   id: string;
@@ -50,6 +58,7 @@ type MobileEmployeeProfile = {
 type MobileMasterPayload = {
   employees?: MobileEmployeeProfile[];
   outlets?: DemoStoredOutlet[];
+  regions?: MobileRegionProfile[];
 };
 type LocationSnapshot = {
   latitude: number;
@@ -141,6 +150,8 @@ function readMobileOutletProfile(
   if (!storedOutlet) {
     return {
       name: employeeProfile.outlet,
+      id: DEMO_OUTLET_ID,
+      regionId: "region-1",
       outletLat: employeeProfile.outletLat,
       outletLng: employeeProfile.outletLng,
       radius: employeeProfile.radius,
@@ -153,6 +164,8 @@ function readMobileOutletProfile(
   > | undefined;
 
   return {
+    id: storedOutlet.id,
+    regionId: storedOutlet.regionId || "region-1",
     name: storedOutlet.name || employeeProfile.outlet,
     outletLat: coordinateNumber(storedOutlet.latitude, employeeProfile.outletLat),
     outletLng: coordinateNumber(storedOutlet.longitude, employeeProfile.outletLng),
@@ -164,6 +177,48 @@ function readMobileOutletProfile(
       shift2: storedShifts?.shift2 ?? DEFAULT_MOBILE_SHIFTS.shift2,
     },
   };
+}
+
+function mobileOutletProfiles(outlets: DemoStoredOutlet[]) {
+  const profiles = outlets
+    .filter((outlet) => outlet.status !== "Nonaktif")
+    .map((outlet) => readMobileOutletProfile(outlet.id, outlets));
+
+  return profiles.length ? profiles : [readMobileOutletProfile(DEMO_OUTLET_ID, outlets)];
+}
+
+function findOutletLocationMatch(
+  latitude: number,
+  longitude: number,
+  outlets: DemoStoredOutlet[],
+  targetOutletId?: string | null,
+) {
+  const profiles = mobileOutletProfiles(outlets);
+  const candidates = targetOutletId
+    ? profiles.filter((outlet) => outlet.id === targetOutletId)
+    : profiles;
+  const measured = (candidates.length ? candidates : profiles)
+    .map((outlet) => ({
+      distance: Math.round(
+        distanceMeters(latitude, longitude, outlet.outletLat, outlet.outletLng),
+      ),
+      outlet,
+    }))
+    .sort((first, second) => first.distance - second.distance);
+
+  return measured[0] ?? {
+    distance: 0,
+    outlet: readMobileOutletProfile(DEMO_OUTLET_ID, outlets),
+  };
+}
+
+function regionForOutlet(
+  outlet: MobileOutletProfile,
+  regions: MobileRegionProfile[],
+) {
+  return regions.find(
+    (region) => region.status !== "Nonaktif" && region.id === outlet.regionId,
+  );
 }
 
 function distanceMeters(
@@ -365,6 +420,8 @@ export function MobileAttendance() {
   const [mobileOutlets, setMobileOutlets] = useState<DemoStoredOutlet[]>(() =>
     readDemoOutlets(),
   );
+  const [mobileRegions, setMobileRegions] = useState<MobileRegionProfile[]>([]);
+  const [attendanceOutletId, setAttendanceOutletId] = useState(DEMO_OUTLET_ID);
   const [workDate, setWorkDate] = useState(() => workDateKey());
   const [mode, setMode] = useState<AttendanceMode>("Masuk");
   const [attendancePhase, setAttendancePhase] =
@@ -380,6 +437,8 @@ export function MobileAttendance() {
   const [submittedLocation, setSubmittedLocation] = useState<LocationSnapshot | null>(null);
   const [checkInAt, setCheckInAt] = useState<Date | null>(null);
   const [checkOutAt, setCheckOutAt] = useState<Date | null>(null);
+  const [checkInOutletId, setCheckInOutletId] = useState<string | null>(null);
+  const [submittedOutletName, setSubmittedOutletName] = useState("");
   const [locationSnapshot, setLocationSnapshot] = useState<LocationSnapshot | null>(
     null,
   );
@@ -390,9 +449,15 @@ export function MobileAttendance() {
   const locationRequestKeyRef = useRef("");
   const currentEmployeeId = currentEmployeeProfile.id;
   const currentOutletId = currentEmployeeProfile.outletId || DEMO_OUTLET_ID;
+  const targetOutletId =
+    mode === "Pulang" && checkInOutletId ? checkInOutletId : attendanceOutletId;
   const outletProfile = useMemo(
-    () => readMobileOutletProfile(currentOutletId, mobileOutlets),
-    [currentOutletId, mobileOutlets],
+    () => readMobileOutletProfile(targetOutletId || currentOutletId, mobileOutlets),
+    [currentOutletId, mobileOutlets, targetOutletId],
+  );
+  const outletRegion = useMemo(
+    () => regionForOutlet(outletProfile, mobileRegions),
+    [mobileRegions, outletProfile],
   );
 
   const facePassed = cameraReady && faceDetected;
@@ -441,6 +506,8 @@ export function MobileAttendance() {
 
   const activateEmployee = useCallback((employee: MobileEmployeeProfile) => {
     setCurrentEmployeeProfile(employee);
+    setAttendanceOutletId(employee.outletId || DEMO_OUTLET_ID);
+    setCheckInOutletId(null);
     setEmployeeCode(employee.code);
     setBirthDate(employee.birthDate);
   }, []);
@@ -525,6 +592,9 @@ export function MobileAttendance() {
       if (Array.isArray(payload.outlets)) {
         setMobileOutlets(payload.outlets);
       }
+      if (Array.isArray(payload.regions)) {
+        setMobileRegions(payload.regions);
+      }
     });
 
     return () => {
@@ -552,6 +622,10 @@ export function MobileAttendance() {
 
       setCheckInAt(storedCheckIn ? new Date(storedCheckIn.time) : null);
       setCheckOutAt(storedCheckOut ? new Date(storedCheckOut.time) : null);
+      setCheckInOutletId(storedCheckIn?.outletId ?? null);
+      if (storedCheckIn?.outletId) {
+        setAttendanceOutletId(storedCheckIn.outletId);
+      }
 
       if (storedCheckOut) {
         setAttendancePhase("sudah_pulang");
@@ -602,6 +676,9 @@ export function MobileAttendance() {
         setEmployeeDirectory(apiEmployees);
         if (Array.isArray(payload?.outlets)) {
           setMobileOutlets(payload.outlets);
+        }
+        if (Array.isArray(payload?.regions)) {
+          setMobileRegions(payload.regions);
         }
         restoredEmployee = findSessionEmployee(apiEmployees, sessionValue);
       }
@@ -726,6 +803,9 @@ export function MobileAttendance() {
       if (Array.isArray(payload?.outlets)) {
         setMobileOutlets(payload.outlets);
       }
+      if (Array.isArray(payload?.regions)) {
+        setMobileRegions(payload.regions);
+      }
       matchedEmployee = findLoginEmployee(
         apiEmployees,
         normalizedCode,
@@ -755,7 +835,13 @@ export function MobileAttendance() {
     if (attendanceComplete) {
       return;
     }
-    setMode(attendancePhase === "sudah_masuk" ? "Pulang" : "Masuk");
+    const nextMode = attendancePhase === "sudah_masuk" ? "Pulang" : "Masuk";
+    setMode(nextMode);
+    setAttendanceOutletId(
+      nextMode === "Pulang" && checkInOutletId
+        ? checkInOutletId
+        : currentOutletId,
+    );
     setFaceDetected(false);
     setFaceStatus("Mencari wajah...");
     setDistance(null);
@@ -773,14 +859,17 @@ export function MobileAttendance() {
     setLocationStatus("Mengambil lokasi otomatis...");
     navigator.geolocation.getCurrentPosition(
       (position) => {
-        const measuredDistance = Math.round(
-          distanceMeters(
-            position.coords.latitude,
-            position.coords.longitude,
-            outletProfile.outletLat,
-            outletProfile.outletLng,
-          ),
+        const targetCheckOutOutletId =
+          mode === "Pulang" && checkInOutletId ? checkInOutletId : null;
+        const locationMatch = findOutletLocationMatch(
+          position.coords.latitude,
+          position.coords.longitude,
+          mobileOutlets,
+          targetCheckOutOutletId,
         );
+        const measuredDistance = locationMatch.distance;
+        const matchedOutlet = locationMatch.outlet;
+        setAttendanceOutletId(matchedOutlet.id);
         setDistance(measuredDistance);
         setLocationSnapshot({
           accuracy: Math.round(position.coords.accuracy),
@@ -789,9 +878,9 @@ export function MobileAttendance() {
           longitude: position.coords.longitude,
         });
         setLocationStatus(
-          measuredDistance <= outletProfile.radius
-            ? `Valid dalam radius, ${measuredDistance} m dari outlet.`
-            : `Di luar radius, ${measuredDistance} m dari outlet.`,
+          measuredDistance <= matchedOutlet.radius
+            ? `Valid di ${matchedOutlet.name}, ${measuredDistance} m dari outlet.`
+            : `Di luar radius ${matchedOutlet.name}, ${measuredDistance} m dari outlet.`,
         );
       },
       () => {
@@ -799,17 +888,20 @@ export function MobileAttendance() {
       },
       { enableHighAccuracy: true, maximumAge: 0, timeout: 10000 },
     );
-  }, [outletProfile.outletLat, outletProfile.outletLng, outletProfile.radius]);
+  }, [checkInOutletId, mobileOutlets, mode]);
 
   useEffect(() => {
     if (step !== "home") return;
-    const requestKey = `${outletProfile.outletLat}-${outletProfile.outletLng}-${outletProfile.radius}`;
+    const outletSignature = mobileOutlets
+      .map((outlet) => `${outlet.id}:${outlet.latitude}:${outlet.longitude}:${outlet.radius}`)
+      .join("|");
+    const requestKey = `${mode}-${checkInOutletId ?? "nearest"}-${outletSignature}`;
     if (locationRequestKeyRef.current === requestKey) return;
     locationRequestKeyRef.current = requestKey;
     setDistance(null);
     setLocationSnapshot(null);
     requestLocation();
-  }, [outletProfile.outletLat, outletProfile.outletLng, outletProfile.radius, requestLocation, step]);
+  }, [checkInOutletId, mobileOutlets, mode, requestLocation, step]);
 
   function captureFacePhoto() {
     const video = videoRef.current;
@@ -855,6 +947,8 @@ export function MobileAttendance() {
     }
     const submittedDate = new Date();
     const facePhoto = captureFacePhoto();
+    const attendanceOutlet = outletProfile;
+    const attendanceRegion = outletRegion;
     const submittedLocationSnapshot = locationSnapshot;
     const locationEvidence = locationSnapshot
       ? {
@@ -862,29 +956,33 @@ export function MobileAttendance() {
           distance: locationSnapshot.distance,
           latitude: locationSnapshot.latitude,
           longitude: locationSnapshot.longitude,
-          outletLatitude: outletProfile.outletLat,
-          outletLongitude: outletProfile.outletLng,
+          outletLatitude: attendanceOutlet.outletLat,
+          outletLongitude: attendanceOutlet.outletLng,
         }
       : {};
     setSubmittedAt(nowLabel());
     setSubmittedMode(mode);
     setSubmittedFacePhoto(facePhoto);
     setSubmittedLocation(submittedLocationSnapshot);
+    setSubmittedOutletName(attendanceOutlet.name);
     if (mode === "Masuk") {
       const detectedShiftKey =
-        detectShiftKeyByAttendanceTime(outletProfile, submittedDate) ?? "shift1";
+        detectShiftKeyByAttendanceTime(attendanceOutlet, submittedDate) ?? "shift1";
+      const detectedShift = attendanceOutlet.shifts[detectedShiftKey];
       const lateMinutes = getLateMinutes(
         submittedDate,
-        outletProfile.shifts[detectedShiftKey].start,
+        detectedShift.start,
       );
       const lateDeduction = getLateDeduction(lateMinutes);
       setCheckInAt(submittedDate);
+      setCheckInOutletId(attendanceOutlet.id);
+      setAttendanceOutletId(attendanceOutlet.id);
       setAttendancePhase("sudah_masuk");
       setMode("Pulang");
       writeDemoAttendanceRecord({
         id: `att-demo-${currentEmployeeId}-masuk-${workDate}`,
         employeeId: currentEmployeeId,
-        outletId: currentOutletId,
+        outletId: attendanceOutlet.id,
         shiftKey: detectedShiftKey,
         type: "Masuk",
         time: submittedDate.toISOString(),
@@ -895,6 +993,11 @@ export function MobileAttendance() {
         locationStatus: locationStatus,
         antiSpoofScore: 95,
         facePhoto,
+        dailyBaseSalary: Number(attendanceRegion?.dailyBaseSalary) || 0,
+        regionId: attendanceOutlet.regionId,
+        regionName: attendanceRegion?.name ?? "",
+        shiftStart: detectedShift.start,
+        shiftEnd: detectedShift.end,
         ...locationEvidence,
       });
     } else {
@@ -912,14 +1015,16 @@ export function MobileAttendance() {
         )[0];
       const detectedShiftKey =
         (storedCheckIn?.shiftKey as ShiftKey | undefined) ??
-        detectShiftKeyByAttendanceTime(outletProfile, submittedDate) ??
+        detectShiftKeyByAttendanceTime(attendanceOutlet, submittedDate) ??
         "shift1";
+      const detectedShift = attendanceOutlet.shifts[detectedShiftKey];
+      const checkOutOutletId = storedCheckIn?.outletId ?? attendanceOutlet.id;
       setCheckOutAt(submittedDate);
       setAttendancePhase("sudah_pulang");
       writeDemoAttendanceRecord({
         id: `att-demo-${currentEmployeeId}-pulang-${workDate}`,
         employeeId: currentEmployeeId,
-        outletId: currentOutletId,
+        outletId: checkOutOutletId,
         shiftKey: detectedShiftKey,
         type: "Pulang",
         time: submittedDate.toISOString(),
@@ -930,6 +1035,14 @@ export function MobileAttendance() {
         locationStatus: locationStatus,
         antiSpoofScore: 95,
         facePhoto,
+        dailyBaseSalary:
+          Number(storedCheckIn?.dailyBaseSalary) ||
+          Number(attendanceRegion?.dailyBaseSalary) ||
+          0,
+        regionId: storedCheckIn?.regionId ?? attendanceOutlet.regionId,
+        regionName: storedCheckIn?.regionName ?? attendanceRegion?.name ?? "",
+        shiftStart: storedCheckIn?.shiftStart ?? detectedShift.start,
+        shiftEnd: storedCheckIn?.shiftEnd ?? detectedShift.end,
         ...locationEvidence,
       });
     }
@@ -1187,7 +1300,7 @@ export function MobileAttendance() {
             </p>
             <div className="success-summary">
               <span>Outlet</span>
-              <strong>{outletProfile.name}</strong>
+              <strong>{submittedOutletName || outletProfile.name}</strong>
               <span>Jam absen</span>
               <strong>{attendanceTimeLabel}</strong>
               <span>Status</span>

@@ -17,6 +17,11 @@ export type DemoAttendanceRecord = {
   locationStatus: string;
   antiSpoofScore: number;
   facePhoto?: string;
+  dailyBaseSalary?: number;
+  regionId?: string;
+  regionName?: string;
+  shiftStart?: string;
+  shiftEnd?: string;
   latitude?: number;
   longitude?: number;
   accuracy?: number;

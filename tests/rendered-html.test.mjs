@@ -72,6 +72,14 @@ test("attendance app includes requested product modules", async () => {
     new URL("../app/demo-attendance-storage.ts", import.meta.url),
     "utf8",
   );
+  const mobileAttendance = await readFile(
+    new URL("../app/absensi/mobile-attendance.tsx", import.meta.url),
+    "utf8",
+  );
+  const attendanceStore = await readFile(
+    new URL("../db/attendance-store.ts", import.meta.url),
+    "utf8",
+  );
   const page = await readFile(new URL("../app/page.tsx", import.meta.url), "utf8");
 
   assert.match(app, /Data karyawan/);
@@ -174,6 +182,9 @@ test("attendance app includes requested product modules", async () => {
   assert.match(app, /Shift siang/);
   assert.match(app, /shiftMorningDays/);
   assert.match(app, /shiftAfternoonDays/);
+  assert.match(app, /dailyBaseSalary/);
+  assert.match(app, /shiftStart/);
+  assert.match(app, /baseRecord\?\.dailyBaseSalary/);
   assert.match(app, /Terlambat/);
   assert.match(app, /Tidak masuk/);
   assert.match(app, /Total keseluruhan/);
@@ -208,6 +219,17 @@ test("attendance app includes requested product modules", async () => {
   assert.match(app, /hasCheckIn/);
   assert.match(app, /hasCheckOut/);
   assert.match(attendanceStorage, /facePhoto/);
+  assert.match(attendanceStorage, /dailyBaseSalary/);
+  assert.match(attendanceStorage, /regionId/);
+  assert.match(attendanceStorage, /shiftStart/);
+  assert.match(mobileAttendance, /findOutletLocationMatch/);
+  assert.match(mobileAttendance, /targetCheckOutOutletId/);
+  assert.match(mobileAttendance, /attendanceOutlet\.id/);
+  assert.match(mobileAttendance, /regionForOutlet/);
+  assert.match(mobileAttendance, /dailyBaseSalary/);
+  assert.match(attendanceStore, /daily_base_salary/);
+  assert.match(attendanceStore, /region_name/);
+  assert.match(attendanceStore, /shift_start/);
   assert.match(attendanceStorage, /outletLatitude/);
   assert.match(app, /attendanceLateMinutes/);
   assert.match(app, /CrudModalShell/);

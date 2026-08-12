@@ -81,25 +81,16 @@ type Admin = {
   status: "Aktif" | "Nonaktif";
 };
 
-type PenaltyRule = {
-  id: string;
-  label: string;
-  fromMinute: number;
-  toMinute: number;
-  deduction: number;
-};
-
 type CrudModal =
   | { type: "employee"; mode: "create" | "edit" }
   | { type: "region"; mode: "create" | "edit" }
   | { type: "position"; mode: "create" | "edit" }
   | { type: "outlet"; mode: "create" | "edit" }
   | { type: "admin"; mode: "create" | "edit" }
-  | { type: "penalty"; mode: "create" | "edit" }
   | { type: "attendance"; mode: "edit" }
   | {
       type: "delete";
-      entity: "employee" | "region" | "position" | "outlet" | "admin" | "penalty";
+      entity: "employee" | "region" | "position" | "outlet" | "admin";
       id: string;
       label: string;
     }
@@ -174,7 +165,6 @@ const ADMIN_NAV_GROUPS: Array<{
     title: "Sistem",
     items: [
       ["admin", "Admin"],
-      ["aturan", "Aturan Potongan"],
     ],
   },
 ];
@@ -197,8 +187,6 @@ const adminsSeed: Admin[] = [
     status: "Aktif",
   },
 ];
-
-const penaltiesSeed: PenaltyRule[] = [];
 
 const attendanceSeed: AttendanceRecord[] = [];
 
@@ -246,13 +234,6 @@ const emptyRegion: Omit<Region, "id"> = {
 const emptyPosition: Omit<Position, "id"> = {
   name: "",
   status: "Aktif",
-};
-
-const emptyPenalty: Omit<PenaltyRule, "id"> = {
-  label: "",
-  fromMinute: 1,
-  toMinute: 10,
-  deduction: 0,
 };
 
 const emptyAttendanceEditDraft: AttendanceEditDraft = {
@@ -549,19 +530,9 @@ function attendanceLateMinutes(record: AttendanceRecord | undefined, outlet: Out
   return shift ? getLateMinutes(new Date(record.time), shift) : 0;
 }
 
-function getPenalty(lateMinutes: number, rules: PenaltyRule[]) {
-  if (lateMinutes <= 0) return 0;
-  const rule = rules.find(
-    (item) => lateMinutes >= item.fromMinute && lateMinutes <= item.toMinute,
-  );
-  return rule?.deduction ?? rules.at(-1)?.deduction ?? 0;
-}
-
-function payrollLatePenalty(lateMinutes: number, rules: PenaltyRule[]) {
+function payrollLatePenalty(lateMinutes: number) {
   if (lateMinutes <= 10) return 0;
-
-  const configuredPenalty = getPenalty(lateMinutes, rules);
-  return configuredPenalty > 0 ? configuredPenalty : 10000;
+  return 10000;
 }
 
 function payrollLosesDailySalary(lateMinutes: number) {
@@ -762,7 +733,6 @@ type AdminMasterPayload = {
   admins: Admin[];
   employees: Employee[];
   outlets: Outlet[];
-  penalties: PenaltyRule[];
   positions: Position[];
   regions: Region[];
 };
@@ -825,7 +795,6 @@ export function AttendanceApp({
   const [positions, setPositions] = useState(positionsSeed);
   const [employees, setEmployees] = useState(employeesSeed);
   const [admins, setAdmins] = useState(adminsSeed);
-  const [penalties, setPenalties] = useState(penaltiesSeed);
   const [attendance, setAttendance] = useState(attendanceSeed);
   const [employeeDraft, setEmployeeDraft] =
     useState<Omit<Employee, "id">>(emptyEmployee);
@@ -834,8 +803,6 @@ export function AttendanceApp({
   const [regionDraft, setRegionDraft] = useState<Omit<Region, "id">>(emptyRegion);
   const [positionDraft, setPositionDraft] =
     useState<Omit<Position, "id">>(emptyPosition);
-  const [penaltyDraft, setPenaltyDraft] =
-    useState<Omit<PenaltyRule, "id">>(emptyPenalty);
   const [attendanceEditDraft, setAttendanceEditDraft] = useState<AttendanceEditDraft>(
     emptyAttendanceEditDraft,
   );
@@ -844,7 +811,6 @@ export function AttendanceApp({
   const [editingOutlet, setEditingOutlet] = useState<string | null>(null);
   const [editingRegion, setEditingRegion] = useState<string | null>(null);
   const [editingPosition, setEditingPosition] = useState<string | null>(null);
-  const [editingPenalty, setEditingPenalty] = useState<string | null>(null);
   const [crudModal, setCrudModal] = useState<CrudModal>(null);
   const [selectedEmployeeId, setSelectedEmployeeId] = useState("emp-1");
   const [reportSheet, setReportSheet] =
@@ -1006,7 +972,6 @@ export function AttendanceApp({
       setEmployees(payload.employees);
       setAdmins(payload.admins);
       setOutlets(payload.outlets ?? outletsSeed);
-      setPenalties(payload.penalties);
       setPositions(payload.positions ?? positionsSeed);
       setRegions(payload.regions ?? regionsSeed);
     });
@@ -1245,7 +1210,7 @@ export function AttendanceApp({
     const detectedShift = selectedOutlet.shifts[detectedShiftKey];
     const lateMinutes =
       attendanceType === "Masuk" ? getLateMinutes(submittedDate, detectedShift) : 0;
-    const deduction = attendanceType === "Masuk" ? getPenalty(lateMinutes, penalties) : 0;
+    const deduction = attendanceType === "Masuk" ? payrollLatePenalty(lateMinutes) : 0;
     const blocked =
       !faceVerified ||
       selectedEmployee.faceEnrollment !== "Terdaftar" ||
@@ -1423,32 +1388,6 @@ export function AttendanceApp({
     setCrudModal(null);
   }
 
-  function savePenalty(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const formData = new FormData(event.currentTarget);
-    const deduction = parseRupiahInput(String(formData.get("deduction") ?? ""));
-    const normalizedPenaltyDraft = {
-      ...penaltyDraft,
-      deduction,
-    };
-    const nextPenalties = editingPenalty
-      ? penalties.map((item) =>
-          item.id === editingPenalty
-            ? { ...normalizedPenaltyDraft, id: editingPenalty }
-            : item,
-        )
-      : [{ ...normalizedPenaltyDraft, id: nextId("pen") }, ...penalties];
-
-    setPenalties(nextPenalties);
-    void pushAdminMasterToApi({ penalties: nextPenalties });
-
-    if (editingPenalty) {
-      setEditingPenalty(null);
-    }
-    setPenaltyDraft(emptyPenalty);
-    setCrudModal(null);
-  }
-
   function openAttendanceEditModal(employeeId: string, workDate: string) {
     const employee = employees.find((item) => item.id === employeeId);
     const dayRecords = attendance
@@ -1520,7 +1459,7 @@ export function AttendanceApp({
           ? "Terlambat"
           : "Tepat waktu";
     const deduction =
-      computedStatus === "Ditolak" ? 0 : getPenalty(normalizedLateMinutes, penalties);
+      computedStatus === "Ditolak" ? 0 : payrollLatePenalty(normalizedLateMinutes);
 
     const editedRecords: AttendanceRecord[] = [];
 
@@ -1601,13 +1540,11 @@ export function AttendanceApp({
     setEditingOutlet(null);
     setEditingRegion(null);
     setEditingPosition(null);
-    setEditingPenalty(null);
     setEmployeeDraft(emptyEmployee);
     setAdminDraft(emptyAdmin);
     setOutletDraft(emptyOutlet);
     setRegionDraft(emptyRegion);
     setPositionDraft(emptyPosition);
-    setPenaltyDraft(emptyPenalty);
     setAttendanceEditDraft(emptyAttendanceEditDraft);
   }
 
@@ -1707,18 +1644,6 @@ export function AttendanceApp({
     setCrudModal({ type: "admin", mode: "create" });
   }
 
-  function openPenaltyModal(rule?: PenaltyRule) {
-    if (rule) {
-      setEditingPenalty(rule.id);
-      setPenaltyDraft(rule);
-      setCrudModal({ type: "penalty", mode: "edit" });
-      return;
-    }
-    setEditingPenalty(null);
-    setPenaltyDraft(emptyPenalty);
-    setCrudModal({ type: "penalty", mode: "create" });
-  }
-
   function confirmDelete() {
     if (!crudModal || crudModal.type !== "delete") return;
     if (crudModal.entity === "employee") {
@@ -1771,11 +1696,6 @@ export function AttendanceApp({
       setAdmins(nextAdmins);
       void pushAdminMasterToApi({ admins: nextAdmins });
     }
-    if (crudModal.entity === "penalty") {
-      const nextPenalties = penalties.filter((item) => item.id !== crudModal.id);
-      setPenalties(nextPenalties);
-      void pushAdminMasterToApi({ penalties: nextPenalties });
-    }
     setCrudModal(null);
   }
 
@@ -1788,7 +1708,7 @@ export function AttendanceApp({
             <h1>Login admin absensi</h1>
             <p className="muted">
               Masuk sebagai admin untuk memonitor absensi, mengelola outlet,
-              karyawan, shift, dan aturan potongan telat.
+              karyawan, shift, laporan absensi, dan penggajian.
             </p>
           </div>
           <form className="login-form" onSubmit={handleLogin}>
@@ -1902,7 +1822,6 @@ export function AttendanceApp({
             employees={activeEmployees}
             onEditAttendanceDay={openAttendanceEditModal}
             outlets={activeOutlets}
-            penalties={penalties}
             regions={activeRegions}
             reportEmployeeDetailId={reportEmployeeDetailId}
             reportOutletId={activeReportOutletId}
@@ -2329,55 +2248,6 @@ export function AttendanceApp({
           </section>
         ) : null}
 
-        {activeTab === "aturan" ? (
-          <section className="content-grid two">
-            <DataPanel
-              actions={
-                <button className="secondary-button" onClick={() => openPenaltyModal()} type="button">
-                  Tambah aturan
-                </button>
-              }
-              title="Potongan keterlambatan"
-            >
-              <div className="penalty-list">
-                {penalties.map((rule) => (
-                  <div className="penalty-row penalty-row-display" key={rule.id}>
-                    <strong>{rule.label}</strong>
-                    <span>{rule.fromMinute} menit</span>
-                    <span>{rule.toMinute} menit</span>
-                    <span>{currency(rule.deduction)}</span>
-                    <ActionButtons
-                      onEdit={() => openPenaltyModal(rule)}
-                      onDelete={() =>
-                        setCrudModal({
-                          type: "delete",
-                          entity: "penalty",
-                          id: rule.id,
-                          label: rule.label,
-                        })
-                      }
-                    />
-                  </div>
-                ))}
-              </div>
-            </DataPanel>
-            <div className="panel">
-              <div className="section-title">
-                <div>
-                  <p className="eyebrow">Policy engine</p>
-                  <h3>Catatan implementasi produksi</h3>
-                </div>
-              </div>
-              <ul className="plain-list">
-                <li>Shift absensi otomatis dibaca dari jam absen masuk terhadap jam shift outlet dengan range 3 jam sebelum dan sesudah.</li>
-                <li>Absen pulang mengikuti shift dari record absen masuk pada tanggal yang sama.</li>
-                <li>Shift malam perlu work date khusus agar pulang lewat tengah malam tetap satu jadwal.</li>
-                <li>Potongan harus tersimpan sebagai snapshot di record absensi, bukan dihitung ulang dari aturan terbaru.</li>
-                <li>Lokasi palsu tidak bisa dijamin 100 persen dari web saja; gunakan server validation, device integrity, audit anomali, dan blokir GPS akurasi buruk.</li>
-              </ul>
-            </div>
-          </section>
-        ) : null}
       </section>
 
       {crudModal?.type === "employee" ? (
@@ -2904,73 +2774,6 @@ export function AttendanceApp({
         </CrudModalShell>
       ) : null}
 
-      {crudModal?.type === "penalty" ? (
-        <CrudModalShell
-          title={crudModal.mode === "edit" ? "Edit aturan potongan" : "Tambah aturan potongan"}
-          onClose={closeCrudModal}
-        >
-          <form className="form-grid modal-form" onSubmit={savePenalty}>
-            <label>
-              Nama aturan
-              <input
-                required
-                value={penaltyDraft.label}
-                onChange={(event) =>
-                  setPenaltyDraft({ ...penaltyDraft, label: event.target.value })
-                }
-              />
-            </label>
-            <label>
-              Dari menit
-              <input
-                required
-                type="number"
-                value={penaltyDraft.fromMinute}
-                onChange={(event) =>
-                  setPenaltyDraft({
-                    ...penaltyDraft,
-                    fromMinute: Number(event.target.value),
-                  })
-                }
-              />
-            </label>
-            <label>
-              Sampai menit
-              <input
-                required
-                type="number"
-                value={penaltyDraft.toMinute}
-                onChange={(event) =>
-                  setPenaltyDraft({
-                    ...penaltyDraft,
-                    toMinute: Number(event.target.value),
-                  })
-                }
-              />
-            </label>
-            <label>
-              Potongan rupiah
-              <input
-                key={`penalty-deduction-${editingPenalty ?? "create"}-${penaltyDraft.deduction}`}
-                required
-                inputMode="numeric"
-                name="deduction"
-                defaultValue={rupiahInputValue(penaltyDraft.deduction)}
-                onInput={(event) => formatRupiahInputElement(event.currentTarget)}
-              />
-            </label>
-            <div className="button-row span-two">
-              <button className="primary-button" type="submit">
-                {crudModal.mode === "edit" ? "Simpan perubahan" : "Tambah data"}
-              </button>
-              <button className="ghost-button" onClick={closeCrudModal} type="button">
-                Batal
-              </button>
-            </div>
-          </form>
-        </CrudModalShell>
-      ) : null}
-
       {crudModal?.type === "attendance" ? (
         <CrudModalShell title="Edit jam absensi" onClose={closeCrudModal}>
           <form className="form-grid modal-form" onSubmit={saveAttendanceEdit}>
@@ -3044,7 +2847,6 @@ function tabTitle(tab: string) {
     posisi: "Master posisi",
     outlet: "Outlet dan dua shift",
     admin: "Data admin",
-    aturan: "Aturan potongan telat",
   };
   return titles[tab] ?? "Attendance Control";
 }
@@ -3109,7 +2911,6 @@ function AttendanceReport({
   employees,
   onEditAttendanceDay,
   outlets,
-  penalties,
   regions,
   reportEmployeeDetailId,
   reportOutletId,
@@ -3127,7 +2928,6 @@ function AttendanceReport({
   employees: Employee[];
   onEditAttendanceDay: (employeeId: string, workDate: string) => void;
   outlets: Outlet[];
-  penalties: PenaltyRule[];
   regions: Region[];
   reportEmployeeDetailId: string | null;
   reportOutletId: string;
@@ -3344,9 +3144,7 @@ function AttendanceReport({
         const lateMinutes = hasValidCheckIn
           ? attendanceLateMinutes(inRecord, attendanceOutlet)
           : 0;
-        const lateDeduction = hasValidCheckIn
-          ? payrollLatePenalty(lateMinutes, penalties)
-          : 0;
+        const lateDeduction = hasValidCheckIn ? payrollLatePenalty(lateMinutes) : 0;
         const salaryPaid = hasValidCheckIn
           ? payrollPaidSalary(lateMinutes, dailySalary)
           : 0;
@@ -3396,7 +3194,7 @@ function AttendanceReport({
         regionName: employeeRegion?.name ?? "-",
       };
     });
-  }, [attendance, employees, outlets, penalties, regions, selectedSalaryPeriod.days]);
+  }, [attendance, employees, outlets, regions, selectedSalaryPeriod.days]);
 
   const selectedSalaryRow =
     salaryRows.find((row) => row.employee.id === selectedSalaryEmployeeId) ?? null;
@@ -3551,9 +3349,8 @@ function AttendanceReport({
             </div>
             <p className="hint">
               Aturan: telat sampai 10 menit tetap dibayar penuh. Telat di atas 10
-              menit mengikuti nominal Aturan Potongan, default Rp10.000 jika aturan
-              belum ada. Telat di atas 20 menit membuat gaji pokok harian hari itu
-              hangus.
+              menit dipotong Rp10.000. Telat di atas 20 menit membuat gaji pokok
+              harian hari itu hangus.
             </p>
           </div>
         </DataPanel>

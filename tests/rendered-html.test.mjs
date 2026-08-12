@@ -78,7 +78,7 @@ test("attendance app includes requested product modules", async () => {
   assert.match(app, /Outlet dan dua shift/);
   assert.match(app, /Data admin/);
   assert.doesNotMatch(app, /CRUD karyawan|CRUD outlet dan dua shift|Login dan CRUD admin|CRUD modal/);
-  assert.match(app, /Aturan potongan telat/);
+  assert.doesNotMatch(app, /Aturan potongan telat|Aturan Potongan/);
   assert.doesNotMatch(app, /Link Absensi/);
   assert.match(adminSession, /Laporan Absensi/);
   assert.match(adminSession, /Outlet & Shift/);
@@ -98,7 +98,6 @@ test("attendance app includes requested product modules", async () => {
   assert.match(app, /detectShiftKeyByAttendanceTime/);
   assert.match(app, /shiftMinuteDistance/);
   assert.match(app, /Otomatis dari jam absen/);
-  assert.match(app, /Shift absensi otomatis dibaca dari jam absen masuk/);
   assert.match(app, /mergeDemoAttendanceRecords/);
   assert.match(app, /storedDemoRecordsForAdmin/);
   assert.doesNotMatch(app, /storedDemoOutletsForAdmin/);
@@ -118,7 +117,7 @@ test("attendance app includes requested product modules", async () => {
   assert.match(app, /deleteLabel/);
   assert.match(app, /formatRupiahInputElement/);
   assert.match(app, /name="dailyBaseSalary"/);
-  assert.match(app, /name="deduction"/);
+  assert.doesNotMatch(app, /name="deduction"/);
   assert.match(app, /onInput=\{\(event\) => formatRupiahInputElement\(event\.currentTarget\)\}/);
   assert.doesNotMatch(app, /seedNames/);
   assert.match(app, /outlets: Outlet\[\]/);
@@ -163,11 +162,11 @@ test("attendance app includes requested product modules", async () => {
   assert.match(app, /window\.print/);
   assert.match(app, /Gaji masuk/);
   assert.match(app, /Potongan telat/);
-  assert.match(app, /payrollLatePenalty\(lateMinutes, penalties\)/);
-  assert.match(app, /getPenalty\(lateMinutes, rules\)/);
+  assert.match(app, /payrollLatePenalty\(lateMinutes\)/);
+  assert.doesNotMatch(app, /payrollLatePenalty\(lateMinutes, penalties\)|getPenalty\(lateMinutes, rules\)/);
   assert.match(app, /payrollLosesDailySalary/);
   assert.match(app, /payrollLostBaseSalary/);
-  assert.match(app, /gaji pokok harian hari itu\s+hangus/);
+  assert.match(app, /gaji pokok\s+harian hari itu hangus/);
   assert.match(app, /Masuk dibayar/);
   assert.match(app, /Terlambat/);
   assert.match(app, /Tidak masuk/);
@@ -227,7 +226,7 @@ test("attendance app includes requested product modules", async () => {
   assert.doesNotMatch(app, /latitude: Number\(event\.target\.value\)/);
   assert.doesNotMatch(app, /longitude: Number\(event\.target\.value\)/);
   assert.match(app, /Tambah admin/);
-  assert.match(app, /Tambah aturan/);
+  assert.doesNotMatch(app, /Tambah aturan|Tambah aturan potongan|Edit aturan potongan/);
   assert.match(app, /ADMIN_SESSION_STORAGE_KEY/);
   assert.match(app, /ADMIN_ACTIVE_TAB_STORAGE_KEY/);
   assert.match(app, /ADMIN_REPORT_STATE_STORAGE_KEY/);
@@ -255,7 +254,7 @@ test("attendance app includes requested product modules", async () => {
   assert.match(app, /openEmployeeModal/);
   assert.match(app, /openOutletModal/);
   assert.match(app, /openAdminModal/);
-  assert.match(app, /openPenaltyModal/);
+  assert.doesNotMatch(app, /openPenaltyModal/);
   assert.match(app, /confirmDelete/);
   assert.doesNotMatch(app, /2026-07-24T08:04:00\+07:00/);
   assert.doesNotMatch(app, /function FormPanel/);

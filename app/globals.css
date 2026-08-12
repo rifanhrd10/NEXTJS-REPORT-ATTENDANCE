@@ -1209,7 +1209,6 @@ td small {
 }
 
 .outlet-list,
-.penalty-list,
 .outlet-monitor {
   display: grid;
   gap: 12px;
@@ -1370,26 +1369,6 @@ td small {
   font-weight: 800;
 }
 
-.penalty-row {
-  display: grid;
-  grid-template-columns: 1.4fr 0.6fr 0.6fr 1fr;
-  gap: 10px;
-}
-
-.penalty-row-display {
-  grid-template-columns: 1.3fr 0.7fr 0.7fr 1fr auto;
-  align-items: center;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  padding: 12px;
-}
-
-.penalty-row-display span {
-  color: #344255;
-  font-size: 13px;
-  font-weight: 700;
-}
-
 .plain-list {
   display: grid;
   gap: 12px;
@@ -1505,7 +1484,6 @@ td small {
   .form-grid,
   .report-filter,
   .sidebar nav,
-  .penalty-row,
   .outlet-row,
   .outlet-map-preview {
     grid-template-columns: 1fr;

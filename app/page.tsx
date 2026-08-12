@@ -13,7 +13,7 @@ import { AttendanceApp } from "./attendance-app";
 export const metadata: Metadata = {
   title: "Attendance Control",
   description:
-    "Aplikasi absensi online dengan verifikasi wajah, lokasi outlet, shift, potongan keterlambatan, dan monitoring admin.",
+    "Aplikasi absensi online dengan verifikasi wajah, lokasi outlet, shift, laporan absensi, dan penggajian.",
 };
 
 export default async function Home() {

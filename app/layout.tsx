@@ -15,7 +15,7 @@ const geistMono = Geist_Mono({
 export const metadata: Metadata = {
   title: "Attendance Control",
   description:
-    "Admin console untuk absensi online berbasis wajah, lokasi, outlet, shift, dan aturan potongan telat.",
+    "Admin console untuk absensi online berbasis wajah, lokasi, outlet, shift, laporan absensi, dan penggajian.",
   icons: {
     icon: "/favicon.svg",
     shortcut: "/favicon.svg",

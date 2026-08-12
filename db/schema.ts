@@ -80,16 +80,6 @@ export const admins = sqliteTable("admins", {
   updatedAt: text("updated_at").notNull().default(sql`CURRENT_TIMESTAMP`),
 });
 
-export const penaltyRules = sqliteTable("penalty_rules", {
-  id: text("id").primaryKey(),
-  label: text("label").notNull(),
-  fromMinute: integer("from_minute").notNull().default(0),
-  toMinute: integer("to_minute").notNull().default(0),
-  deduction: integer("deduction").notNull().default(0),
-  createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
-  updatedAt: text("updated_at").notNull().default(sql`CURRENT_TIMESTAMP`),
-});
-
 export const attendanceRecords = sqliteTable("attendance_records", {
   id: text("id").primaryKey(),
   employeeId: text("employee_id")

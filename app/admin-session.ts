@@ -9,7 +9,6 @@ export const ADMIN_TAB_ITEMS = [
   ["posisi", "Posisi"],
   ["karyawan", "Karyawan"],
   ["admin", "Admin"],
-  ["aturan", "Aturan Potongan"],
 ] as const;
 export const ADMIN_TAB_IDS = ADMIN_TAB_ITEMS.map(([id]) => id);
 

@@ -2,7 +2,6 @@ import {
   ApiAdmin,
   ApiEmployee,
   ApiOutlet,
-  ApiPenaltyRule,
   ApiPosition,
   ApiRegion,
   listAdminMasterData,
@@ -28,7 +27,6 @@ export async function POST(request: Request) {
       admins?: ApiAdmin[];
       employees?: ApiEmployee[];
       outlets?: ApiOutlet[];
-      penalties?: ApiPenaltyRule[];
       positions?: ApiPosition[];
       regions?: ApiRegion[];
     };

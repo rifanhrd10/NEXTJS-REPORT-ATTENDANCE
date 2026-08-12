@@ -84,14 +84,6 @@ export type ApiAdmin = {
   status: "Aktif" | "Nonaktif";
 };
 
-export type ApiPenaltyRule = {
-  id: string;
-  label: string;
-  fromMinute: number;
-  toMinute: number;
-  deduction: number;
-};
-
 type OutletRow = {
   id: string;
   region_id: string;
@@ -168,14 +160,6 @@ type AdminRow = {
   status: "Aktif" | "Nonaktif";
 };
 
-type PenaltyRuleRow = {
-  id: string;
-  label: string;
-  from_minute: number;
-  to_minute: number;
-  deduction: number;
-};
-
 let schemaReadyPromise: Promise<void> | null = null;
 
 const defaultOutlets: ApiOutlet[] = [];
@@ -196,8 +180,6 @@ const defaultAdmins: ApiAdmin[] = [
     status: "Aktif",
   },
 ];
-
-const defaultPenaltyRules: ApiPenaltyRule[] = [];
 
 async function getD1() {
   const { env } = await import("cloudflare:workers");
@@ -349,16 +331,6 @@ function mapAdminRow(row: AdminRow): ApiAdmin {
   };
 }
 
-function mapPenaltyRuleRow(row: PenaltyRuleRow): ApiPenaltyRule {
-  return {
-    deduction: row.deduction,
-    fromMinute: row.from_minute,
-    id: row.id,
-    label: row.label,
-    toMinute: row.to_minute,
-  };
-}
-
 export async function ensureAttendanceSchema() {
   if (schemaReadyPromise) return schemaReadyPromise;
 
@@ -453,17 +425,6 @@ async function initializeAttendanceSchema() {
       )
     `),
     db.prepare(`
-      CREATE TABLE IF NOT EXISTS penalty_rules (
-        id TEXT PRIMARY KEY,
-        label TEXT NOT NULL,
-        from_minute INTEGER NOT NULL DEFAULT 0,
-        to_minute INTEGER NOT NULL DEFAULT 0,
-        deduction INTEGER NOT NULL DEFAULT 0,
-        created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-        updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-      )
-    `),
-    db.prepare(`
       CREATE TABLE IF NOT EXISTS attendance_records (
         id TEXT PRIMARY KEY,
         employee_id TEXT NOT NULL,
@@ -541,12 +502,6 @@ async function seedDefaultRows() {
     await upsertAdmins(defaultAdmins, false);
   }
 
-  const penaltyCount = await db
-    .prepare("SELECT COUNT(*) as total FROM penalty_rules")
-    .first<{ total: number }>();
-  if ((penaltyCount?.total ?? 0) === 0) {
-    await replacePenaltyRules(defaultPenaltyRules, false);
-  }
 }
 
 async function hideDefaultSampleRows() {
@@ -611,18 +566,6 @@ async function hideDefaultSampleRows() {
     ),
     db.prepare(
       "UPDATE admins SET status = 'Nonaktif' WHERE id = 'adm-2' AND email = 'sudirman@attendance.local'",
-    ),
-    db.prepare(
-      "DELETE FROM penalty_rules WHERE id = 'pen-1' AND label = 'Toleransi' AND from_minute = 1 AND to_minute = 10 AND deduction = 0",
-    ),
-    db.prepare(
-      "DELETE FROM penalty_rules WHERE id = 'pen-2' AND label = 'Telat ringan' AND from_minute = 11 AND to_minute = 30 AND deduction = 10000",
-    ),
-    db.prepare(
-      "DELETE FROM penalty_rules WHERE id = 'pen-3' AND label = 'Telat sedang' AND from_minute = 31 AND to_minute = 60 AND deduction = 25000",
-    ),
-    db.prepare(
-      "DELETE FROM penalty_rules WHERE id = 'pen-4' AND label = 'Telat berat' AND from_minute = 61 AND to_minute = 240 AND deduction = 50000",
     ),
     db.prepare(
       `
@@ -734,23 +677,18 @@ export async function listAdminMasterData() {
     { results: adminRows = [] },
     { results: regionRows = [] },
     { results: positionRows = [] },
-    { results: penaltyRows = [] },
   ] = await Promise.all([
     db.prepare("SELECT * FROM outlets ORDER BY name ASC").all<OutletRow>(),
     db.prepare("SELECT * FROM employees ORDER BY name ASC").all<EmployeeRow>(),
     db.prepare("SELECT * FROM admins ORDER BY name ASC").all<AdminRow>(),
     db.prepare("SELECT * FROM regions ORDER BY name ASC").all<RegionRow>(),
     db.prepare("SELECT * FROM positions ORDER BY name ASC").all<PositionRow>(),
-    db
-      .prepare("SELECT * FROM penalty_rules ORDER BY from_minute ASC")
-      .all<PenaltyRuleRow>(),
   ]);
 
   return {
     admins: adminRows.map(mapAdminRow),
     employees: employeeRows.map(mapEmployeeRow),
     outlets: outletRows.map(mapOutletRow),
-    penalties: penaltyRows.map(mapPenaltyRuleRow),
     positions: positionRows.map(mapPositionRow),
     regions: regionRows.map(mapRegionRow),
   };
@@ -893,49 +831,16 @@ export async function upsertAdmins(admins: ApiAdmin[], ensureSchema = true) {
   }
 }
 
-export async function replacePenaltyRules(
-  penalties: ApiPenaltyRule[],
-  ensureSchema = true,
-) {
-  if (ensureSchema) await ensureAttendanceSchema();
-  const db = await getD1();
-
-  await db.prepare("DELETE FROM penalty_rules").run();
-
-  for (const penalty of penalties) {
-    if (!penalty?.id) continue;
-    await db
-      .prepare(
-        `
-          INSERT INTO penalty_rules (
-            id, label, from_minute, to_minute, deduction, updated_at
-          )
-          VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
-        `,
-      )
-      .bind(
-        penalty.id,
-        penalty.label,
-        Number(penalty.fromMinute) || 0,
-        Number(penalty.toMinute) || 0,
-        Number(penalty.deduction) || 0,
-      )
-      .run();
-  }
-}
-
 export async function saveAdminMasterData({
   admins,
   employees,
   outlets,
-  penalties,
   positions,
   regions,
 }: {
   admins?: ApiAdmin[];
   employees?: ApiEmployee[];
   outlets?: ApiOutlet[];
-  penalties?: ApiPenaltyRule[];
   positions?: ApiPosition[];
   regions?: ApiRegion[];
 }) {
@@ -945,7 +850,6 @@ export async function saveAdminMasterData({
   if (positions) await upsertPositions(positions, false);
   if (employees) await upsertEmployees(employees, false);
   if (admins) await upsertAdmins(admins, false);
-  if (penalties) await replacePenaltyRules(penalties, false);
 }
 
 async function ensureAttendanceReferences(record: ApiAttendanceRecord) {

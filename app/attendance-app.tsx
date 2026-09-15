@@ -1,25 +1,15 @@
 "use client";
 
-import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import type { FormEvent, MouseEvent } from "react";
 
 import {
   ADMIN_ACTIVE_TAB_STORAGE_KEY,
   ADMIN_REPORT_STATE_STORAGE_KEY,
-  ADMIN_SESSION_STORAGE_KEY,
-  AdminReportSheet,
-  AdminTabId,
-  clearCookie,
-  serializeCookie,
+  clearBrowserPreference,
+  persistBrowserPreference,
 } from "./admin-session";
-import {
-  DEMO_ATTENDANCE_CHANGED_EVENT,
-  DEMO_ATTENDANCE_STORAGE_KEY,
-  mergeDemoAttendanceRecords,
-  readDemoAttendanceRecords,
-  syncDemoAttendanceRecordsFromApi,
-  writeDemoAttendanceRecords,
-} from "./demo-attendance-storage";
-import { writeDemoOutlets } from "./demo-outlet-storage";
+import type { AdminReportSheet, AdminTabId } from "./admin-session";
 
 type ShiftKey = "shift1" | "shift2";
 type AttendanceType = "Masuk" | "Pulang" | "Izin" | "Cuti";
@@ -43,6 +33,7 @@ type Outlet = {
   latitude: string;
   longitude: string;
   radius: number;
+  shiftDetectionWindowMinutes: number;
   timezone: string;
   status: "Aktif" | "Nonaktif";
   shifts: Record<ShiftKey, Shift>;
@@ -111,6 +102,8 @@ type AttendanceRecord = {
   faceStatus: string;
   locationStatus: string;
   antiSpoofScore: number;
+  biometricStatus?: "pending" | "rejected" | "verified";
+  evidenceKey?: string;
   facePhoto?: string;
   dailyBaseSalary?: number;
   regionId?: string;
@@ -124,6 +117,8 @@ type AttendanceRecord = {
   distance?: number;
   outletLatitude?: number;
   outletLongitude?: number;
+  source?: "admin-adjustment" | "mobile";
+  workDate?: string;
 };
 
 type AttendanceEditDraft = {
@@ -137,19 +132,11 @@ type AttendanceEditDraft = {
   lateMinutes: number;
   noteType: AttendanceNoteType;
   noteText: string;
+  reason: string;
 };
 
 const SHIFT_DETECTION_WINDOW_MINUTES = 180;
 
-type LocationCheck = {
-  latitude: number;
-  longitude: number;
-  accuracy: number;
-  distance: number;
-  status: "valid" | "warning" | "blocked";
-  label: string;
-  signals: string[];
-};
 
 const ADMIN_NAV_GROUPS: Array<{
   title: string;
@@ -179,6 +166,20 @@ const ADMIN_NAV_GROUPS: Array<{
   },
 ];
 
+function adminCanOpenTab(admin: Admin | null, tab: AdminTabId) {
+  if (!admin) return false;
+  if (tab === "admin") return admin.role === "Super Admin";
+  if (
+    tab === "wilayah" ||
+    tab === "outlet" ||
+    tab === "posisi" ||
+    tab === "karyawan"
+  ) {
+    return admin.role === "Super Admin" || admin.role === "HR Admin";
+  }
+  return true;
+}
+
 const outletsSeed: Outlet[] = [];
 
 const regionsSeed: Region[] = [];
@@ -187,16 +188,7 @@ const positionsSeed: Position[] = [];
 
 const employeesSeed: Employee[] = [];
 
-const adminsSeed: Admin[] = [
-  {
-    id: "adm-1",
-    name: "Super Admin",
-    email: "admin@attendance.local",
-    role: "Super Admin",
-    outletScope: "Semua outlet",
-    status: "Aktif",
-  },
-];
+const adminsSeed: Admin[] = [];
 
 const attendanceSeed: AttendanceRecord[] = [];
 
@@ -226,6 +218,7 @@ const emptyOutlet: Omit<Outlet, "id"> = {
   latitude: "-6.2088",
   longitude: "106.8456",
   radius: 100,
+  shiftDetectionWindowMinutes: 180,
   timezone: "Asia/Jakarta",
   status: "Aktif",
   shifts: {
@@ -257,6 +250,7 @@ const emptyAttendanceEditDraft: AttendanceEditDraft = {
   lateMinutes: 0,
   noteType: "",
   noteText: "",
+  reason: "",
 };
 
 function currency(value: number) {
@@ -339,8 +333,41 @@ function clockInputValue(value?: string) {
   return `${hour}:${minute}`;
 }
 
-function localDateTimeIso(workDate: string, time: string) {
-  return new Date(`${workDate}T${time}:00+07:00`).toISOString();
+function localDateTimeIso(
+  workDate: string,
+  time: string,
+  timeZone = "Asia/Jakarta",
+) {
+  const [year, month, day] = workDate.split("-").map(Number);
+  const [hour, minute] = time.split(":").map(Number);
+  const intended = Date.UTC(year!, month! - 1, day!, hour!, minute!);
+  let candidate = intended;
+  const formatter = new Intl.DateTimeFormat("en-CA", {
+    day: "2-digit",
+    hour: "2-digit",
+    hour12: false,
+    minute: "2-digit",
+    month: "2-digit",
+    timeZone,
+    year: "numeric",
+  });
+  for (let pass = 0; pass < 2; pass += 1) {
+    const parts = Object.fromEntries(
+      formatter
+        .formatToParts(new Date(candidate))
+        .filter((part) => part.type !== "literal")
+        .map((part) => [part.type, Number(part.value)]),
+    );
+    const observed = Date.UTC(
+      parts.year,
+      parts.month - 1,
+      parts.day,
+      parts.hour === 24 ? 0 : parts.hour,
+      parts.minute,
+    );
+    candidate += intended - observed;
+  }
+  return new Date(candidate).toISOString();
 }
 
 function minutesFromIso(value: string) {
@@ -551,24 +578,6 @@ function attendanceShiftLabel(shiftKey?: ShiftKey | null) {
   return shiftKey === "shift1" ? "Shift pagi" : "Shift siang";
 }
 
-function distanceMeters(
-  lat1: number,
-  lon1: number,
-  lat2: number,
-  lon2: number,
-) {
-  const earthRadius = 6371000;
-  const rad = Math.PI / 180;
-  const dLat = (lat2 - lat1) * rad;
-  const dLon = (lon2 - lon1) * rad;
-  const a =
-    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
-    Math.cos(lat1 * rad) *
-      Math.cos(lat2 * rad) *
-      Math.sin(dLon / 2) *
-      Math.sin(dLon / 2);
-  return earthRadius * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-}
 
 function coordinateNumber(value: string) {
   const parsed = Number(value.trim().replace(",", "."));
@@ -608,6 +617,15 @@ function latitudeToTileY(latitude: number, zoom: number) {
 
 function mapMetersPerPixel(latitude: number, zoom: number) {
   return (156543.03392 * Math.cos((latitude * Math.PI) / 180)) / 2 ** zoom;
+}
+
+function tileXToLongitude(tileX: number, zoom: number) {
+  return (tileX / 2 ** zoom) * 360 - 180;
+}
+
+function tileYToLatitude(tileY: number, zoom: number) {
+  const mercator = Math.PI - (2 * Math.PI * tileY) / 2 ** zoom;
+  return (Math.atan(Math.sinh(mercator)) * 180) / Math.PI;
 }
 
 function nextId(prefix: string) {
@@ -701,31 +719,6 @@ function evidenceLocationLabel(record?: AttendanceRecord) {
   return `${record.latitude.toFixed(6)}, ${record.longitude.toFixed(6)}${distance}`;
 }
 
-function storedDemoRecordsForAdmin() {
-  return readDemoAttendanceRecords().map((record) => ({
-    ...record,
-    shiftKey: record.shiftKey as ShiftKey,
-    status: record.status as AttendanceStatus,
-  }));
-}
-
-function persistDemoOutlets(outlets: Outlet[]) {
-  writeDemoOutlets(
-    outlets.map((outlet) => ({
-      address: outlet.address,
-      id: outlet.id,
-      latitude: outlet.latitude,
-      longitude: outlet.longitude,
-      name: outlet.name,
-      regionId: outlet.regionId,
-      radius: outlet.radius,
-      shifts: outlet.shifts,
-      status: outlet.status,
-      timezone: outlet.timezone,
-    })),
-  );
-}
-
 type AdminMasterPayload = {
   admins: Admin[];
   employees: Employee[];
@@ -734,31 +727,67 @@ type AdminMasterPayload = {
   regions: Region[];
 };
 
-async function fetchAdminMasterFromApi() {
-  try {
-    const response = await fetch("/api/master", { cache: "no-store" });
-    if (!response.ok) return null;
-    return (await response.json()) as AdminMasterPayload;
-  } catch {
-    return null;
+type AdminAuthPayload = {
+  admin: Admin;
+  ok: true;
+};
+
+type LocationSearchResult = {
+  displayName: string;
+  importance: number;
+  latitude: number;
+  longitude: number;
+  type: string;
+};
+
+async function adminApiRequest<T>(path: string, init?: RequestInit) {
+  const response = await fetch(path, {
+    ...init,
+    cache: "no-store",
+    credentials: "include",
+  });
+  const payload = (await response.json()) as T & { error?: string };
+  if (!response.ok) {
+    throw new Error(payload.error ?? "Request admin gagal.");
   }
+  return payload;
 }
 
-async function pushAdminMasterToApi(payload: Partial<AdminMasterPayload>) {
-  try {
-    await fetch("/api/master", {
-      body: JSON.stringify(payload),
-      headers: { "Content-Type": "application/json" },
-      method: "POST",
-    });
-  } catch {
-    // The in-memory UI state remains usable when the API/D1 binding is unavailable locally.
-  }
+function adminAttendanceRange() {
+  const to = new Date();
+  const from = new Date(to.getTime() - 366 * 86_400_000);
+  return new URLSearchParams({
+    from: from.toISOString().slice(0, 10),
+    to: to.toISOString().slice(0, 10),
+  });
+}
+
+function fetchAdminMasterFromApi() {
+  return adminApiRequest<AdminMasterPayload>("/api/master");
+}
+
+async function fetchAdminAttendanceFromApi() {
+  const payload = await adminApiRequest<{ records: AttendanceRecord[] }>(
+    `/api/attendance?${adminAttendanceRange()}`,
+  );
+  return payload.records;
+}
+
+function pushAdminMasterToApi(
+  payload: Partial<AdminMasterPayload> & {
+    adminPasswords?: Array<{ adminId: string; password: string }>;
+    employeePins?: Array<{ employeeId: string; pin: string }>;
+  },
+) {
+  return adminApiRequest<{ ok: true }>("/api/master", {
+    body: JSON.stringify(payload),
+    headers: { "Content-Type": "application/json" },
+    method: "POST",
+  });
 }
 
 export function AttendanceApp({
   initialActiveTab = "dashboard",
-  initialAdminEmail = null,
   initialReportEmployeeDetailId = null,
   initialReportOutletId = "outlet-1",
   initialReportSalaryEmployeeId = null,
@@ -766,27 +795,20 @@ export function AttendanceApp({
   initialReportSheet = "employee",
 }: {
   initialActiveTab?: AdminTabId;
-  initialAdminEmail?: string | null;
   initialReportEmployeeDetailId?: string | null;
   initialReportOutletId?: string;
   initialReportSalaryEmployeeId?: string | null;
   initialReportSalaryPeriodStartKey?: string | null;
   initialReportSheet?: AdminReportSheet;
 }) {
-  const initialAdmin = initialAdminEmail
-    ? adminsSeed.find(
-        (item) =>
-          item.email.toLowerCase() === initialAdminEmail.toLowerCase() &&
-          item.status === "Aktif",
-      )
-    : null;
-  const [isLoggedIn, setIsLoggedIn] = useState(() => initialAdmin !== null);
+  const [isLoggedIn, setIsLoggedIn] = useState(false);
+  const [authReady, setAuthReady] = useState(false);
+  const [currentAdmin, setCurrentAdmin] = useState<Admin | null>(null);
   const [activeTab, setActiveTab] = useState<AdminTabId>(initialActiveTab);
-  const [loginEmail, setLoginEmail] = useState(
-    initialAdmin?.email ?? "admin@attendance.local",
-  );
-  const [loginPassword, setLoginPassword] = useState("admin123");
+  const [loginEmail, setLoginEmail] = useState("");
+  const [loginPassword, setLoginPassword] = useState("");
   const [loginError, setLoginError] = useState("");
+  const [uiError, setUiError] = useState("");
   const [outlets, setOutlets] = useState(outletsSeed);
   const [regions, setRegions] = useState(regionsSeed);
   const [positions, setPositions] = useState(positionsSeed);
@@ -795,7 +817,9 @@ export function AttendanceApp({
   const [attendance, setAttendance] = useState(attendanceSeed);
   const [employeeDraft, setEmployeeDraft] =
     useState<Omit<Employee, "id">>(emptyEmployee);
+  const [employeePinDraft, setEmployeePinDraft] = useState("");
   const [adminDraft, setAdminDraft] = useState<Omit<Admin, "id">>(emptyAdmin);
+  const [adminPasswordDraft, setAdminPasswordDraft] = useState("");
   const [outletDraft, setOutletDraft] = useState<Omit<Outlet, "id">>(emptyOutlet);
   const [regionDraft, setRegionDraft] = useState<Omit<Region, "id">>(emptyRegion);
   const [positionDraft, setPositionDraft] =
@@ -809,7 +833,6 @@ export function AttendanceApp({
   const [editingRegion, setEditingRegion] = useState<string | null>(null);
   const [editingPosition, setEditingPosition] = useState<string | null>(null);
   const [crudModal, setCrudModal] = useState<CrudModal>(null);
-  const [selectedEmployeeId, setSelectedEmployeeId] = useState("emp-1");
   const [reportSheet, setReportSheet] =
     useState<AdminReportSheet>(
       initialReportSheet === "outlet" ? "employee" : initialReportSheet,
@@ -824,24 +847,14 @@ export function AttendanceApp({
   const [reportSalaryPeriodStartKey, setReportSalaryPeriodStartKey] = useState(
     initialReportSalaryPeriodStartKey ?? currentSalaryPeriodStartKey,
   );
-  const [attendanceType, setAttendanceType] = useState<"Masuk" | "Pulang">(
-    "Masuk",
-  );
-  const [cameraReady, setCameraReady] = useState(false);
-  const [faceVerified, setFaceVerified] = useState(false);
-  const [liveness, setLiveness] = useState({
-    blink: false,
-    turn: false,
-    smile: false,
-  });
-  const [locationCheck, setLocationCheck] = useState<LocationCheck | null>(null);
-  const [scanNote, setScanNote] = useState(
-    "Nyalakan kamera dan ambil lokasi untuk memulai validasi.",
-  );
   const [outletLocationNote, setOutletLocationNote] = useState("");
+  const [outletLocationTone, setOutletLocationTone] =
+    useState<"error" | "info" | "success">("info");
+  const [outletLocationQuery, setOutletLocationQuery] = useState("");
+  const [outletLocationResults, setOutletLocationResults] =
+    useState<LocationSearchResult[]>([]);
+  const [outletLocationSearching, setOutletLocationSearching] = useState(false);
   const [outletMapZoom, setOutletMapZoom] = useState(17);
-  const videoRef = useRef<HTMLVideoElement | null>(null);
-  const streamRef = useRef<MediaStream | null>(null);
 
   const activeOutlets = useMemo(
     () => outlets.filter((outlet) => outlet.status === "Aktif"),
@@ -883,15 +896,6 @@ export function AttendanceApp({
   const activeReportOutletId = activeOutlets.some((outlet) => outlet.id === reportOutletId)
     ? reportOutletId
     : activeOutlets[0]?.id ?? reportOutletId;
-  const selectedEmployee = activeEmployees.find((item) => item.id === selectedEmployeeId);
-  const selectedOutlet = activeOutlets.find(
-    (item) => item.id === selectedEmployee?.outletId,
-  );
-  const autoDetectedShiftKey = selectedOutlet
-    ? detectShiftKeyByAttendanceTime(selectedOutlet, new Date())
-    : null;
-  const selectedShift =
-    selectedOutlet?.shifts[autoDetectedShiftKey ?? selectedEmployee?.shiftKey ?? "shift1"];
   const outletDraftCoordinatesValid =
     coordinateIsValid(outletDraft.latitude) && coordinateIsValid(outletDraft.longitude);
   const outletDraftCoordinates = outletCoordinates(outletDraft);
@@ -930,7 +934,12 @@ export function AttendanceApp({
   );
 
   const metrics = useMemo(() => {
-    const today = visibleAttendance.filter((item) => item.type === "Masuk");
+    const todayKey = localDateKeyFromDate(new Date());
+    const today = visibleAttendance.filter(
+      (item) =>
+        item.type === "Masuk" &&
+        (item.workDate ?? dateKey(item.time)) === todayKey,
+    );
     return {
       present: today.filter((item) => item.status !== "Ditolak").length,
       late: today.filter((item) => item.status === "Terlambat").length,
@@ -940,11 +949,16 @@ export function AttendanceApp({
   }, [visibleAttendance]);
 
   const outletSummary = useMemo(() => {
+    const todayKey = localDateKeyFromDate(new Date());
     return activeOutlets.map((outlet) => {
       const outletEmployees = activeEmployees.filter(
         (employee) => employee.outletId === outlet.id && employee.status === "Aktif",
       );
-      const records = visibleAttendance.filter((item) => item.outletId === outlet.id);
+      const records = visibleAttendance.filter(
+        (item) =>
+          item.outletId === outlet.id &&
+          (item.workDate ?? dateKey(item.time)) === todayKey,
+      );
       return {
         ...outlet,
         employees: outletEmployees.length,
@@ -953,52 +967,55 @@ export function AttendanceApp({
       };
     });
   }, [activeEmployees, activeOutlets, visibleAttendance]);
+  const visibleTab =
+    currentAdmin && adminCanOpenTab(currentAdmin, activeTab) ? activeTab : "dashboard";
+
 
   useEffect(() => {
+    let active = true;
+    void adminApiRequest<AdminAuthPayload>("/api/admin/auth/me")
+      .then((payload) => {
+        if (!active) return;
+        setCurrentAdmin(payload.admin);
+        setIsLoggedIn(true);
+      })
+      .catch(() => {
+        if (!active) return;
+        setCurrentAdmin(null);
+        setIsLoggedIn(false);
+      })
+      .finally(() => {
+        if (active) setAuthReady(true);
+      });
     return () => {
-      streamRef.current?.getTracks().forEach((track) => track.stop());
+      active = false;
     };
   }, []);
 
-  useEffect(() => {
-    let isActive = true;
-
-    void fetchAdminMasterFromApi().then((payload) => {
-      if (!isActive || !payload) return;
-
-      setEmployees(payload.employees);
-      setAdmins(payload.admins);
-      setOutlets(payload.outlets ?? outletsSeed);
-      setPositions(payload.positions ?? positionsSeed);
-      setRegions(payload.regions ?? regionsSeed);
-    });
-
-    return () => {
-      isActive = false;
-    };
-  }, []);
 
   useEffect(() => {
-    function syncDemoAttendance() {
-      setAttendance(
-        mergeDemoAttendanceRecords(attendanceSeed, storedDemoRecordsForAdmin()),
-      );
-    }
-
-    function handleStorage(event: StorageEvent) {
-      if (event.key && event.key !== DEMO_ATTENDANCE_STORAGE_KEY) return;
-      syncDemoAttendance();
-    }
-
-    syncDemoAttendance();
-    void syncDemoAttendanceRecordsFromApi().then(syncDemoAttendance);
-    window.addEventListener("storage", handleStorage);
-    window.addEventListener(DEMO_ATTENDANCE_CHANGED_EVENT, syncDemoAttendance);
+    if (!isLoggedIn) return;
+    let active = true;
+    void Promise.all([
+      fetchAdminMasterFromApi(),
+      fetchAdminAttendanceFromApi(),
+    ])
+      .then(([master, records]) => {
+        if (!active) return;
+        setEmployees(master.employees);
+        setAdmins(master.admins);
+        setOutlets(master.outlets);
+        setPositions(master.positions);
+        setRegions(master.regions);
+        setAttendance(records);
+      })
+      .catch((error) => {
+        if (active) setUiError(error instanceof Error ? error.message : "Data admin gagal dimuat.");
+      });
     return () => {
-      window.removeEventListener("storage", handleStorage);
-      window.removeEventListener(DEMO_ATTENDANCE_CHANGED_EVENT, syncDemoAttendance);
+      active = false;
     };
-  }, []);
+  }, [isLoggedIn]);
 
   useEffect(() => {
     const reportState = JSON.stringify({
@@ -1010,7 +1027,7 @@ export function AttendanceApp({
     });
 
     window.localStorage.setItem(ADMIN_REPORT_STATE_STORAGE_KEY, reportState);
-    document.cookie = serializeCookie(
+    persistBrowserPreference(
       ADMIN_REPORT_STATE_STORAGE_KEY,
       reportState,
       60 * 60 * 24 * 30,
@@ -1023,41 +1040,35 @@ export function AttendanceApp({
     reportSheet,
   ]);
 
-  function handleLogin(event: FormEvent<HTMLFormElement>) {
+  async function handleLogin(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const admin = admins.find(
-      (item) =>
-        item.email.toLowerCase() === loginEmail.toLowerCase() &&
-        item.status === "Aktif",
-    );
-    if (!admin || loginPassword !== "admin123") {
-      setLoginError("Email admin atau password demo tidak cocok.");
-      return;
-    }
     setLoginError("");
-    const sessionPayload = JSON.stringify({
-      email: admin.email,
-      loggedAt: new Date().toISOString(),
-    });
-    window.localStorage.setItem(
-      ADMIN_SESSION_STORAGE_KEY,
-      sessionPayload,
-    );
-    document.cookie = serializeCookie(
-      ADMIN_SESSION_STORAGE_KEY,
-      sessionPayload,
-      60 * 60 * 24 * 30,
-    );
-    setIsLoggedIn(true);
+    setUiError("");
+    try {
+      const payload = await adminApiRequest<AdminAuthPayload>("/api/admin/auth/login", {
+        body: JSON.stringify({ email: loginEmail, password: loginPassword }),
+        headers: { "Content-Type": "application/json" },
+        method: "POST",
+      });
+      setCurrentAdmin(payload.admin);
+      setIsLoggedIn(true);
+      setLoginPassword("");
+    } catch (error) {
+      setLoginError(error instanceof Error ? error.message : "Login gagal.");
+    }
   }
 
-  function handleLogout() {
-    window.localStorage.removeItem(ADMIN_SESSION_STORAGE_KEY);
+  async function handleLogout() {
+    try {
+      await adminApiRequest<{ ok: true }>("/api/admin/auth/logout", { method: "POST" });
+    } catch {
+      // Local state is still cleared when the server session already expired.
+    }
     window.localStorage.removeItem(ADMIN_ACTIVE_TAB_STORAGE_KEY);
     window.localStorage.removeItem(ADMIN_REPORT_STATE_STORAGE_KEY);
-    document.cookie = clearCookie(ADMIN_SESSION_STORAGE_KEY);
-    document.cookie = clearCookie(ADMIN_ACTIVE_TAB_STORAGE_KEY);
-    document.cookie = clearCookie(ADMIN_REPORT_STATE_STORAGE_KEY);
+    clearBrowserPreference(ADMIN_ACTIVE_TAB_STORAGE_KEY);
+    clearBrowserPreference(ADMIN_REPORT_STATE_STORAGE_KEY);
+    setCurrentAdmin(null);
     setIsLoggedIn(false);
     setActiveTab("dashboard");
     setReportSheet("employee");
@@ -1068,8 +1079,9 @@ export function AttendanceApp({
   }
 
   function handleAdminTabChange(tab: AdminTabId) {
+    if (!adminCanOpenTab(currentAdmin, tab)) return;
     window.localStorage.setItem(ADMIN_ACTIVE_TAB_STORAGE_KEY, tab);
-    document.cookie = serializeCookie(
+    persistBrowserPreference(
       ADMIN_ACTIVE_TAB_STORAGE_KEY,
       tab,
       60 * 60 * 24 * 30,
@@ -1077,186 +1089,14 @@ export function AttendanceApp({
     setActiveTab(tab);
   }
 
-  async function startCamera() {
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: "user", width: 720, height: 720 },
-        audio: false,
-      });
-      streamRef.current = stream;
-      if (videoRef.current) {
-        videoRef.current.srcObject = stream;
-      }
-      setCameraReady(true);
-      setScanNote("Kamera aktif. Lanjutkan liveness: kedip, toleh, dan senyum.");
-    } catch {
-      setScanNote("Kamera tidak dapat diakses. Izinkan akses kamera di browser.");
-    }
-  }
 
-  function verifyFace() {
-    const passed = cameraReady && Object.values(liveness).every(Boolean);
-    setFaceVerified(passed);
-    setScanNote(
-      passed
-        ? "Wajah dan liveness valid untuk demo. Produksi harus memakai face embedding dan anti-photo/video spoofing."
-        : "Lengkapi semua instruksi liveness sebelum absen.",
-    );
-  }
-
-  function simulateAtOutlet() {
-    if (!selectedOutlet) return;
-    const coordinates = outletCoordinates(selectedOutlet);
-    assessLocation({
-      latitude: coordinates.latitude + 0.00018,
-      longitude: coordinates.longitude + 0.00012,
-      accuracy: 18,
-      timestamp: 1,
-    });
-  }
-
-  function getLocation() {
-    if (!navigator.geolocation) {
-      setScanNote("Geolocation tidak tersedia di browser ini.");
+  async function saveEmployee(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const employeeId = editingEmployee ?? nextId("emp");
+    if (!editingEmployee && employeePinDraft.length < 6) {
+      setUiError("PIN karyawan baru minimal 6 digit.");
       return;
     }
-    navigator.geolocation.getCurrentPosition(
-      (position) =>
-        assessLocation({
-          latitude: position.coords.latitude,
-          longitude: position.coords.longitude,
-          accuracy: position.coords.accuracy,
-          timestamp: position.timestamp,
-        }),
-      () => setScanNote("Lokasi gagal diambil. Pastikan izin lokasi aktif."),
-      { enableHighAccuracy: true, maximumAge: 0, timeout: 10000 },
-    );
-  }
-
-  function assessLocation(position: {
-    latitude: number;
-    longitude: number;
-    accuracy: number;
-    timestamp: number;
-  }) {
-    if (!selectedOutlet) return;
-    const coordinates = outletCoordinates(selectedOutlet);
-    const distance = distanceMeters(
-      position.latitude,
-      position.longitude,
-      coordinates.latitude,
-      coordinates.longitude,
-    );
-    const signals: string[] = [];
-    if (distance <= selectedOutlet.radius) signals.push("Koordinat dalam radius outlet");
-    if (position.accuracy <= 80) signals.push("Akurasi GPS memadai");
-    if (position.timestamp > 0) signals.push("Timestamp lokasi tersedia");
-    if (Intl.DateTimeFormat().resolvedOptions().timeZone === selectedOutlet.timezone) {
-      signals.push("Timezone perangkat sesuai outlet");
-    }
-    const score = signals.length * 25;
-    const status =
-      distance > selectedOutlet.radius || position.accuracy > 150
-        ? "blocked"
-        : score < 75
-          ? "warning"
-          : "valid";
-    setLocationCheck({
-      latitude: position.latitude,
-      longitude: position.longitude,
-      accuracy: position.accuracy,
-      distance,
-      status,
-      label:
-        status === "valid"
-          ? "Valid"
-          : status === "warning"
-            ? "Perlu review"
-            : "Ditolak",
-      signals,
-    });
-    setScanNote(
-      status === "valid"
-        ? "Lokasi valid dan siap dipakai untuk absensi."
-        : "Lokasi belum aman. Sistem produksi perlu blokir jika GPS palsu, akurasi buruk, atau di luar radius.",
-    );
-  }
-
-  function submitAttendance() {
-    if (!selectedEmployee || !selectedOutlet) return;
-    const submittedDate = new Date();
-    const submittedWorkDate = dateKey(submittedDate.toISOString());
-    const dayCheckIn = attendance
-      .filter(
-        (record) =>
-          record.employeeId === selectedEmployee.id &&
-          record.type === "Masuk" &&
-          dateKey(record.time) === submittedWorkDate,
-      )
-      .sort(
-        (first, second) =>
-          new Date(first.time).getTime() - new Date(second.time).getTime(),
-      )[0];
-    const detectedShiftKey =
-      attendanceType === "Masuk"
-        ? detectShiftKeyByAttendanceTime(selectedOutlet, submittedDate) ??
-          selectedEmployee.shiftKey
-        : dayCheckIn?.shiftKey ??
-          detectShiftKeyByAttendanceTime(selectedOutlet, submittedDate) ??
-          selectedEmployee.shiftKey;
-    const detectedShift = selectedOutlet.shifts[detectedShiftKey];
-    const detectedRegion = regions.find((region) => region.id === selectedOutlet.regionId);
-    const lateMinutes =
-      attendanceType === "Masuk" ? getLateMinutes(submittedDate, detectedShift) : 0;
-    const deduction = attendanceType === "Masuk" ? payrollLatePenalty(lateMinutes) : 0;
-    const blocked =
-      !faceVerified ||
-      selectedEmployee.faceEnrollment !== "Terdaftar" ||
-      locationCheck?.status === "blocked" ||
-      !locationCheck;
-    const status: AttendanceStatus = blocked
-      ? "Ditolak"
-      : lateMinutes > 10
-        ? "Terlambat"
-        : "Tepat waktu";
-
-    setAttendance((items) => [
-      {
-        id: nextId("att"),
-        employeeId: selectedEmployee.id,
-        outletId: selectedOutlet.id,
-        shiftKey: detectedShiftKey,
-        type: attendanceType,
-        time: submittedDate.toISOString(),
-        lateMinutes,
-        deduction: status === "Ditolak" ? 0 : deduction,
-        status,
-        faceStatus:
-          selectedEmployee.faceEnrollment === "Terdaftar" && faceVerified
-            ? "Liveness valid"
-            : "Wajah ditolak",
-        locationStatus: locationCheck?.label ?? "Belum dicek",
-        dailyBaseSalary: Number(detectedRegion?.dailyBaseSalary) || 0,
-        regionId: selectedOutlet.regionId,
-        regionName: detectedRegion?.name ?? "",
-        shiftStart: detectedShift.start,
-        shiftEnd: detectedShift.end,
-        antiSpoofScore:
-          (faceVerified ? 35 : 0) +
-          (locationCheck?.signals.length ?? 0) * 15 +
-          (selectedEmployee.faceEnrollment === "Terdaftar" ? 20 : 0),
-      },
-      ...items,
-    ]);
-    setScanNote(
-      status === "Ditolak"
-        ? "Absensi ditolak karena validasi wajah/lokasi belum memenuhi aturan."
-        : "Absensi berhasil direkam.",
-    );
-  }
-
-  function saveEmployee(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
     const normalizedEmployeeDraft = {
       ...employeeDraft,
       code:
@@ -1273,19 +1113,26 @@ export function AttendanceApp({
             ? { ...normalizedEmployeeDraft, id: editingEmployee }
             : item,
         )
-      : [{ ...normalizedEmployeeDraft, id: nextId("emp") }, ...employees];
-
-    setEmployees(nextEmployees);
-    void pushAdminMasterToApi({ employees: nextEmployees });
-
-    if (editingEmployee) {
+      : [{ ...normalizedEmployeeDraft, id: employeeId }, ...employees];
+    try {
+      await pushAdminMasterToApi({
+        employees: nextEmployees,
+        ...(employeePinDraft
+          ? { employeePins: [{ employeeId, pin: employeePinDraft }] }
+          : {}),
+      });
+      setEmployees(nextEmployees);
       setEditingEmployee(null);
+      setEmployeeDraft(emptyEmployee);
+      setEmployeePinDraft("");
+      setCrudModal(null);
+      setUiError("");
+    } catch (error) {
+      setUiError(error instanceof Error ? error.message : "Perubahan karyawan gagal disimpan.");
     }
-    setEmployeeDraft(emptyEmployee);
-    setCrudModal(null);
   }
 
-  function savePosition(event: FormEvent<HTMLFormElement>) {
+  async function savePosition(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const oldPositionName =
       editingPosition ? positions.find((item) => item.id === editingPosition)?.name : null;
@@ -1309,59 +1156,72 @@ export function AttendanceApp({
           )
         : employees;
 
-    setPositions(nextPositions);
-    if (nextEmployees !== employees) setEmployees(nextEmployees);
-    void pushAdminMasterToApi({
-      employees: nextEmployees !== employees ? nextEmployees : undefined,
-      positions: nextPositions,
-    });
-
-    if (editingPosition) {
+    try {
+      await pushAdminMasterToApi({
+        employees: nextEmployees !== employees ? nextEmployees : undefined,
+        positions: nextPositions,
+      });
+      setPositions(nextPositions);
+      if (nextEmployees !== employees) setEmployees(nextEmployees);
       setEditingPosition(null);
+      setPositionDraft(emptyPosition);
+      setCrudModal(null);
+      setUiError("");
+    } catch (error) {
+      setUiError(error instanceof Error ? error.message : "Perubahan posisi gagal disimpan.");
     }
-    setPositionDraft(emptyPosition);
-    setCrudModal(null);
   }
 
-  function saveAdmin(event: FormEvent<HTMLFormElement>) {
+  async function saveAdmin(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    const adminId = editingAdmin ?? nextId("adm");
+    if (!editingAdmin && adminPasswordDraft.length < 12) {
+      setUiError("Password admin baru minimal 12 karakter.");
+      return;
+    }
     const nextAdmins = editingAdmin
       ? admins.map((item) =>
           item.id === editingAdmin ? { ...adminDraft, id: editingAdmin } : item,
         )
-      : [{ ...adminDraft, id: nextId("adm") }, ...admins];
-
-    setAdmins(nextAdmins);
-    void pushAdminMasterToApi({ admins: nextAdmins });
-
-    if (editingAdmin) {
+      : [{ ...adminDraft, id: adminId }, ...admins];
+    try {
+      await pushAdminMasterToApi({
+        admins: nextAdmins,
+        ...(adminPasswordDraft
+          ? { adminPasswords: [{ adminId, password: adminPasswordDraft }] }
+          : {}),
+      });
+      setAdmins(nextAdmins);
       setEditingAdmin(null);
+      setAdminDraft(emptyAdmin);
+      setAdminPasswordDraft("");
+      setCrudModal(null);
+      setUiError("");
+    } catch (error) {
+      setUiError(error instanceof Error ? error.message : "Perubahan admin gagal disimpan.");
     }
-    setAdminDraft(emptyAdmin);
-    setCrudModal(null);
   }
 
-  function saveOutlet(event: FormEvent<HTMLFormElement>) {
+  async function saveOutlet(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (editingOutlet) {
-      const nextOutlets = outlets.map((item) =>
-        item.id === editingOutlet ? { ...outletDraft, id: editingOutlet } : item,
-      );
+    const nextOutlets = editingOutlet
+      ? outlets.map((item) =>
+          item.id === editingOutlet ? { ...outletDraft, id: editingOutlet } : item,
+        )
+      : [{ ...outletDraft, id: nextId("outlet") }, ...outlets];
+    try {
+      await pushAdminMasterToApi({ outlets: nextOutlets });
       setOutlets(nextOutlets);
-      persistDemoOutlets(nextOutlets);
-      void pushAdminMasterToApi({ outlets: nextOutlets });
       setEditingOutlet(null);
-    } else {
-      const nextOutlets = [{ ...outletDraft, id: nextId("outlet") }, ...outlets];
-      setOutlets(nextOutlets);
-      persistDemoOutlets(nextOutlets);
-      void pushAdminMasterToApi({ outlets: nextOutlets });
+      setOutletDraft(emptyOutlet);
+      setCrudModal(null);
+      setUiError("");
+    } catch (error) {
+      setUiError(error instanceof Error ? error.message : "Perubahan outlet gagal disimpan.");
     }
-    setOutletDraft(emptyOutlet);
-    setCrudModal(null);
   }
 
-  function saveRegion(event: FormEvent<HTMLFormElement>) {
+  async function saveRegion(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const formData = new FormData(event.currentTarget);
     const dailyBaseSalary = parseRupiahInput(
@@ -1381,14 +1241,16 @@ export function AttendanceApp({
         )
       : [{ ...normalizedRegionDraft, id: nextId("region") }, ...regions];
 
-    setRegions(nextRegions);
-    void pushAdminMasterToApi({ regions: nextRegions });
-
-    if (editingRegion) {
+    try {
+      await pushAdminMasterToApi({ regions: nextRegions });
+      setRegions(nextRegions);
       setEditingRegion(null);
+      setRegionDraft(emptyRegion);
+      setCrudModal(null);
+      setUiError("");
+    } catch (error) {
+      setUiError(error instanceof Error ? error.message : "Perubahan wilayah gagal disimpan.");
     }
-    setRegionDraft(emptyRegion);
-    setCrudModal(null);
   }
 
   function openAttendanceEditModal(employeeId: string, workDate: string) {
@@ -1396,7 +1258,8 @@ export function AttendanceApp({
     const dayRecords = attendance
       .filter(
         (record) =>
-          record.employeeId === employeeId && dateKey(record.time) === workDate,
+          record.employeeId === employeeId &&
+          (record.workDate ?? dateKey(record.time)) === workDate,
       )
       .sort(
         (first, second) =>
@@ -1428,18 +1291,23 @@ export function AttendanceApp({
           ? noteRecord.type
           : "",
       noteText: noteRecord?.attendanceNote ?? "",
+      reason: "",
     });
     setCrudModal({ type: "attendance", mode: "edit" });
   }
 
-  function saveAttendanceEdit(event: FormEvent<HTMLFormElement>) {
+  async function saveAttendanceEdit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!attendanceEditDraft.employeeId || !attendanceEditDraft.workDate) return;
+    if (attendanceEditDraft.reason.trim().length < 8) {
+      setUiError("Alasan perubahan minimal 8 karakter.");
+      return;
+    }
 
     const dayRecords = attendance.filter(
       (record) =>
         record.employeeId === attendanceEditDraft.employeeId &&
-        dateKey(record.time) === attendanceEditDraft.workDate,
+        (record.workDate ?? dateKey(record.time)) === attendanceEditDraft.workDate,
     );
     const existingInRecord = dayRecords.find((record) => record.type === "Masuk");
     const existingOutRecord = [...dayRecords]
@@ -1479,7 +1347,7 @@ export function AttendanceApp({
 
     const editedRecords: AttendanceRecord[] = [];
 
-    if (hasNote) {
+    if (attendanceEditDraft.noteType === "Izin" || attendanceEditDraft.noteType === "Cuti") {
       editedRecords.push({
         ...(existingNoteRecord ?? {}),
         antiSpoofScore: existingNoteRecord?.antiSpoofScore ?? 100,
@@ -1500,7 +1368,11 @@ export function AttendanceApp({
         shiftStart: editedShift?.start,
         shiftEnd: editedShift?.end,
         status: "Tepat waktu",
-        time: localDateTimeIso(attendanceEditDraft.workDate, "00:00"),
+        time: localDateTimeIso(
+          attendanceEditDraft.workDate,
+          "00:00",
+          editedOutlet?.timezone,
+        ),
         type: attendanceEditDraft.noteType,
       });
     }
@@ -1525,7 +1397,11 @@ export function AttendanceApp({
         shiftStart: editedShift?.start,
         shiftEnd: editedShift?.end,
         status: computedStatus,
-        time: localDateTimeIso(attendanceEditDraft.workDate, attendanceEditDraft.checkIn),
+        time: localDateTimeIso(
+          attendanceEditDraft.workDate,
+          attendanceEditDraft.checkIn,
+          editedOutlet?.timezone,
+        ),
         type: "Masuk",
       });
     }
@@ -1553,55 +1429,67 @@ export function AttendanceApp({
         shiftStart: existingInRecord?.shiftStart ?? editedShift?.start,
         shiftEnd: existingInRecord?.shiftEnd ?? editedShift?.end,
         status: computedStatus,
-        time: localDateTimeIso(attendanceEditDraft.workDate, attendanceEditDraft.checkOut),
+        time: localDateTimeIso(
+          attendanceEditDraft.workDate,
+          attendanceEditDraft.checkOut,
+          editedOutlet?.timezone,
+        ),
         type: "Pulang",
       });
     }
 
-    const replacingTypes = new Set<AttendanceRecord["type"]>([
-      "Masuk",
-      "Pulang",
-      "Izin",
-      "Cuti",
-    ]);
-    const replacedRecords = attendance.filter(
-      (record) =>
-        record.employeeId === attendanceEditDraft.employeeId &&
-        dateKey(record.time) === attendanceEditDraft.workDate &&
-        replacingTypes.has(record.type),
-    );
-    const nextAttendance = [
-      ...editedRecords,
-      ...attendance.filter(
-        (record) =>
-          !(
-            record.employeeId === attendanceEditDraft.employeeId &&
-            dateKey(record.time) === attendanceEditDraft.workDate &&
-            replacingTypes.has(record.type)
-          ),
-      ),
-    ];
-    const editedRecordIds = new Set(editedRecords.map((record) => record.id));
-    const deletedRecords = replacedRecords
-      .filter((record) => !editedRecordIds.has(record.id))
-      .map((record) => ({ ...record, deleted: true }));
-
-    setAttendance(nextAttendance);
-    writeDemoAttendanceRecords([...nextAttendance, ...deletedRecords]);
-    setAttendanceEditDraft(emptyAttendanceEditDraft);
-    setCrudModal(null);
+    if (editedRecords.length === 0) {
+      setUiError("Isi jam masuk, jam pulang, izin, atau cuti sebelum menyimpan.");
+      return;
+    }
+    setUiError("");
+    try {
+      const payload = await adminApiRequest<{ records: AttendanceRecord[] }>(
+        "/api/attendance",
+        {
+          body: JSON.stringify({
+            employeeId: attendanceEditDraft.employeeId,
+            reason: attendanceEditDraft.reason.trim(),
+            records: editedRecords,
+            workDate: attendanceEditDraft.workDate,
+          }),
+          headers: { "Content-Type": "application/json" },
+          method: "POST",
+        },
+      );
+      setAttendance((current) => [
+        ...payload.records,
+        ...current.filter(
+          (record) =>
+            !(
+              record.employeeId === attendanceEditDraft.employeeId &&
+              (record.workDate ?? dateKey(record.time)) === attendanceEditDraft.workDate
+            ),
+        ),
+      ]);
+      setAttendanceEditDraft(emptyAttendanceEditDraft);
+      setCrudModal(null);
+    } catch (error) {
+      setUiError(error instanceof Error ? error.message : "Penyesuaian absensi gagal.");
+    }
   }
 
   function closeCrudModal() {
     setCrudModal(null);
     setOutletLocationNote("");
+    setOutletLocationTone("info");
+    setOutletLocationQuery("");
+    setOutletLocationResults([]);
+    setOutletLocationSearching(false);
     setEditingEmployee(null);
     setEditingAdmin(null);
     setEditingOutlet(null);
     setEditingRegion(null);
     setEditingPosition(null);
     setEmployeeDraft(emptyEmployee);
+    setEmployeePinDraft("");
     setAdminDraft(emptyAdmin);
+    setAdminPasswordDraft("");
     setOutletDraft(emptyOutlet);
     setRegionDraft(emptyRegion);
     setPositionDraft(emptyPosition);
@@ -1609,6 +1497,7 @@ export function AttendanceApp({
   }
 
   function openEmployeeModal(employee?: Employee) {
+    setEmployeePinDraft("");
     if (employee) {
       setEditingEmployee(employee.id);
       setEmployeeDraft(employee);
@@ -1627,6 +1516,11 @@ export function AttendanceApp({
 
   function openOutletModal(outlet?: Outlet) {
     setOutletLocationNote("");
+    setOutletLocationTone("info");
+    setOutletLocationQuery(outlet?.address ?? "");
+    setOutletLocationResults([]);
+    setOutletLocationSearching(false);
+    setOutletMapZoom(17);
     if (outlet) {
       setEditingOutlet(outlet.id);
       setOutletDraft(outlet);
@@ -1667,11 +1561,13 @@ export function AttendanceApp({
 
   function useDeviceLocationForOutlet() {
     if (!navigator.geolocation) {
+      setOutletLocationTone("error");
       setOutletLocationNote("GPS tidak tersedia di browser ini.");
       return;
     }
 
-    setOutletLocationNote("Mengambil lokasi perangkat...");
+    setOutletLocationTone("info");
+    setOutletLocationNote("Mengambil lokasi perangkat dengan akurasi tinggi...");
     navigator.geolocation.getCurrentPosition(
       (position) => {
         const latitude = position.coords.latitude.toFixed(6);
@@ -1681,18 +1577,95 @@ export function AttendanceApp({
           latitude,
           longitude,
         }));
+        setOutletMapZoom(18);
+        setOutletLocationTone("success");
         setOutletLocationNote(
-          `Titik outlet diisi dari GPS perangkat: ${latitude}, ${longitude}. Klik Simpan perubahan.`,
+          `Lokasi perangkat dipilih dengan akurasi ±${Math.round(position.coords.accuracy)} meter. Periksa titik pada peta, lalu simpan.`,
         );
       },
-      () => {
-        setOutletLocationNote("Gagal mengambil lokasi. Pastikan izin lokasi aktif.");
+      (error) => {
+        setOutletLocationTone("error");
+        setOutletLocationNote(
+          error.code === error.PERMISSION_DENIED
+            ? "Izin lokasi ditolak. Aktifkan izin lokasi untuk situs ini, lalu coba kembali."
+            : "Lokasi perangkat gagal ditemukan. Periksa GPS dan koneksi, lalu coba kembali.",
+        );
       },
       { enableHighAccuracy: true, maximumAge: 0, timeout: 10000 },
     );
   }
 
+  async function searchOutletLocation() {
+    const query = outletLocationQuery.trim();
+    if (query.length < 3) {
+      setOutletLocationTone("error");
+      setOutletLocationNote("Masukkan minimal 3 karakter untuk mencari lokasi.");
+      return;
+    }
+    setOutletLocationSearching(true);
+    setOutletLocationResults([]);
+    setOutletLocationTone("info");
+    setOutletLocationNote("Mencari alamat dan tempat di Indonesia...");
+    try {
+      const payload = await adminApiRequest<{
+        ok: true;
+        results: LocationSearchResult[];
+      }>(`/api/location/search?q=${encodeURIComponent(query)}`);
+      setOutletLocationResults(payload.results);
+      setOutletLocationNote(
+        payload.results.length > 0
+          ? `${payload.results.length} lokasi ditemukan. Pilih hasil yang paling sesuai.`
+          : "Lokasi tidak ditemukan. Coba nama jalan, gedung, atau kecamatan yang lebih spesifik.",
+      );
+      setOutletLocationTone(payload.results.length > 0 ? "success" : "info");
+    } catch (error) {
+      setOutletLocationTone("error");
+      setOutletLocationNote(
+        error instanceof Error ? error.message : "Pencarian lokasi gagal.",
+      );
+    } finally {
+      setOutletLocationSearching(false);
+    }
+  }
+
+  function selectOutletLocation(result: LocationSearchResult) {
+    const latitude = result.latitude.toFixed(6);
+    const longitude = result.longitude.toFixed(6);
+    setOutletDraft((draft) => ({
+      ...draft,
+      address: result.displayName,
+      latitude,
+      longitude,
+    }));
+    setOutletLocationQuery(result.displayName);
+    setOutletLocationResults([]);
+    setOutletMapZoom(18);
+    setOutletLocationTone("success");
+    setOutletLocationNote(
+      `Titik dipilih: ${latitude}, ${longitude}. Klik peta untuk menyesuaikan posisi.`,
+    );
+  }
+  function selectOutletMapPoint(event: MouseEvent<HTMLButtonElement>) {
+    const bounds = event.currentTarget.getBoundingClientRect();
+    const tileX =
+      outletMapTileX + (event.clientX - bounds.left - bounds.width / 2) / 256;
+    const tileY =
+      outletMapTileY + (event.clientY - bounds.top - bounds.height / 2) / 256;
+    const latitude = clamp(tileYToLatitude(tileY, outletMapZoom), -90, 90);
+    const longitude = clamp(tileXToLongitude(tileX, outletMapZoom), -180, 180);
+    setOutletDraft((draft) => ({
+      ...draft,
+      latitude: latitude.toFixed(6),
+      longitude: longitude.toFixed(6),
+    }));
+    setOutletLocationTone("success");
+    setOutletLocationNote(
+      `Titik peta diperbarui ke ${latitude.toFixed(6)}, ${longitude.toFixed(6)}.`,
+    );
+  }
+
   function openAdminModal(admin?: Admin) {
+    setAdminPasswordDraft("");
     if (admin) {
       setEditingAdmin(admin.id);
       setAdminDraft(admin);
@@ -1704,59 +1677,73 @@ export function AttendanceApp({
     setCrudModal({ type: "admin", mode: "create" });
   }
 
-  function confirmDelete() {
+  async function confirmDelete() {
     if (!crudModal || crudModal.type !== "delete") return;
-    if (crudModal.entity === "employee") {
-      const nextEmployees = employees.map((item) =>
-        item.id === crudModal.id ? { ...item, status: "Nonaktif" as const } : item,
-      );
-      setEmployees(nextEmployees);
-      void pushAdminMasterToApi({ employees: nextEmployees });
+    try {
+      if (crudModal.entity === "employee") {
+        const nextEmployees = employees.map((item) =>
+          item.id === crudModal.id ? { ...item, status: "Nonaktif" as const } : item,
+        );
+        await pushAdminMasterToApi({ employees: nextEmployees });
+        setEmployees(nextEmployees);
+      }
+      if (crudModal.entity === "outlet") {
+        const nextOutlets = outlets.map((item) =>
+          item.id === crudModal.id ? { ...item, status: "Nonaktif" as const } : item,
+        );
+        const nextActiveOutletId =
+          nextOutlets.find((item) => item.status === "Aktif")?.id ?? "outlet-1";
+        await pushAdminMasterToApi({ outlets: nextOutlets });
+        setOutlets(nextOutlets);
+        if (reportOutletId === crudModal.id) setReportOutletId(nextActiveOutletId);
+      }
+      if (crudModal.entity === "region") {
+        const nextRegions = regions.map((item) =>
+          item.id === crudModal.id ? { ...item, status: "Nonaktif" as const } : item,
+        );
+        const fallbackRegionId =
+          nextRegions.find((region) => region.status === "Aktif")?.id ??
+          regions.find((region) => region.id !== crudModal.id)?.id ??
+          "region-1";
+        const nextOutlets = outlets.map((outlet) =>
+          outlet.regionId === crudModal.id
+            ? { ...outlet, regionId: fallbackRegionId }
+            : outlet,
+        );
+        await pushAdminMasterToApi({ outlets: nextOutlets, regions: nextRegions });
+        setRegions(nextRegions);
+        setOutlets(nextOutlets);
+      }
+      if (crudModal.entity === "position") {
+        const nextPositions = positions.map((item) =>
+          item.id === crudModal.id ? { ...item, status: "Nonaktif" as const } : item,
+        );
+        await pushAdminMasterToApi({ positions: nextPositions });
+        setPositions(nextPositions);
+      }
+      if (crudModal.entity === "admin") {
+        const nextAdmins = admins.map((item) =>
+          item.id === crudModal.id ? { ...item, status: "Nonaktif" as const } : item,
+        );
+        await pushAdminMasterToApi({ admins: nextAdmins });
+        setAdmins(nextAdmins);
+      }
+      setCrudModal(null);
+      setUiError("");
+    } catch (error) {
+      setUiError(error instanceof Error ? error.message : "Perubahan status gagal disimpan.");
     }
-    if (crudModal.entity === "outlet") {
-      const nextOutlets = outlets.map((item) =>
-        item.id === crudModal.id ? { ...item, status: "Nonaktif" as const } : item,
-      );
-      const nextActiveOutletId =
-        nextOutlets.find((item) => item.status === "Aktif")?.id ?? "outlet-1";
-      setOutlets(nextOutlets);
-      if (reportOutletId === crudModal.id) setReportOutletId(nextActiveOutletId);
-      persistDemoOutlets(nextOutlets);
-      void pushAdminMasterToApi({ outlets: nextOutlets });
-    }
-    if (crudModal.entity === "region") {
-      const nextRegions = regions.map((item) =>
-        item.id === crudModal.id ? { ...item, status: "Nonaktif" as const } : item,
-      );
-      const fallbackRegionId =
-        nextRegions.find((region) => region.status === "Aktif")?.id ??
-        regions.find((region) => region.id !== crudModal.id)?.id ??
-        "region-1";
-      const nextOutlets = outlets.map((outlet) =>
-        outlet.regionId === crudModal.id
-          ? { ...outlet, regionId: fallbackRegionId }
-          : outlet,
-      );
-      setRegions(nextRegions);
-      setOutlets(nextOutlets);
-      void pushAdminMasterToApi({ outlets: nextOutlets, regions: nextRegions });
-      persistDemoOutlets(nextOutlets);
-    }
-    if (crudModal.entity === "position") {
-      const nextPositions = positions.map((item) =>
-        item.id === crudModal.id ? { ...item, status: "Nonaktif" as const } : item,
-      );
-      setPositions(nextPositions);
-      void pushAdminMasterToApi({ positions: nextPositions });
-    }
-    if (crudModal.entity === "admin") {
-      const nextAdmins = admins.map((item) =>
-        item.id === crudModal.id ? { ...item, status: "Nonaktif" as const } : item,
-      );
-      setAdmins(nextAdmins);
-      void pushAdminMasterToApi({ admins: nextAdmins });
-    }
-    setCrudModal(null);
+  }
+
+  if (!authReady) {
+    return (
+      <main className="login-shell">
+        <section className="login-panel" aria-live="polite">
+          <p className="eyebrow">Attendance Control</p>
+          <h1>Memeriksa sesi admin…</h1>
+        </section>
+      </main>
+    );
   }
 
   if (!isLoggedIn) {
@@ -1778,6 +1765,8 @@ export function AttendanceApp({
                 value={loginEmail}
                 onChange={(event) => setLoginEmail(event.target.value)}
                 type="email"
+                autoComplete="username"
+                required
               />
             </label>
             <label>
@@ -1786,13 +1775,15 @@ export function AttendanceApp({
                 value={loginPassword}
                 onChange={(event) => setLoginPassword(event.target.value)}
                 type="password"
+                autoComplete="current-password"
+                minLength={8}
+                required
               />
             </label>
             {loginError ? <p className="form-error">{loginError}</p> : null}
             <button className="primary-button" type="submit">
               Masuk dashboard
             </button>
-            <p className="hint">Demo: admin@attendance.local / admin123</p>
           </form>
         </section>
         <aside className="login-aside" aria-label="Ringkasan keamanan">
@@ -1823,23 +1814,39 @@ export function AttendanceApp({
           </div>
         </div>
         <nav aria-label="Navigasi admin">
-          {ADMIN_NAV_GROUPS.map((group) => (
-            <div className="nav-group" key={group.title}>
-              <p>{group.title}</p>
-              <div className="nav-stack">
-                {group.items.map(([id, label]) => (
-                  <button
-                    className={activeTab === id ? "nav-item active" : "nav-item"}
-                    key={id}
-                    onClick={() => handleAdminTabChange(id)}
-                    type="button"
-                  >
-                    <span>{label}</span>
-                  </button>
-                ))}
+          {ADMIN_NAV_GROUPS.map((group) => ({
+            ...group,
+            items: group.items.filter(([id]) => {
+              if (id === "admin") return currentAdmin?.role === "Super Admin";
+              if (
+                id === "wilayah" ||
+                id === "outlet" ||
+                id === "posisi" ||
+                id === "karyawan"
+              ) {
+                return currentAdmin?.role === "Super Admin" || currentAdmin?.role === "HR Admin";
+              }
+              return true;
+            }),
+          }))
+            .filter((group) => group.items.length > 0)
+            .map((group) => (
+              <div className="nav-group" key={group.title}>
+                <p>{group.title}</p>
+                <div className="nav-stack">
+                  {group.items.map(([id, label]) => (
+                    <button
+                      className={visibleTab === id ? "nav-item active" : "nav-item"}
+                      key={id}
+                      onClick={() => handleAdminTabChange(id)}
+                      type="button"
+                    >
+                      <span>{label}</span>
+                    </button>
+                  ))}
+                </div>
               </div>
-            </div>
-          ))}
+            ))}
         </nav>
         <div className="sidebar-footer">
           <button className="ghost-button" onClick={handleLogout} type="button">
@@ -1851,22 +1858,27 @@ export function AttendanceApp({
       <section className="workspace">
         <header className="topbar">
           <div className="topbar-title">
-            <span className="date-chip">24 Juli 2026</span>
+            <span className="date-chip">
+              {new Intl.DateTimeFormat("id-ID", { dateStyle: "long" }).format(new Date())}
+            </span>
             <div>
               <p>Admin Control Panel</p>
-              <h2>{tabTitle(activeTab)}</h2>
+              <h2>{tabTitle(visibleTab)}</h2>
             </div>
           </div>
           <div className="admin-pill">
-            <span className="admin-avatar">SA</span>
+            <span className="admin-avatar">
+              {currentAdmin?.name.slice(0, 2).toUpperCase() ?? "AD"}
+            </span>
             <div>
-              <small>Super Admin</small>
-              <strong>Semua outlet</strong>
+              <small>{currentAdmin?.role ?? "Admin"}</small>
+              <strong>{currentAdmin?.outletScope ?? "-"}</strong>
             </div>
           </div>
         </header>
+        {uiError ? <p className="form-error" role="alert">{uiError}</p> : null}
 
-        {activeTab === "dashboard" ? (
+        {visibleTab === "dashboard" ? (
           <Dashboard
             attendance={visibleAttendance}
             employees={activeEmployees}
@@ -1875,7 +1887,7 @@ export function AttendanceApp({
           />
         ) : null}
 
-        {activeTab === "laporan" ? (
+        {visibleTab === "laporan" ? (
           <AttendanceReport
             activeOutlets={activeOutlets}
             attendance={visibleAttendance}
@@ -1896,118 +1908,8 @@ export function AttendanceApp({
           />
         ) : null}
 
-        {activeTab === "absensi" ? (
-          <section className="content-grid two">
-            <div className="panel">
-              <div className="section-title">
-                <div>
-                  <p className="eyebrow">Check-in online</p>
-                  <h3>Verifikasi wajah dan lokasi</h3>
-                </div>
-                <span className={`badge ${faceVerified ? "good" : "warn"}`}>
-                  {faceVerified ? "Face valid" : "Face pending"}
-                </span>
-              </div>
-              <div className="form-grid">
-                <label>
-                  Karyawan
-                  <select
-                    value={selectedEmployeeId}
-                    onChange={(event) => {
-                      setSelectedEmployeeId(event.target.value);
-                      setFaceVerified(false);
-                      setLocationCheck(null);
-                    }}
-                  >
-                    {activeEmployees.map((employee) => (
-                      <option key={employee.id} value={employee.id}>
-                        {employee.code} - {employee.name}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label>
-                  Tipe absensi
-                  <select
-                    value={attendanceType}
-                    onChange={(event) =>
-                      setAttendanceType(event.target.value as "Masuk" | "Pulang")
-                    }
-                  >
-                    <option>Masuk</option>
-                    <option>Pulang</option>
-                  </select>
-                </label>
-              </div>
-              {selectedEmployee && selectedOutlet && selectedShift ? (
-                <div className="employee-context">
-                  <span>{selectedOutlet.name}</span>
-                  <span>
-                    {autoDetectedShiftKey
-                      ? `Terdeteksi ${autoDetectedShiftKey === "shift1" ? "Shift 1" : "Shift 2"}`
-                      : "Deteksi shift otomatis"}
-                    : {selectedShift.start}-{selectedShift.end}
-                  </span>
-                  <span>Enrollment wajah: {selectedEmployee.faceEnrollment}</span>
-                </div>
-              ) : null}
-              <div className="camera-box">
-                <video ref={videoRef} autoPlay muted playsInline />
-                {!cameraReady ? <span>Kamera belum aktif</span> : null}
-              </div>
-              <div className="button-row">
-                <button className="secondary-button" onClick={startCamera} type="button">
-                  Nyalakan kamera
-                </button>
-                {(["blink", "turn", "smile"] as const).map((key) => (
-                  <button
-                    className={liveness[key] ? "toggle active" : "toggle"}
-                    key={key}
-                    onClick={() =>
-                      setLiveness((value) => ({ ...value, [key]: !value[key] }))
-                    }
-                    type="button"
-                  >
-                    {key === "blink" ? "Kedip" : key === "turn" ? "Toleh" : "Senyum"}
-                  </button>
-                ))}
-                <button className="secondary-button" onClick={verifyFace} type="button">
-                  Validasi wajah
-                </button>
-              </div>
-              <div className="button-row">
-                <button className="secondary-button" onClick={getLocation} type="button">
-                  Ambil lokasi asli
-                </button>
-                <button className="ghost-button" onClick={simulateAtOutlet} type="button">
-                  Simulasi di outlet
-                </button>
-              </div>
-              {locationCheck ? (
-                <div className={`location-result ${locationCheck.status}`}>
-                  <strong>{locationCheck.label}</strong>
-                  <span>
-                    Jarak {Math.round(locationCheck.distance)} m, akurasi{" "}
-                    {Math.round(locationCheck.accuracy)} m
-                  </span>
-                  <small>{locationCheck.signals.join(" | ")}</small>
-                </div>
-              ) : null}
-              <p className="hint">{scanNote}</p>
-              <button className="primary-button full" onClick={submitAttendance} type="button">
-                Simpan absensi
-              </button>
-            </div>
-            <AttendanceTable
-              attendance={visibleAttendance}
-              employees={activeEmployees}
-              outlets={activeOutlets}
-              title="Log absensi terbaru"
-            />
-          </section>
-        ) : null}
 
-        {activeTab === "karyawan" ? (
+        {visibleTab === "karyawan" ? (
           <section className="content-grid">
             <DataPanel
               actions={
@@ -2070,7 +1972,7 @@ export function AttendanceApp({
           </section>
         ) : null}
 
-        {activeTab === "wilayah" ? (
+        {visibleTab === "wilayah" ? (
           <section className="content-grid">
             <DataPanel
               actions={
@@ -2134,7 +2036,7 @@ export function AttendanceApp({
           </section>
         ) : null}
 
-        {activeTab === "posisi" ? (
+        {visibleTab === "posisi" ? (
           <section className="content-grid">
             <DataPanel
               actions={
@@ -2196,7 +2098,7 @@ export function AttendanceApp({
           </section>
         ) : null}
 
-        {activeTab === "outlet" ? (
+        {visibleTab === "outlet" ? (
           <section className="content-grid">
             <DataPanel
               actions={
@@ -2251,7 +2153,7 @@ export function AttendanceApp({
           </section>
         ) : null}
 
-        {activeTab === "admin" ? (
+        {visibleTab === "admin" ? (
           <section className="content-grid">
             <DataPanel
               actions={
@@ -2351,6 +2253,24 @@ export function AttendanceApp({
                     ...employeeDraft,
                     birthDate: formatBirthDateInput(event.target.value),
                   })
+                }
+              />
+            </label>
+            <label>
+              {crudModal.mode === "edit" ? "PIN baru (opsional)" : "PIN absensi"}
+              <input
+                autoComplete="new-password"
+                inputMode="numeric"
+                maxLength={12}
+                minLength={6}
+                pattern="[0-9]{6,12}"
+                required={crudModal.mode === "create"}
+                type="password"
+                value={employeePinDraft}
+                onChange={(event) =>
+                  setEmployeePinDraft(
+                    event.target.value.replace(/\D/g, "").slice(0, 12),
+                  )
                 }
               />
             </label>
@@ -2503,63 +2423,193 @@ export function AttendanceApp({
                 }
               />
             </label>
-            <div className="button-row outlet-location-tools">
-              <button className="secondary-button" onClick={useDeviceLocationForOutlet} type="button">
-                Gunakan lokasi perangkat
-              </button>
-              {outletLocationNote ? <p className="hint">{outletLocationNote}</p> : null}
-            </div>
-            <div className="outlet-map-preview span-two">
-              <div aria-label="Preview maps radius outlet" className="outlet-map-canvas">
-                <div aria-hidden="true" className="map-tile-layer" style={outletMapLayerStyle}>
-                  {outletMapTiles.map((tile) => (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img
-                      alt=""
-                      className="map-tile"
-                      key={tile.key}
-                      src={`https://tile.openstreetmap.org/${outletMapZoom}/${tile.x}/${tile.y}.png`}
-                      style={{
-                        left: `${tile.column * 256}px`,
-                        top: `${tile.row * 256}px`,
+            <label>
+              Jendela deteksi shift (menit)
+              <input
+                max={720}
+                min={15}
+                required
+                type="number"
+                value={outletDraft.shiftDetectionWindowMinutes}
+                onChange={(event) =>
+                  setOutletDraft({
+                    ...outletDraft,
+                    shiftDetectionWindowMinutes: Number(event.target.value),
+                  })
+                }
+              />
+            </label>
+            <section
+              aria-labelledby="outlet-location-heading"
+              className="outlet-location-editor span-two"
+            >
+              <div className="outlet-location-heading">
+                <div>
+                  <h3 id="outlet-location-heading">Titik lokasi outlet</h3>
+                  <p>Cari alamat, gunakan GPS perangkat, atau klik langsung pada peta.</p>
+                </div>
+                <span>{outletDraft.radius} m radius absensi</span>
+              </div>
+
+              <div className="outlet-location-search">
+                <div className="location-search-form">
+                  <label htmlFor="outlet-location-query">Cari alamat atau nama tempat</label>
+                  <div>
+                    <input
+                      autoComplete="off"
+                      id="outlet-location-query"
+                      placeholder="Contoh: Malioboro Mall, Yogyakarta"
+                      value={outletLocationQuery}
+                      onChange={(event) => setOutletLocationQuery(event.target.value)}
+                      onKeyDown={(event) => {
+                        if (event.key !== "Enter") return;
+                        event.preventDefault();
+                        void searchOutletLocation();
                       }}
                     />
-                  ))}
+                    <button
+                      disabled={outletLocationSearching}
+                      onClick={() => void searchOutletLocation()}
+                      type="button"
+                    >
+                      <svg aria-hidden="true" viewBox="0 0 24 24">
+                        <circle cx="11" cy="11" r="7" />
+                        <path d="m16 16 4 4" />
+                      </svg>
+                      {outletLocationSearching ? "Mencari..." : "Cari lokasi"}
+                    </button>
+                  </div>
                 </div>
-                <span
-                  className="map-radius"
-                  style={{
-                    height: `${outletMapRadiusPixels}px`,
-                    width: `${outletMapRadiusPixels}px`,
-                  }}
-                />
-                <span className="map-pin">
-                  <span />
-                </span>
-                <div className="map-zoom-control" aria-label="Kontrol zoom maps outlet">
-                  <button
-                    aria-label="Zoom in maps outlet"
-                    onClick={() => setOutletMapZoom((zoom) => clamp(zoom + 1, 3, 19))}
-                    type="button"
-                  >
-                    +
-                  </button>
-                  <span>{outletMapZoom}</span>
-                  <button
-                    aria-label="Zoom out maps outlet"
-                    onClick={() => setOutletMapZoom((zoom) => clamp(zoom - 1, 3, 19))}
-                    type="button"
-                  >
-                    −
-                  </button>
-                </div>
-                {!outletDraftCoordinatesValid ? (
-                  <span className="map-invalid-note">
-                    Isi latitude dan longitude valid untuk menampilkan titik outlet.
-                  </span>
+                {outletLocationResults.length > 0 ? (
+                  <div aria-label="Hasil pencarian lokasi" className="location-search-results">
+                    {outletLocationResults.map((result) => (
+                      <button
+                        key={`${result.latitude}-${result.longitude}`}
+                        onClick={() => selectOutletLocation(result)}
+                        type="button"
+                      >
+                        <span className="location-result-pin" aria-hidden="true" />
+                        <span>
+                          <strong>{result.displayName.split(",")[0]}</strong>
+                          <small>{result.displayName}</small>
+                        </span>
+                      </button>
+                    ))}
+                  </div>
                 ) : null}
               </div>
-            </div>
+
+              <div className="outlet-location-actions">
+                <button
+                  className="location-device-button"
+                  onClick={useDeviceLocationForOutlet}
+                  type="button"
+                >
+                  <svg aria-hidden="true" viewBox="0 0 24 24">
+                    <circle cx="12" cy="12" r="3" />
+                    <circle cx="12" cy="12" r="7" />
+                    <path d="M12 2v3M12 19v3M2 12h3M19 12h3" />
+                  </svg>
+                  <span>
+                    <strong>Gunakan lokasi perangkat</strong>
+                    <small>Ambil titik GPS dengan akurasi tinggi</small>
+                  </span>
+                </button>
+                <div
+                  aria-live="polite"
+                  className={`outlet-location-status ${outletLocationTone}`}
+                >
+                  <span className="location-status-dot" aria-hidden="true" />
+                  <span>
+                    <strong>
+                      {outletLocationTone === "success"
+                        ? "Titik lokasi siap"
+                        : outletLocationTone === "error"
+                          ? "Lokasi perlu diperiksa"
+                          : "Petunjuk lokasi"}
+                    </strong>
+                    <small>
+                      {outletLocationNote ||
+                        "Titik dapat diperhalus dengan mengeklik posisi yang tepat pada peta."}
+                    </small>
+                  </span>
+                </div>
+              </div>
+
+              <div className="outlet-map-preview">
+                <div aria-label="Peta lokasi dan radius outlet" className="outlet-map-canvas">
+                  <div aria-hidden="true" className="map-tile-layer" style={outletMapLayerStyle}>
+                    {outletMapTiles.map((tile) => (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        alt=""
+                        className="map-tile"
+                        draggable={false}
+                        key={tile.key}
+                        src={`https://tile.openstreetmap.org/${outletMapZoom}/${tile.x}/${tile.y}.png`}
+                        style={{
+                          left: `${tile.column * 256}px`,
+                          top: `${tile.row * 256}px`,
+                        }}
+                      />
+                    ))}
+                  </div>
+                  {outletDraftCoordinatesValid ? (
+                    <>
+                      <span
+                        className="map-radius"
+                        style={{
+                          height: `${outletMapRadiusPixels}px`,
+                          width: `${outletMapRadiusPixels}px`,
+                        }}
+                      />
+                      <span className="map-pin">
+                        <span />
+                      </span>
+                    </>
+                  ) : null}
+                  <button
+                    aria-label="Pilih titik outlet pada peta"
+                    className="map-click-surface"
+                    onClick={selectOutletMapPoint}
+                    type="button"
+                  />
+                  <div className="map-zoom-control" aria-label="Kontrol zoom peta outlet">
+                    <button
+                      aria-label="Perbesar peta outlet"
+                      onClick={() => setOutletMapZoom((zoom) => clamp(zoom + 1, 3, 19))}
+                      type="button"
+                    >
+                      +
+                    </button>
+                    <span>{outletMapZoom}</span>
+                    <button
+                      aria-label="Perkecil peta outlet"
+                      onClick={() => setOutletMapZoom((zoom) => clamp(zoom - 1, 3, 19))}
+                      type="button"
+                    >
+                      −
+                    </button>
+                  </div>
+                  <div className="map-coordinate-chip">
+                    <strong>
+                      {outletDraftCoordinatesValid
+                        ? `${outletMapCenter.latitude.toFixed(6)}, ${outletMapCenter.longitude.toFixed(6)}`
+                        : "Titik belum dipilih"}
+                    </strong>
+                    <span>Klik peta untuk memindahkan titik</span>
+                  </div>
+                  <a
+                    className="map-attribution"
+                    href="https://www.openstreetmap.org/copyright"
+                    rel="noreferrer"
+                    target="_blank"
+                  >
+                    © OpenStreetMap
+                  </a>
+                </div>
+              </div>
+            </section>
             <label>
               Shift 1 masuk
               <input
@@ -2784,9 +2834,19 @@ export function AttendanceApp({
               Role
               <select
                 value={adminDraft.role}
-                onChange={(event) =>
-                  setAdminDraft({ ...adminDraft, role: event.target.value as AdminRole })
-                }
+                onChange={(event) => {
+                  const role = event.target.value as AdminRole;
+                  setAdminDraft({
+                    ...adminDraft,
+                    outletScope:
+                      role === "Outlet Manager" &&
+                      (adminDraft.outletScope === "Semua outlet" ||
+                        adminDraft.outletScope === "all")
+                        ? (activeOutlets[0]?.id ?? "")
+                        : adminDraft.outletScope,
+                    role,
+                  });
+                }}
               >
                 <option>Super Admin</option>
                 <option>HR Admin</option>
@@ -2796,16 +2856,28 @@ export function AttendanceApp({
             <label>
               Scope outlet
               <select
+                required
                 value={adminDraft.outletScope}
                 onChange={(event) =>
                   setAdminDraft({ ...adminDraft, outletScope: event.target.value })
                 }
               >
-                <option>Semua outlet</option>
+                {adminDraft.role !== "Outlet Manager" ? <option>Semua outlet</option> : null}
                 {activeOutlets.map((outlet) => (
-                  <option key={outlet.id}>{outlet.name}</option>
+                  <option key={outlet.id} value={outlet.id}>{outlet.name}</option>
                 ))}
               </select>
+            </label>
+            <label>
+              {crudModal.mode === "edit" ? "Password baru (opsional)" : "Password"}
+              <input
+                autoComplete="new-password"
+                minLength={12}
+                required={crudModal.mode === "create"}
+                type="password"
+                value={adminPasswordDraft}
+                onChange={(event) => setAdminPasswordDraft(event.target.value)}
+              />
             </label>
             <label>
               Status
@@ -2897,6 +2969,21 @@ export function AttendanceApp({
                   setAttendanceEditDraft({
                     ...attendanceEditDraft,
                     noteText: event.target.value,
+                  })
+                }
+              />
+            </label>
+            <label className="span-two">
+              Alasan perubahan
+              <textarea
+                minLength={8}
+                placeholder="Jelaskan alasan koreksi untuk audit trail"
+                required
+                value={attendanceEditDraft.reason}
+                onChange={(event) =>
+                  setAttendanceEditDraft({
+                    ...attendanceEditDraft,
+                    reason: event.target.value,
                   })
                 }
               />
@@ -3837,15 +3924,22 @@ function AttendanceReport({
 }
 
 function AttendanceEvidence({ record }: { record?: AttendanceRecord }) {
-  if (!record?.facePhoto && evidenceLocationLabel(record) === "-") {
+  if (!record) return <span className="evidence-empty">-</span>;
+  const hasFaceEvidence = Boolean(
+    record.evidenceKey || record.facePhoto || record.biometricStatus,
+  );
+  if (!hasFaceEvidence && evidenceLocationLabel(record) === "-") {
     return <span className="evidence-empty">-</span>;
   }
 
   return (
     <div className="attendance-evidence">
-      {record.facePhoto ? (
+      {hasFaceEvidence ? (
         // eslint-disable-next-line @next/next/no-img-element
-        <img alt={`Foto absensi ${record.type}`} src={record.facePhoto} />
+        <img
+          alt={`Foto absensi ${record.type}`}
+          src={`/api/attendance/evidence/${encodeURIComponent(record.id)}`}
+        />
       ) : null}
       <small>{evidenceLocationLabel(record)}</small>
     </div>

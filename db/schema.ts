@@ -1,5 +1,12 @@
 import { sql } from "drizzle-orm";
-import { integer, real, sqliteTable, text } from "drizzle-orm/sqlite-core";
+import {
+  index,
+  integer,
+  real,
+  sqliteTable,
+  text,
+  uniqueIndex,
+} from "drizzle-orm/sqlite-core";
 
 export const regions = sqliteTable("regions", {
   id: text("id").primaryKey(),
@@ -15,6 +22,16 @@ export const positions = sqliteTable("positions", {
   id: text("id").primaryKey(),
   name: text("name").notNull().unique(),
   status: text("status", { enum: ["Aktif", "Nonaktif"] }).notNull().default("Aktif"),
+  createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+  updatedAt: text("updated_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+});
+
+export const penaltyRules = sqliteTable("penalty_rules", {
+  id: text("id").primaryKey(),
+  label: text("label").notNull(),
+  fromMinute: integer("from_minute").notNull().default(0),
+  toMinute: integer("to_minute").notNull().default(0),
+  deduction: integer("deduction").notNull().default(0),
   createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
   updatedAt: text("updated_at").notNull().default(sql`CURRENT_TIMESTAMP`),
 });
@@ -95,9 +112,16 @@ export const attendanceRecords = sqliteTable("attendance_records", {
   lateMinutes: integer("late_minutes").notNull().default(0),
   deduction: integer("deduction").notNull().default(0),
   status: text("status").notNull().default("Tepat waktu"),
-  faceStatus: text("face_status").notNull().default("Wajah valid"),
+  faceStatus: text("face_status").notNull().default("Bukti wajah tersimpan"),
   locationStatus: text("location_status").notNull().default("Lokasi valid"),
-  antiSpoofScore: integer("anti_spoof_score").notNull().default(95),
+  biometricStatus: text("biometric_status", {
+    enum: ["pending", "rejected", "verified"],
+  }),
+  capturedAt: text("captured_at"),
+  clientEventId: text("client_event_id"),
+  deviceId: text("device_id"),
+  evidenceKey: text("evidence_key"),
+  antiSpoofScore: integer("anti_spoof_score").notNull().default(0),
   facePhoto: text("face_photo"),
   dailyBaseSalary: integer("daily_base_salary"),
   regionId: text("region_id"),
@@ -111,7 +135,124 @@ export const attendanceRecords = sqliteTable("attendance_records", {
   distance: real("distance"),
   outletLatitude: real("outlet_latitude"),
   outletLongitude: real("outlet_longitude"),
+  receivedAt: text("received_at"),
+  source: text("source", { enum: ["admin-adjustment", "legacy", "mobile"] })
+    .notNull()
+    .default("legacy"),
   deleted: integer("deleted", { mode: "boolean" }).notNull().default(false),
   createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
   updatedAt: text("updated_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+}, (table) => [
+  index("attendance_employee_date_idx").on(
+    table.employeeId,
+    table.workDate,
+    table.type,
+    table.deleted,
+  ),
+  index("attendance_outlet_date_idx").on(
+    table.outletId,
+    table.workDate,
+    table.deleted,
+  ),
+  uniqueIndex("attendance_mobile_event_idx")
+    .on(table.clientEventId)
+    .where(sql`${table.clientEventId} IS NOT NULL`),
+  uniqueIndex("attendance_mobile_day_type_idx")
+    .on(table.employeeId, table.workDate, table.type)
+    .where(sql`${table.source} = 'mobile' AND ${table.deleted} = 0`),
+]);
+
+export const attendanceAdjustments = sqliteTable("attendance_adjustments", {
+  id: text("id").primaryKey(),
+  employeeId: text("employee_id").notNull().references(() => employees.id),
+  workDate: text("work_date").notNull(),
+  recordsJson: text("records_json").notNull(),
+  reason: text("reason").notNull(),
+  actorAdminId: text("actor_admin_id").notNull().references(() => admins.id),
+  requestId: text("request_id").notNull(),
+  createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+}, (table) => [
+  index("attendance_adjustment_day_idx").on(
+    table.employeeId,
+    table.workDate,
+    table.createdAt,
+  ),
+]);
+
+export const adminCredentials = sqliteTable("admin_credentials", {
+  adminId: text("admin_id").primaryKey().references(() => admins.id),
+  passwordHash: text("password_hash").notNull(),
+  updatedAt: text("updated_at").notNull().default(sql`CURRENT_TIMESTAMP`),
 });
+
+export const employeeCredentials = sqliteTable("employee_credentials", {
+  employeeId: text("employee_id").primaryKey().references(() => employees.id),
+  pinHash: text("pin_hash").notNull(),
+  updatedAt: text("updated_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+});
+
+export const adminSessions = sqliteTable("admin_sessions", {
+  id: text("id").primaryKey(),
+  adminId: text("admin_id").notNull().references(() => admins.id),
+  tokenHash: text("token_hash").notNull().unique(),
+  expiresAt: integer("expires_at").notNull(),
+  revokedAt: integer("revoked_at"),
+  createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+  lastSeenAt: text("last_seen_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+}, (table) => [
+  index("admin_sessions_admin_idx").on(table.adminId, table.revokedAt, table.expiresAt),
+]);
+
+export const mobileDevices = sqliteTable("mobile_devices", {
+  id: text("id").primaryKey(),
+  employeeId: text("employee_id").notNull().references(() => employees.id),
+  platform: text("platform", { enum: ["android", "ios", "web"] }).notNull(),
+  attested: integer("attested", { mode: "boolean" }).notNull().default(false),
+  createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+  lastSeenAt: text("last_seen_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+}, (table) => [
+  index("mobile_devices_employee_idx").on(table.employeeId, table.lastSeenAt),
+]);
+
+export const mobileSessions = sqliteTable("mobile_sessions", {
+  id: text("id").primaryKey(),
+  employeeId: text("employee_id").notNull().references(() => employees.id),
+  deviceId: text("device_id").notNull().references(() => mobileDevices.id),
+  accessTokenHash: text("access_token_hash").notNull().unique(),
+  refreshTokenHash: text("refresh_token_hash").notNull().unique(),
+  expiresAt: integer("expires_at").notNull(),
+  refreshExpiresAt: integer("refresh_expires_at").notNull(),
+  revokedAt: integer("revoked_at"),
+  createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+  lastSeenAt: text("last_seen_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+}, (table) => [
+  index("mobile_sessions_employee_idx").on(
+    table.employeeId,
+    table.revokedAt,
+    table.refreshExpiresAt,
+  ),
+]);
+
+export const authRateLimits = sqliteTable("auth_rate_limits", {
+  key: text("key").primaryKey(),
+  attempts: integer("attempts").notNull(),
+  windowStartedAt: integer("window_started_at").notNull(),
+  blockedUntil: integer("blocked_until").notNull().default(0),
+  updatedAt: text("updated_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+});
+
+export const auditLogs = sqliteTable("audit_logs", {
+  id: text("id").primaryKey(),
+  actorType: text("actor_type", { enum: ["admin", "employee", "system"] }).notNull(),
+  actorId: text("actor_id").notNull(),
+  actorRole: text("actor_role").notNull(),
+  action: text("action").notNull(),
+  targetType: text("target_type").notNull(),
+  targetId: text("target_id"),
+  requestId: text("request_id").notNull(),
+  detailsJson: text("details_json").notNull(),
+  createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+}, (table) => [
+  index("audit_logs_actor_idx").on(table.actorType, table.actorId, table.createdAt),
+  index("audit_logs_target_idx").on(table.targetType, table.targetId, table.createdAt),
+]);

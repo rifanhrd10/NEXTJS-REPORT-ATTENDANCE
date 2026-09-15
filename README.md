@@ -1,98 +1,100 @@
-# vinext-starter
+# Attendance Control
 
-A clean full-stack starter running on
-[vinext](https://github.com/cloudflare/vinext), with optional Cloudflare D1 and
-Drizzle support.
+Attendance Control is a Cloudflare Worker application for administrator reporting and employee attendance. It uses vinext, React, D1, and private R2 evidence storage.
 
-## Prerequisites
+## Requirements
 
 - Node.js `>=22.13.0`
+- Cloudflare D1 binding named `DB`
+- Private R2 binding named `EVIDENCE`
 
-## Quick Start
+## Local setup
 
 ```bash
 npm install
 npm run dev
+```
+
+The first active admin can bootstrap its password only when both values are configured:
+
+```txt
+ADMIN_BOOTSTRAP_EMAIL=admin@attendance.local
+ADMIN_BOOTSTRAP_PASSWORD=<random password, minimum 12 characters>
+```
+
+No default password or signing secret exists. Create each employee PIN through the Super Admin/HR Admin employee form before mobile login.
+
+## Production configuration
+
+Required:
+
+```txt
+APP_ENV=production
+ADMIN_BOOTSTRAP_EMAIL=<bootstrap admin email>
+ADMIN_BOOTSTRAP_PASSWORD=<bootstrap secret; remove after credential creation>
+FACE_VERIFICATION_URL=https://provider.example/verify
+FACE_VERIFICATION_API_KEY=<provider secret>
+EVIDENCE_RETENTION_DAYS=90
+```
+
+Native Android/iOS builds also require device attestation in production:
+
+```txt
+DEVICE_ATTESTATION_VERIFY_URL=https://provider.example/attest
+DEVICE_ATTESTATION_API_KEY=<provider secret>
+MOBILE_REQUIRE_DEVICE_ATTESTATION=true
+```
+
+Optional local enforcement flags:
+
+```txt
+MOBILE_REQUIRE_FACE_VERIFICATION=true
+MOBILE_REQUIRE_DEVICE_ATTESTATION=true
+```
+
+The outlet editor uses OpenStreetMap tiles and a submit-based Indonesian location search. Set `LOCATION_SEARCH_URL` only when routing searches through a self-hosted or contracted Nominatim-compatible provider; otherwise the public Nominatim endpoint is used for low-volume admin searches.
+
+Production attendance fails closed when the face provider or private R2 evidence binding is unavailable. Native clients fail closed when attestation is unavailable. Browser sessions use `HttpOnly`, `SameSite=Strict` cookies; native clients receive opaque access and rotating refresh tokens.
+
+## Database and deployment
+
+```bash
+npm run db:generate
 npm run build
+npm start
 ```
 
-This starter does not use `wrangler.jsonc`.
+Apply every SQL file in `drizzle/` to the target D1 database before serving traffic. `.openai/hosting.json` declares `DB` and `EVIDENCE` bindings. The custom Worker entry at `worker/index.ts` injects bindings into the application and adds CSP, HSTS, clickjacking, referrer, permissions, and MIME-sniffing headers.
 
-## Included Shape
+Health check: `GET /api/health`. A `503` means D1, R2, or a production verification provider is unavailable.
 
-- edit site code under `app/`
-- `.openai/hosting.json` declares optional Sites D1 and R2 bindings
-- `vite.config.ts` simulates declared bindings for local development
-- `db/schema.ts` starts intentionally empty
-- `examples/d1/` contains an optional D1 example surface
-- `drizzle.config.ts` supports local migration generation when needed
+Evidence retention: a Super Admin calls `POST /api/admin/maintenance/retention`. The endpoint deletes at most 1,000 expired evidence objects per call and records the action in the append-only audit log. Repeat while `hasMore` is true. Automate this call from an authenticated operations job.
 
-## Workspace Auth Headers
+## Backup and restore
 
-OpenAI workspace sites can read the current user's email from
-`oai-authenticated-user-email`.
+- Export D1 before every migration and at least daily with the Cloudflare D1 export workflow.
+- Enable R2 object versioning or replication appropriate to the deployment account.
+- Encrypt backup artifacts, restrict operators, and test restoration quarterly in an isolated environment.
+- Keep D1 and R2 snapshots from the same maintenance window so evidence references remain consistent.
+- Never copy production face evidence into developer machines.
 
-SIWC-authenticated workspace sites may also receive
-`oai-authenticated-user-full-name` when the user's SIWC profile has a non-empty
-`name` claim. The full-name value is percent-encoded UTF-8 and is accompanied by
-`oai-authenticated-user-full-name-encoding: percent-encoded-utf-8`.
+## Security operations
 
-Treat the full name as optional and fall back to email when it is absent:
+- Rotate provider and bootstrap secrets immediately after exposure.
+- Disable an employee or reset its PIN to revoke all mobile sessions.
+- Reset an admin password to revoke its current sessions.
+- Review `audit_logs` for authentication, master-data, attendance-adjustment, attendance-submit, and retention events.
+- Do not make the R2 evidence bucket public. Evidence is served only through the authenticated, outlet-scoped API.
 
-```tsx
-import { headers } from "next/headers";
+## Verification commands
 
-export default async function Home() {
-  const requestHeaders = await headers();
-  const email = requestHeaders.get("oai-authenticated-user-email");
-  const encodedFullName = requestHeaders.get("oai-authenticated-user-full-name");
-  const fullName =
-    encodedFullName &&
-    requestHeaders.get("oai-authenticated-user-full-name-encoding") ===
-      "percent-encoded-utf-8"
-      ? decodeURIComponent(encodedFullName)
-      : null;
-
-  const displayName = fullName ?? email;
-  // ...
-}
+```bash
+npx tsc --noEmit
+npm run lint
+npm test
+npm audit
 ```
 
-## Optional Dispatch-Owned ChatGPT Sign-In
+Both production and development dependency trees must remain at zero known vulnerabilities. The `esbuild` override keeps Drizzle Kit's legacy loader on the current patched compiler; verify `npm run db:generate` whenever that override changes.
 
-Import the ready-to-use helpers from `app/chatgpt-auth.ts` when the site needs
-optional or required ChatGPT sign-in:
-
-- Use `getChatGPTUser()` for optional signed-in UI.
-- Use `requireChatGPTUser(returnTo)` for server-rendered pages that should send
-  anonymous visitors through Sign in with ChatGPT.
-- Use `chatGPTSignInPath(returnTo)` and `chatGPTSignOutPath(returnTo)` for
-  browser links or actions.
-- Pass a same-origin relative `returnTo` path for the destination after sign-in
-  or sign-out. The helper validates and safely encodes it.
-- Mark protected pages with `export const dynamic = "force-dynamic"` because
-  they depend on per-request identity headers.
-
-Dispatch owns `/signin-with-chatgpt`, `/signout-with-chatgpt`, `/callback`, the
-OAuth cookies, and identity header injection. Do not implement app routes for
-those reserved paths. Routes that do not import and call the helper remain
-anonymous-compatible.
-
-SIWC establishes identity only; it does not prove workspace membership. Use the
-Sites hosting platform's access policy controls for workspace-wide restrictions,
-or enforce explicit server-side membership or allowlist checks.
-
-Use SIWC for account pages, user-specific dashboards, saved records, and write
-actions tied to the current ChatGPT user. Leave public content anonymous.
-
-## Useful Commands
-
-- `npm run dev`: start local development
-- `npm run build`: verify the vinext build output
-- `npm test`: build the starter and verify its rendered loading skeleton
-- `npm run db:generate`: generate Drizzle migrations after schema changes
-
-## Learn More
-
-- [vinext Documentation](https://github.com/cloudflare/vinext)
-- [Drizzle D1 Guide](https://orm.drizzle.team/docs/get-started/d1-new)
+Mobile API contract: `docs/mobile-attendance-api.md`. Machine-readable contract: `docs/openapi.yaml`.

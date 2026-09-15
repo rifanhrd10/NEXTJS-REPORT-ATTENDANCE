@@ -1,540 +1,581 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 
-async function render(pathname = "/", headers = {}) {
-  const workerUrl = new URL("../dist/server/index.js", import.meta.url);
-  workerUrl.searchParams.set("test", `${process.pid}-${Date.now()}`);
-  const { default: worker } = await import(workerUrl.href);
+class D1Statement {
+  constructor(database, query, bindings = []) {
+    this.database = database;
+    this.query = query;
+    this.bindings = bindings;
+  }
 
+  bind(...bindings) {
+    return new D1Statement(this.database, this.query, bindings);
+  }
+
+  async all() {
+    return { results: this.database.prepare(this.query).all(...this.bindings) };
+  }
+
+  async first() {
+    return this.database.prepare(this.query).get(...this.bindings) ?? null;
+  }
+
+  async run() {
+    const result = this.database.prepare(this.query).run(...this.bindings);
+    return { meta: { changes: Number(result.changes) } };
+  }
+}
+
+class TestD1 {
+  constructor() {
+    this.database = new DatabaseSync(":memory:");
+    this.database.exec("PRAGMA foreign_keys = ON");
+  }
+
+  prepare(query) {
+    return new D1Statement(this.database, query);
+  }
+
+  async batch(statements) {
+    const results = [];
+    this.database.exec("BEGIN");
+    try {
+      for (const statement of statements) results.push(await statement.run());
+      this.database.exec("COMMIT");
+      return results;
+    } catch (error) {
+      this.database.exec("ROLLBACK");
+      throw error;
+    }
+  }
+
+  scalar(query) {
+    return this.database.prepare(query).get();
+  }
+}
+
+class TestR2 {
+  constructor() {
+    this.objects = new Map();
+  }
+
+  async delete(key) {
+    this.objects.delete(key);
+  }
+
+  async get(key) {
+    const stored = this.objects.get(key);
+    if (!stored) return null;
+    return {
+      body: new Response(stored.bytes).body,
+      httpMetadata: { contentType: stored.contentType },
+    };
+  }
+
+  async put(key, value, options) {
+    let bytes;
+    if (typeof value === "string") bytes = new TextEncoder().encode(value);
+    else if (value instanceof Blob) bytes = new Uint8Array(await value.arrayBuffer());
+    else if (value instanceof ArrayBuffer) bytes = new Uint8Array(value);
+    else if (ArrayBuffer.isView(value)) bytes = new Uint8Array(value.buffer, value.byteOffset, value.byteLength);
+    else bytes = new Uint8Array(await new Response(value).arrayBuffer());
+    this.objects.set(key, {
+      bytes,
+      contentType: options?.httpMetadata?.contentType ?? "application/octet-stream",
+    });
+  }
+}
+
+const workerUrl = new URL("../dist/server/index.js", import.meta.url);
+workerUrl.searchParams.set("test", `${process.pid}-${Date.now()}`);
+const { default: worker } = await import(workerUrl.href);
+const d1 = new TestD1();
+const r2 = new TestR2();
+const env = {
+  ADMIN_BOOTSTRAP_EMAIL: "admin@attendance.local",
+  ADMIN_BOOTSTRAP_PASSWORD: "local-admin-password-2026",
+  APP_ENV: "test",
+  ASSETS: { fetch: async () => new Response("Not found", { status: 404 }) },
+  DB: d1,
+  EVIDENCE: r2,
+};
+const executionContext = {
+  passThroughOnException() {},
+  waitUntil() {},
+};
+
+function setCookies(response) {
+  if (typeof response.headers.getSetCookie === "function") {
+    return response.headers.getSetCookie();
+  }
+  const value = response.headers.get("set-cookie");
+  return value ? [value] : [];
+}
+
+function cookieHeader(response) {
+  return setCookies(response)
+    .map((cookie) => cookie.split(";", 1)[0])
+    .join("; ");
+}
+
+async function request(path, options = {}) {
+  const headers = new Headers(options.headers);
+  headers.set("accept", options.html ? "text/html" : "application/json");
+  if (options.cookie) headers.set("cookie", options.cookie);
+  if (options.body !== undefined) {
+    headers.set("content-type", "application/json");
+    headers.set("origin", "http://localhost");
+  }
   return worker.fetch(
-    new Request(`http://localhost${pathname}`, {
-      headers: { accept: "text/html", ...headers },
+    new Request(`http://localhost${path}`, {
+      body: options.body === undefined ? undefined : JSON.stringify(options.body),
+      headers,
+      method: options.method ?? (options.body === undefined ? "GET" : "POST"),
     }),
-    {
-      ASSETS: {
-        fetch: async () => new Response("Not found", { status: 404 }),
-      },
-    },
-    {
-      waitUntil() {},
-      passThroughOnException() {},
-    },
+    env,
+    executionContext,
   );
 }
 
-test("server-renders the attendance application shell", async () => {
-  const response = await render();
-  assert.equal(response.status, 200);
-  assert.match(response.headers.get("content-type") ?? "", /^text\/html\b/i);
+async function json(response) {
+  const body = await response.json();
+  assert.equal(response.headers.get("x-content-type-options"), "nosniff");
+  if (body.requestId) assert.match(body.requestId, /^[0-9a-f-]{36}$/i);
+  return body;
+}
 
-  const html = await response.text();
-  assert.match(html, /<title>Attendance Control<\/title>/i);
-  assert.match(html, /Login admin absensi/);
-  assert.match(html, /Guardrail absensi/);
-  assert.match(html, /admin@attendance\.local/);
-  assert.doesNotMatch(html, /Your site is taking shape|codex-preview/i);
-  assert.doesNotMatch(html, /react-loading-skeleton/i);
-});
-
-test("server-renders admin state from cookies without hydration mismatch", async () => {
-  const session = encodeURIComponent(
-    JSON.stringify({
-      email: "admin@attendance.local",
-      loggedAt: "2026-07-26T13:00:00.000Z",
-    }),
-  );
-  const response = await render("/", {
-    cookie: `attendance-admin-session=${session}; attendance-admin-active-tab=outlet`,
+async function adminLogin(email, password) {
+  const response = await request("/api/admin/auth/login", {
+    body: { email, password },
   });
-  assert.equal(response.status, 200);
+  return { body: await json(response), cookie: cookieHeader(response), response };
+}
 
-  const html = await response.text();
-  assert.match(html, /Admin Console/);
-  assert.match(html, /Outlet dan dua shift/);
-  assert.doesNotMatch(html, /Login admin absensi/);
+async function mobileLogin(code, birthDate, pin, deviceId) {
+  const response = await request("/api/v1/mobile/auth/login", {
+    body: {
+      birthDate,
+      code,
+      device: { id: deviceId, platform: "android" },
+      pin,
+    },
+  });
+  return { body: await json(response), response };
+}
+
+function attendancePayload(overrides = {}) {
+  return {
+    accuracy: 5,
+    capturedAt: new Date().toISOString(),
+    clientEventId: crypto.randomUUID(),
+    facePhoto: `data:image/jpeg;base64,/9j/${"A".repeat(40)}`,
+    latitude: 0,
+    longitude: 0,
+    type: "Masuk",
+    ...overrides,
+  };
+}
+
+test("rendered surfaces ship defensive headers and no demo credentials", async () => {
+  const admin = await request("/", { html: true });
+  assert.equal(admin.status, 200);
+  assert.match(admin.headers.get("content-security-policy") ?? "", /frame-ancestors 'none'/);
+  assert.equal(admin.headers.get("x-frame-options"), "DENY");
+  const adminHtml = await admin.text();
+  assert.match(adminHtml, /Memeriksa sesi admin/);
+  assert.doesNotMatch(adminHtml, /admin123|Demo:/i);
+
+  const mobile = await request("/absensi", { html: true });
+  assert.equal(mobile.status, 200);
+  const mobileHtml = await mobile.text();
+  assert.match(mobileHtml, /Memeriksa sesi aman/);
+  assert.doesNotMatch(mobileHtml, /admin123|faceVerified|demo/i);
 });
 
-test("attendance app includes requested product modules", async () => {
-  const app = await readFile(
-    new URL("../app/attendance-app.tsx", import.meta.url),
-    "utf8",
-  );
-  const adminSession = await readFile(
-    new URL("../app/admin-session.ts", import.meta.url),
-    "utf8",
-  );
-  const storage = await readFile(
-    new URL("../app/demo-outlet-storage.ts", import.meta.url),
-    "utf8",
-  );
-  const attendanceStorage = await readFile(
-    new URL("../app/demo-attendance-storage.ts", import.meta.url),
-    "utf8",
-  );
-  const mobileAttendance = await readFile(
-    new URL("../app/absensi/mobile-attendance.tsx", import.meta.url),
-    "utf8",
-  );
-  const attendanceStore = await readFile(
-    new URL("../db/attendance-store.ts", import.meta.url),
-    "utf8",
-  );
-  const page = await readFile(new URL("../app/page.tsx", import.meta.url), "utf8");
+test("authentication, authorization, attendance, and evidence are isolated end to end", async () => {
+    for (const path of ["/api/master", "/api/outlets", "/api/attendance"]) {
+      const response = await request(path);
+      assert.equal(response.status, 401, path);
+      const body = await json(response);
+      assert.equal(body.code, "UNAUTHORIZED");
+    }
 
-  assert.match(app, /Data karyawan/);
-  assert.match(app, /Outlet dan dua shift/);
-  assert.match(app, /Data admin/);
-  assert.doesNotMatch(app, /CRUD karyawan|CRUD outlet dan dua shift|Login dan CRUD admin|CRUD modal/);
-  assert.doesNotMatch(app, /Aturan potongan telat|Aturan Potongan/);
-  assert.doesNotMatch(app, /Link Absensi/);
-  assert.match(adminSession, /Laporan Absensi/);
-  assert.match(adminSession, /Outlet & Shift/);
-  assert.match(adminSession, /serializeCookie/);
-  assert.match(adminSession, /parseAdminSession/);
-  assert.match(app, /anti-photo\/video spoofing/);
-  assert.match(app, /birthDate/);
-  assert.match(app, /formatBirthDateInput/);
-  assert.match(app, /Kode login otomatis/);
-  assert.match(app, /Master posisi/);
-  assert.match(app, /Tanggal lahir/);
-  assert.doesNotMatch(app, /<label>\s*Enrollment wajah/);
-  assert.doesNotMatch(app, /14\/05\/1998/);
-  assert.match(app, /DEMO_ATTENDANCE_STORAGE_KEY/);
-  assert.match(app, /DEMO_ATTENDANCE_CHANGED_EVENT/);
-  assert.match(app, /SHIFT_DETECTION_WINDOW_MINUTES = 180/);
-  assert.match(app, /detectShiftKeyByAttendanceTime/);
-  assert.match(app, /shiftMinuteDistance/);
-  assert.match(app, /Otomatis dari jam absen/);
-  assert.match(app, /mergeDemoAttendanceRecords/);
-  assert.match(app, /storedDemoRecordsForAdmin/);
-  assert.doesNotMatch(app, /storedDemoOutletsForAdmin/);
-  assert.match(app, /persistDemoOutlets/);
-  assert.match(app, /useDeviceLocationForOutlet/);
-  assert.match(app, /Gunakan lokasi perangkat/);
-  assert.match(app, /outletLocationNote/);
-  assert.doesNotMatch(app, /DEMO_OUTLETS_STORAGE_KEY/);
-  assert.doesNotMatch(app, /DEMO_OUTLETS_CHANGED_EVENT/);
-  assert.match(app, /writeDemoOutlets/);
-  assert.doesNotMatch(app, /readDemoOutlets/);
-  assert.match(storage, /normalizeDemoOutlets/);
-  assert.doesNotMatch(app, /outletNameKey/);
-  assert.doesNotMatch(app, /storedOutletsById/);
-  assert.match(app, /activeOutlets/);
-  assert.match(app, /deleteDisabled/);
-  assert.match(app, /deleteLabel/);
-  assert.match(app, /formatRupiahInputElement/);
-  assert.match(app, /name="dailyBaseSalary"/);
-  assert.doesNotMatch(app, /name="deduction"/);
-  assert.match(app, /onInput=\{\(event\) => formatRupiahInputElement\(event\.currentTarget\)\}/);
-  assert.doesNotMatch(app, /seedNames/);
-  assert.match(app, /outlets: Outlet\[\]/);
-  assert.doesNotMatch(app, /Area operasional outlet/);
-  assert.doesNotMatch(app, /Dipakai sebagai pilihan posisi karyawan/);
-  assert.match(adminSession, /Laporan Absensi/);
-  assert.doesNotMatch(app, /Workbook laporan absensi/);
-  assert.doesNotMatch(app, /Sheet 1 · Karyawan|Sheet 2 · Outlet|Sheet 3 · Gaji/);
-  assert.doesNotMatch(app, /Sheet karyawan/);
-  assert.match(app, /Daftar karyawan/);
-  assert.match(app, /Nama Karyawan/);
-  assert.match(app, /Detail absensi/);
-  assert.match(app, /Detail/);
-  assert.match(app, /Kembali ke sheet/);
-  assert.match(app, /Belum ada absensi/);
-  assert.match(app, /return "absent"/);
-  assert.match(app, /return "pending"/);
-  assert.match(app, /return "late"/);
-  assert.match(app, /return "early"/);
-  assert.match(app, /selectedSalaryPeriod\.days\.map/);
-  assert.match(app, /Periode laporan/);
-  assert.match(app, /currentSalaryPeriodStartKey/);
-  assert.match(app, /salaryPeriodFromStartKey/);
-  assert.match(app, /shiftSalaryPeriodStartKey/);
-  assert.match(app, /salaryPeriodStartKeyForPayrollMonth/);
-  assert.match(app, /type SalaryPeriodKey = "period1" \| "period2"/);
-  assert.match(app, /Periode 1/);
-  assert.match(app, /Periode 2/);
-  assert.match(app, /aria-label="Periode sebelumnya"/);
-  assert.match(app, /aria-label="Periode berikutnya"/);
-  assert.doesNotMatch(app, /‹ Periode sebelumnya|Periode berikutnya ›/);
-  assert.match(app, /currentMonth - 1, 29/);
-  assert.match(app, /currentMonth, 29/);
-  assert.match(app, /getMonth\(\) \+ 1, 13/);
-  assert.match(app, /getMonth\(\), 14/);
-  assert.match(app, /getMonth\(\), 28/);
-  assert.match(app, /29–13/);
-  assert.match(app, /14–28/);
-  assert.match(app, /Total gaji/);
-  assert.match(app, /Detail gaji/);
-  assert.match(app, /Kembali ke daftar gaji/);
-  assert.match(app, /Cetak slip gaji/);
-  assert.match(app, /window\.print/);
-  assert.match(app, /Gaji dibayar/);
-  assert.match(app, /Potongan telat/);
-  assert.match(app, /payrollLatePenalty\(lateMinutes\)/);
-  assert.doesNotMatch(app, /payrollLatePenalty\(lateMinutes, penalties\)|getPenalty\(lateMinutes, rules\)/);
-  assert.match(app, /payrollLosesDailySalary/);
-  assert.match(app, /payrollLostBaseSalary/);
-  assert.match(app, /gaji pokok\s+harian hari itu hangus/);
-  assert.match(app, /Hari dibayar/);
-  assert.match(app, /Rekap shift/);
-  assert.match(app, /attendanceShiftLabel/);
-  assert.match(app, /Shift pagi/);
-  assert.match(app, /Shift siang/);
-  assert.match(app, /shiftMorningDays/);
-  assert.match(app, /shiftAfternoonDays/);
-  assert.match(app, /dailyBaseSalary/);
-  assert.match(app, /shiftStart/);
-  assert.match(app, /baseRecord\?\.dailyBaseSalary/);
-  assert.match(app, /Terlambat/);
-  assert.match(app, /Tidak masuk/);
-  assert.match(app, /Total keseluruhan/);
-  assert.match(app, /showOutletReport = false/);
-  assert.doesNotMatch(app, /setReportSheet\("outlet"\)/);
-  assert.match(app, /reportSheet/);
-  assert.match(app, /Tanggal/);
-  assert.match(app, /Outlet/);
-  assert.match(app, /Pulang Cepat/);
-  assert.match(app, /Keterangan/);
-  assert.match(app, /Bukti In/);
-  assert.match(app, /Bukti Out/);
-  assert.match(app, /AttendanceEvidence/);
-  assert.match(app, /attendance-evidence/);
-  assert.match(app, /evidenceLocationLabel/);
-  assert.match(app, /Edit absensi & keterangan/);
-  assert.match(app, /AttendanceNoteType/);
-  assert.match(app, /Izin/);
-  assert.match(app, /Cuti/);
-  assert.match(app, /attendanceNote/);
-  assert.match(app, /permissionDays/);
-  assert.match(app, /leaveDays/);
-  assert.match(app, /Izin tidak dibayar/);
-  assert.match(app, /AttendanceEditDraft/);
-  assert.match(app, /openAttendanceEditModal/);
-  assert.match(app, /saveAttendanceEdit/);
-  assert.match(app, /Simpan absensi/);
-  assert.match(app, /writeDemoAttendanceRecord/);
-  assert.match(app, /writeDemoAttendanceRecords/);
-  assert.match(attendanceStorage, /writeDemoAttendanceRecords/);
-  assert.match(attendanceStorage, /lightweightAttendanceRecord/);
-  assert.doesNotMatch(attendanceStorage, /delete lightweightRecord\.facePhoto/);
-  assert.match(attendanceStorage, /LEGACY_DEMO_ATTENDANCE_RECORD_IDS/);
-  assert.match(attendanceStorage, /att-1/);
-  assert.match(app, /const attendanceSeed: AttendanceRecord\[\] = \[\]/);
-  assert.match(attendanceStorage, /deleted\?: boolean/);
-  assert.match(attendanceStorage, /!record\.deleted/);
-  assert.match(app, /deletedRecords/);
-  assert.match(app, /hasCheckIn/);
-  assert.match(app, /hasCheckOut/);
-  assert.match(attendanceStorage, /facePhoto/);
-  assert.match(attendanceStorage, /dailyBaseSalary/);
-  assert.match(attendanceStorage, /regionId/);
-  assert.match(attendanceStorage, /shiftStart/);
-  assert.match(mobileAttendance, /findOutletLocationMatch/);
-  assert.match(mobileAttendance, /targetCheckOutOutletId/);
-  assert.match(mobileAttendance, /attendanceOutlet\.id/);
-  assert.match(mobileAttendance, /regionForOutlet/);
-  assert.match(mobileAttendance, /dailyBaseSalary/);
-  assert.match(attendanceStore, /daily_base_salary/);
-  assert.match(attendanceStore, /region_name/);
-  assert.match(attendanceStore, /shift_start/);
-  assert.match(attendanceStorage, /outletLatitude/);
-  assert.match(app, /attendanceLateMinutes/);
-  assert.match(app, /CrudModalShell/);
-  assert.match(app, /Form data/);
-  assert.match(app, /Tambah karyawan/);
-  assert.match(app, /Tambah outlet/);
-  assert.match(app, /latitude: string/);
-  assert.match(app, /longitude: string/);
-  assert.match(app, /coordinateNumber/);
-  assert.match(app, /coordinateIsValid/);
-  assert.match(app, /outletCoordinates/);
-  assert.match(app, /outletMapZoom/);
-  assert.match(app, /longitudeToTileX/);
-  assert.match(app, /latitudeToTileY/);
-  assert.match(app, /mapMetersPerPixel/);
-  assert.match(app, /tile\.openstreetmap\.org/);
-  assert.match(app, /map-zoom-control/);
-  assert.match(app, /Preview maps radius outlet/);
-  assert.match(app, /outlet-map-preview/);
-  assert.match(app, /inputMode="decimal"/);
-  assert.doesNotMatch(app, /Maps outlet|outlet-map-copy|map-road/);
-  assert.doesNotMatch(app, /latitude: Number\(event\.target\.value\)/);
-  assert.doesNotMatch(app, /longitude: Number\(event\.target\.value\)/);
-  assert.match(app, /Tambah admin/);
-  assert.doesNotMatch(app, /Tambah aturan|Tambah aturan potongan|Edit aturan potongan/);
-  assert.match(app, /ADMIN_SESSION_STORAGE_KEY/);
-  assert.match(app, /ADMIN_ACTIVE_TAB_STORAGE_KEY/);
-  assert.match(app, /ADMIN_REPORT_STATE_STORAGE_KEY/);
-  assert.match(page, /parseAdminReportState/);
-  assert.match(page, /initialReportEmployeeDetailId/);
-  assert.match(page, /initialReportSheet/);
-  assert.match(adminSession, /attendance-admin-active-tab/);
-  assert.match(adminSession, /attendance-admin-report-state/);
-  assert.match(app, /initialActiveTab/);
-  assert.match(app, /initialAdminEmail/);
-  assert.match(app, /handleAdminTabChange/);
-  assert.match(adminSession, /attendance-admin-session/);
-  assert.match(app, /localStorage\.setItem\(\s*ADMIN_SESSION_STORAGE_KEY/);
-  assert.match(app, /localStorage\.setItem\(ADMIN_ACTIVE_TAB_STORAGE_KEY/);
-  assert.match(app, /localStorage\.setItem\(ADMIN_REPORT_STATE_STORAGE_KEY/);
-  assert.match(app, /document\.cookie = serializeCookie/);
-  assert.match(app, /document\.cookie = clearCookie/);
-  assert.match(app, /localStorage\.removeItem\(ADMIN_SESSION_STORAGE_KEY/);
-  assert.match(app, /localStorage\.removeItem\(ADMIN_ACTIVE_TAB_STORAGE_KEY/);
-  assert.match(app, /localStorage\.removeItem\(ADMIN_REPORT_STATE_STORAGE_KEY/);
-  assert.match(app, /function handleLogout/);
-  assert.doesNotMatch(app, /restoreAdminSession/);
-  assert.doesNotMatch(app, /readStoredAdminSession|readStoredAdminTab|typeof window !== "undefined"|typeof window === "undefined"/);
-  assert.doesNotMatch(app, /onClick=\{\(\) => setIsLoggedIn\(false\)\}/);
-  assert.match(app, /openEmployeeModal/);
-  assert.match(app, /openOutletModal/);
-  assert.match(app, /openAdminModal/);
-  assert.doesNotMatch(app, /openPenaltyModal/);
-  assert.match(app, /confirmDelete/);
-  assert.doesNotMatch(app, /2026-07-24T08:04:00\+07:00/);
-  assert.doesNotMatch(app, /function FormPanel/);
-  assert.doesNotMatch(app, /👁/);
-});
+  const bootstrap = await adminLogin("admin@attendance.local", "local-admin-password-2026");
+  assert.equal(bootstrap.response.status, 200);
+  assert.equal(bootstrap.body.admin.role, "Super Admin");
+  assert.match(bootstrap.cookie, /^attendance_admin=/);
+  const adminCookie = bootstrap.cookie;
 
-test("server-renders the standalone mobile attendance page", async () => {
-  const response = await render("/absensi");
-  assert.equal(response.status, 200);
+  const adminMe = await request("/api/admin/auth/me", { cookie: adminCookie });
+  assert.equal(adminMe.status, 200);
 
-  const html = await response.text();
-  assert.match(html, /<title>Absensi Karyawan<\/title>/i);
-  assert.match(html, /Welcome Back/);
-  assert.match(html, /Sign in untuk melanjutkan absensi karyawan/);
-  assert.match(html, /Gunakan kode karyawan dan tanggal lahir sesuai data master/);
-  assert.doesNotMatch(html, /Demo: 1001 \/ 14\/05\/1998/);
-  assert.doesNotMatch(html, /EMP-001 \/ 123456/);
-  assert.doesNotMatch(html, /09:41|LTE 100%/);
-  assert.doesNotMatch(html, /Kedip|Toleh|Senyum|liveness/i);
-  const mobileApp = await readFile(
-    new URL("../app/absensi/mobile-attendance.tsx", import.meta.url),
-    "utf8",
-  );
-  const outletStorage = await readFile(
-    new URL("../app/demo-outlet-storage.ts", import.meta.url),
-    "utf8",
-  );
-  const mobileApi = await readFile(
-    new URL("../app/api/mobile/_lib.ts", import.meta.url),
-    "utf8",
-  );
-  const mobileApiDocs = await readFile(
-    new URL("../docs/mobile-attendance-api.md", import.meta.url),
-    "utf8",
-  );
-  assert.match(mobileApi, /createMobileToken/);
-  assert.match(mobileApi, /verifyMobileToken/);
-  assert.match(mobileApi, /submitMobileAttendance/);
-  assert.match(mobileApi, /OUT_OF_RADIUS/);
-  assert.match(mobileApi, /SHIFT_NOT_MATCHED/);
-  assert.match(mobileApiDocs, /POST \/api\/mobile\/auth\/login/);
-  assert.match(mobileApiDocs, /POST \/api\/mobile\/attendance\/submit/);
-  assert.match(mobileApiDocs, /Authorization: Bearer <token>/);
-  assert.match(mobileApiDocs, /Periode 1: tanggal 29 sampai 13/);
-  assert.match(mobileApp, /startCameraAndDetectFace/);
-  assert.match(mobileApp, /serviceWorker/);
-  assert.match(mobileApp, /attendance-sw\.js/);
-  assert.match(mobileApp, /scope: "\/absensi"/);
-  assert.match(mobileApp, /birthDate/);
-  assert.match(mobileApp, /formatBirthDateInput/);
-  assert.match(mobileApp, /useState\(""\)/);
-  assert.doesNotMatch(mobileApp, /useState\(employeeProfile\.code\)/);
-  assert.doesNotMatch(mobileApp, /useState\(employeeProfile\.birthDate\)/);
-  assert.match(mobileApp, /Kode karyawan 4 digit/);
-  assert.match(mobileApp, /Tanggal lahir/);
-  assert.match(mobileApp, /Kode karyawan atau tanggal lahir tidak cocok/);
-  assert.match(mobileApp, /fetchMobileMasterFromApi/);
-  assert.match(mobileApp, /normalizeMobileEmployees/);
-  assert.match(mobileApp, /currentEmployeeProfile/);
-  assert.match(mobileApp, /findLoginEmployee/);
-  assert.match(mobileApp, /startFaceDetectionLoop/);
-  assert.match(mobileApp, /@mediapipe\/tasks-vision/);
-  assert.match(mobileApp, /blaze_face_short_range/);
-  assert.match(mobileApp, /requestLocation/);
-  assert.match(mobileApp, /readMobileOutletProfile/);
-  assert.match(mobileApp, /outletProfile/);
-  assert.match(mobileApp, /locationRequestKeyRef/);
-  assert.match(mobileApp, /locationSnapshot/);
-  assert.doesNotMatch(mobileApp, /coordinateLabel/);
-  assert.match(mobileApp, /captureFacePhoto/);
-  assert.match(mobileApp, /canvas\.toDataURL\("image\/jpeg", 0\.5\)/);
-  assert.match(mobileApp, /facePhoto/);
-  assert.match(mobileApp, /submittedFacePhoto/);
-  assert.match(mobileApp, /submittedLocation/);
-  assert.match(mobileApp, /success-evidence-card/);
-  assert.match(mobileApp, /Bukti lokasi/);
-  assert.match(mobileApp, /outletLatitude/);
-  assert.match(mobileApp, /DEMO_OUTLETS_STORAGE_KEY/);
-  assert.match(mobileApp, /DEMO_OUTLETS_CHANGED_EVENT/);
-  assert.match(mobileApp, /videoRef\.current\.srcObject = null/);
-  assert.match(mobileApp, /if \(step === "home"\) return/);
-  assert.match(mobileApp, /Mencari wajah/);
-  assert.match(mobileApp, /detections\.length > 0/);
-  assert.match(mobileApp, /Mengambil lokasi otomatis/);
-  assert.match(mobileApp, /AttendancePhase/);
-  assert.match(mobileApp, /Sudah absen masuk, lanjut absen pulang/);
-  assert.match(mobileApp, /setMode\("Pulang"\)/);
-  assert.match(mobileApp, /disabled=\{!canSubmit\}/);
-  assert.match(mobileApp, /attendanceTimeLabel/);
-  assert.match(mobileApp, /liveClockLabel/);
-  assert.match(mobileApp, /scanDateLabel/);
-  assert.match(mobileApp, /LiveClockLabel/);
-  assert.match(mobileApp, /LiveScanTime/);
-  assert.doesNotMatch(mobileApp, /setCurrentTime/);
-  assert.match(mobileApp, /60000/);
-  assert.match(mobileApp, /mobile-scan-time/);
-  assert.match(mobileApp, /Jam Saat Ini/);
-  assert.match(mobileApp, /checkInAt/);
-  assert.match(mobileApp, /checkOutAt/);
-  assert.match(mobileApp, /workDateKey/);
-  assert.match(mobileApp, /workDate/);
-  assert.match(mobileApp, /currentSalaryPeriodStartKey/);
-  assert.match(mobileApp, /salaryPeriodFromStartKey/);
-  assert.match(mobileApp, /historyPeriod\.days\.map/);
-  assert.match(mobileApp, /Periode 1/);
-  assert.match(mobileApp, /Periode 2/);
-  assert.match(mobileApp, /writeDemoAttendanceRecord/);
-  assert.match(mobileApp, /readDemoAttendanceRecords/);
-  assert.match(mobileApp, /SHIFT_DETECTION_WINDOW_MINUTES = 180/);
-  assert.match(mobileApp, /detectShiftKeyByAttendanceTime/);
-  assert.match(mobileApp, /getLateMinutes/);
-  assert.match(mobileApp, /getLateDeduction/);
-  assert.doesNotMatch(mobileApp, /if \(lateMinutes > 20\) return 20000/);
-  assert.match(mobileApp, /DEFAULT_MOBILE_SHIFTS/);
-  assert.match(mobileApp, /DEMO_ATTENDANCE_CHANGED_EVENT/);
-  assert.match(mobileApp, /DEMO_ATTENDANCE_STORAGE_KEY/);
-  assert.match(mobileApp, /syncAttendanceFromStorage/);
-  assert.match(mobileApp, /!record\.deleted/);
-  assert.match(mobileApp, /workDateKey\(new Date\(record\.time\)\) === workDate/);
-  assert.match(mobileApp, /att-demo-\$\{currentEmployeeId\}-masuk-\$\{workDate\}/);
-  assert.match(mobileApp, /att-demo-\$\{currentEmployeeId\}-pulang-\$\{workDate\}/);
-  assert.doesNotMatch(mobileApp, /DEMO_SHIFT_KEY/);
-  assert.match(mobileApp, /useState<AttendanceMode>\("Masuk"\)/);
-  assert.match(mobileApp, /useState<AttendancePhase>\("belum_masuk"\)/);
-  assert.match(mobileApp, /Belum absen masuk/);
-  assert.match(mobileApp, /Sudah absen masuk, lanjut absen pulang/);
-  assert.match(mobileApp, /Presensi Pulang/);
-  assert.doesNotMatch(mobileApp, /DEMO_CHECK_IN_AT_ISO/);
-  assert.doesNotMatch(mobileApp, /DEMO_WORK_DATE/);
-  assert.doesNotMatch(mobileApp, /2026-07-24T08:04:00\+07:00/);
-  assert.match(
-    mobileApp,
-    /MobileStep = "login" \| "menu" \| "home" \| "history" \| "success"/,
-  );
-  assert.match(mobileApp, /setStep\("menu"\)/);
-  assert.match(mobileApp, /openPresence/);
-  assert.match(mobileApp, /MOBILE_SESSION_KEY/);
-  assert.match(mobileApp, /localStorage\.setItem\(MOBILE_SESSION_KEY/);
-  assert.match(mobileApp, /localStorage\.removeItem\(MOBILE_SESSION_KEY/);
-  assert.match(mobileApp, /mobile-footer-nav/);
-  assert.match(mobileApp, /FooterMenu/);
-  assert.match(mobileApp, /MobileAppHeader/);
-  assert.match(mobileApp, /mobile-app-header/);
-  assert.match(mobileApp, /mobile-header-badge/);
-  assert.match(mobileApp, /mobile-home-screen compact/);
-  assert.match(mobileApp, /label: "Home"/);
-  assert.match(mobileApp, /label: "Absensi"/);
-  assert.match(mobileApp, /label: "Riwayat"/);
-  assert.match(mobileApp, /label: "Logout"/);
-  assert.match(mobileApp, /setStep\("history"\)/);
-  assert.match(mobileApp, /mobile-nav-icon/);
-  assert.doesNotMatch(mobileApp, /mobile-logout-button/);
-  assert.doesNotMatch(mobileApp, /logout-icon/);
-  assert.doesNotMatch(mobileApp, /mobile-avatar/);
-  assert.doesNotMatch(mobileApp, />\\s*DP\\s*</);
-  assert.doesNotMatch(mobileApp, /mobile-menu-card/);
-  assert.doesNotMatch(mobileApp, /mobile-shift-card/);
-  assert.doesNotMatch(mobileApp, /mobile-phase/);
-  assert.doesNotMatch(mobileApp, /Demo outlet/);
-  assert.doesNotMatch(mobileApp, /mobile-note/);
-  assert.doesNotMatch(mobileApp, /Wajah dan lokasi valid\. Anda bisa mengirim absensi\./);
-  assert.doesNotMatch(mobileApp, /step === "home" \? \([\\s\\S]*?<header className="mobile-header"/);
-  assert.doesNotMatch(mobileApp, /function dateLabel/);
-  assert.doesNotMatch(mobileApp, /Menu Absensi/);
-  assert.match(mobileApp, /title=\{`Absen \$\{mode\}`\}/);
-  assert.match(mobileApp, /Presensi Masuk/);
-  assert.match(mobileApp, /Riwayat/);
-  assert.match(mobileApp, /Tanggal/);
-  assert.match(mobileApp, /Masuk/);
-  assert.match(mobileApp, /Pulang/);
-  assert.match(mobileApp, /returnToAttendanceMenu/);
-  assert.match(mobileApp, /videoRef\.current\.srcObject !== streamRef\.current/);
-  assert.doesNotMatch(
-    mobileApp,
-    /Jl\. Jend\. Sudirman|shiftTime|Deteksi wajah tidak didukung browser ini|Wajah sudah terdeteksi otomatis|setFaceDetected\(true\)|Ambil GPS|onClick=\{startCamera\}|onClick=\{getLocation\}|distance <= employeeProfile\.radius|employeeProfile\.outletLat,\s*employeeProfile\.outletLng/,
-  );
+  const masterBeforeResponse = await request("/api/master", { cookie: adminCookie });
+  assert.equal(masterBeforeResponse.status, 200);
+  const masterBefore = await json(masterBeforeResponse);
+  const manager = {
+    email: "manager@attendance.local",
+    id: "admin-manager",
+    name: "Manager Satu",
+    outletScope: "outlet-secure-a",
+    role: "Outlet Manager",
+    status: "Aktif",
+  };
+  const region = {
+    code: "SEC",
+    dailyBaseSalary: 150000,
+    id: "region-secure",
+    name: "Wilayah Aman",
+    status: "Aktif",
+  };
+  const outlets = [
+    {
+      address: "Lokasi A",
+      id: "outlet-secure-a",
+      latitude: "0",
+      longitude: "0",
+      name: "Outlet Aman A",
+      radius: 250,
+      regionId: region.id,
+      shiftDetectionWindowMinutes: 720,
+      shifts: {
+        shift1: { end: "23:59", name: "Harian", start: "00:00" },
+        shift2: { end: "13:00", name: "Cadangan", start: "12:00" },
+      },
+      status: "Aktif",
+      timezone: "Asia/Jakarta",
+    },
+    {
+      address: "Lokasi B",
+      id: "outlet-secure-b",
+      latitude: "1",
+      longitude: "1",
+      name: "Outlet Aman B",
+      radius: 250,
+      regionId: region.id,
+      shiftDetectionWindowMinutes: 720,
+      shifts: {
+        shift1: { end: "23:59", name: "Harian", start: "00:00" },
+        shift2: { end: "13:00", name: "Cadangan", start: "12:00" },
+      },
+      status: "Aktif",
+      timezone: "Asia/Jakarta",
+    },
+    {
+      address: "Lokasi C",
+      id: "outlet-secure-c",
+      latitude: "2",
+      longitude: "2",
+      name: "Outlet Overnight",
+      radius: 250,
+      regionId: region.id,
+      shiftDetectionWindowMinutes: 720,
+      shifts: {
+        shift1: { end: "17:59", name: "Overnight", start: "18:00" },
+        shift2: { end: "17:59", name: "Overnight Cadangan", start: "18:00" },
+      },
+      status: "Aktif",
+      timezone: "Asia/Jakarta",
+    },
+  ];
+  const employees = [
+    {
+      birthDate: "10/10/1995",
+      code: "9001",
+      faceEnrollment: "Terdaftar",
+      fallbackShiftKey: "shift1",
+      id: "employee-secure-a",
+      name: "Karyawan A",
+      outletId: outlets[0].id,
+      position: "Crew",
+      shiftKey: "shift1",
+      status: "Aktif",
+    },
+    {
+      birthDate: "11/11/1996",
+      code: "9002",
+      faceEnrollment: "Terdaftar",
+      fallbackShiftKey: "shift1",
+      id: "employee-secure-b",
+      name: "Karyawan B",
+      outletId: outlets[1].id,
+      position: "Crew",
+      shiftKey: "shift1",
+      status: "Aktif",
+    },
+    {
+      birthDate: "12/12/1997",
+      code: "9003",
+      faceEnrollment: "Terdaftar",
+      fallbackShiftKey: "shift1",
+      id: "employee-secure-c",
+      name: "Karyawan C",
+      outletId: outlets[2].id,
+      position: "Crew",
+      shiftKey: "shift1",
+      status: "Aktif",
+    },
+  ];
+  const provision = await request("/api/master", {
+    body: {
+      adminPasswords: [{ adminId: manager.id, password: "manager-password-2026" }],
+      admins: [...masterBefore.admins, manager],
+      employeePins: [
+        { employeeId: employees[0].id, pin: "731946" },
+        { employeeId: employees[1].id, pin: "842057" },
+        { employeeId: employees[2].id, pin: "953168" },
+      ],
+      employees,
+      outlets,
+      positions: [{ id: "position-secure", name: "Crew", status: "Aktif" }],
+      regions: [region],
+    },
+    cookie: adminCookie,
+  });
+  assert.equal(provision.status, 200, JSON.stringify(await provision.clone().json()));
+  const wildcardManager = await request("/api/master", {
+    body: {
+      admins: [
+        {
+          ...manager,
+          email: "wildcard@attendance.local",
+          id: "admin-wildcard",
+          outletScope: "Semua outlet",
+        },
+      ],
+    },
+    cookie: adminCookie,
+  });
+  assert.equal(wildcardManager.status, 422);
+  assert.equal((await json(wildcardManager)).code, "INVALID_OUTLET_SCOPE");
 
-  assert.match(outletStorage, /attendance-control-demo-outlets/);
-  assert.match(outletStorage, /readDemoOutlets/);
-  assert.match(outletStorage, /writeDemoOutlets/);
+    const login = await adminLogin("manager@attendance.local", "manager-password-2026");
+    assert.equal(login.response.status, 200);
+    const scoped = await request("/api/master", { cookie: login.cookie });
+    assert.equal(scoped.status, 200);
+    const scopedBody = await json(scoped);
+    assert.deepEqual(scopedBody.outlets.map((outlet) => outlet.id), ["outlet-secure-a"]);
+    assert.deepEqual(scopedBody.employees.map((employee) => employee.id), ["employee-secure-a"]);
+    const forbidden = await request("/api/master", {
+      body: { positions: [{ id: "x", name: "Forbidden", status: "Aktif" }] },
+      cookie: login.cookie,
+    });
+    assert.equal(forbidden.status, 403);
 
-  const manifest = await readFile(
-    new URL("../public/attendance-manifest.webmanifest", import.meta.url),
-    "utf8",
+  const employeeA = await mobileLogin("9001", "10/10/1995", "731946", "android:secure-device-a");
+  assert.equal(employeeA.response.status, 200);
+  assert.ok(employeeA.body.accessToken);
+  assert.ok(employeeA.body.refreshToken);
+  assert.equal(employeeA.body.employee.birthDate, undefined);
+  const authA = { authorization: `Bearer ${employeeA.body.accessToken}` };
+  const webLogin = await request("/api/v1/mobile/auth/login", {
+    body: {
+      birthDate: "10/10/1995",
+      code: "9001",
+      device: { id: "web:secure-device-a", platform: "web" },
+      pin: "731946",
+    },
+  });
+  assert.equal(webLogin.status, 200);
+  const webLoginBody = await json(webLogin);
+  assert.equal(webLoginBody.accessToken, undefined);
+  assert.equal(webLoginBody.refreshToken, undefined);
+  assert.match(cookieHeader(webLogin), /^attendance_mobile_access=.*attendance_mobile_refresh=/);
+  const stolenDevice = await mobileLogin(
+    "9002",
+    "11/11/1996",
+    "842057",
+    "android:secure-device-a",
   );
-  const serviceWorker = await readFile(
-    new URL("../public/attendance-sw.js", import.meta.url),
-    "utf8",
-  );
-  assert.match(manifest, /"start_url": "\/absensi"/);
-  assert.match(manifest, /"scope": "\/absensi"/);
-  assert.match(manifest, /"display": "standalone"/);
-  assert.match(manifest, /"theme_color": "#0ea5e9"/);
-  assert.match(serviceWorker, /CACHE_NAME/);
-  assert.match(serviceWorker, /caches\.open/);
-  assert.match(serviceWorker, /\/absensi/);
+  assert.equal(stolenDevice.response.status, 409);
+  assert.equal(stolenDevice.body.code, "DEVICE_ALREADY_REGISTERED");
 
-  const styles = await readFile(
-    new URL("../app/globals.css", import.meta.url),
-    "utf8",
-  );
-  assert.match(styles, /--primary: #0ea5e9/);
-  assert.match(styles, /mobile-footer-nav/);
-  assert.match(styles, /mobile-app-header/);
-  assert.match(styles, /mobile-header-badge/);
-  assert.match(styles, /\.badge\.absent/);
-  assert.match(styles, /\.badge\.pending/);
-  assert.match(styles, /\.badge\.late/);
-  assert.match(styles, /\.badge\.early/);
-  assert.match(styles, /outlet-location-tools/);
-  assert.match(styles, /attendance-evidence/);
-  assert.match(styles, /evidence-empty/);
-  assert.match(styles, /success-evidence-card/);
-  assert.match(styles, /success-photo/);
-  assert.match(styles, /min-height: 84px/);
-  assert.doesNotMatch(styles, /mobile-check-grid small/);
-  assert.doesNotMatch(styles, /mobile-check-grid article::before/);
-  assert.match(styles, /outlet-map-preview/);
-  assert.match(styles, /outlet-map-canvas/);
-  assert.match(styles, /map-tile-layer/);
-  assert.match(styles, /map-tile/);
-  assert.match(styles, /map-zoom-control/);
-  assert.match(styles, /map-radius/);
-  assert.match(styles, /map-pin/);
-  assert.match(styles, /min-height: 320px/);
-  assert.match(styles, /width: min\(96vw, 1280px\)/);
-  assert.match(styles, /max-height: calc\(100dvh - 16px\)/);
-  assert.match(styles, /padding: 8px/);
-  assert.match(styles, /mobile-current-time/);
-  assert.match(styles, /mobile-scan-time/);
-  assert.match(styles, /width: min\(100%, 344px\)/);
-  assert.match(styles, /aspect-ratio: 1/);
-  assert.match(styles, /border-radius: 26px/);
-  assert.match(styles, /clip-path: inset\(0 round 26px\)/);
-  assert.match(styles, /border-radius: inherit/);
-  assert.match(styles, /-webkit-mask-image: -webkit-radial-gradient/);
-  assert.doesNotMatch(styles, /\.mobile-camera::before/);
-  assert.doesNotMatch(styles, /\.mobile-camera::after/);
-  assert.doesNotMatch(styles, /0 0 0 10px/);
-  assert.match(styles, /linear-gradient\(135deg, #38bdf8 0%, #0ea5e9 48%, #0284c7 100%\)/);
-  assert.doesNotMatch(styles, /\.mobile-camera \{[\s\S]{0,320}border-radius: 50%/);
-  assert.match(styles, /position: absolute/);
-  assert.match(styles, /min-height: 86px/);
-  assert.match(styles, /height: 100dvh/);
-  assert.match(styles, /mobile-nav-icon\.home/);
-  assert.match(styles, /mobile-nav-icon\.logout/);
+    let latest;
+    for (let attempt = 0; attempt < 6; attempt += 1) {
+      latest = await mobileLogin("9001", "10/10/1995", "000000", `android:wrong-${attempt}-device`);
+    }
+    assert.equal(latest.response.status, 429);
+    assert.equal(latest.body.code, "RATE_LIMITED");
+
+  const firstPayload = attendancePayload();
+  const firstSubmit = await request("/api/v1/mobile/attendance/submit", {
+    body: firstPayload,
+    headers: authA,
+  });
+  assert.equal(firstSubmit.status, 200, JSON.stringify(await firstSubmit.clone().json()));
+  const firstBody = await json(firstSubmit);
+  assert.equal(firstBody.replay, false);
+  assert.equal(firstBody.record.type, "Masuk");
+  assert.equal(firstBody.record.biometricStatus, "pending");
+
+    const replay = await request("/api/v1/mobile/attendance/submit", {
+      body: firstPayload,
+      headers: authA,
+    });
+    assert.equal(replay.status, 200);
+    const replayBody = await json(replay);
+    assert.equal(replayBody.replay, true);
+    assert.equal(replayBody.record.id, firstBody.record.id);
+
+    const replayConflict = await request("/api/v1/mobile/attendance/submit", {
+      body: { ...firstPayload, latitude: 0.0001 },
+      headers: authA,
+    });
+    assert.equal(replayConflict.status, 409);
+    assert.equal((await json(replayConflict)).code, "IDEMPOTENCY_CONFLICT");
+
+    const duplicate = await request("/api/v1/mobile/attendance/submit", {
+      body: attendancePayload(),
+      headers: authA,
+    });
+    assert.equal(duplicate.status, 409);
+    assert.equal((await json(duplicate)).code, "CHECK_IN_EXISTS");
+
+    const stale = await request("/api/v1/mobile/attendance/submit", {
+      body: attendancePayload({
+        capturedAt: new Date(Date.now() - 6 * 60 * 1000).toISOString(),
+        type: "Pulang",
+      }),
+      headers: authA,
+    });
+    assert.equal(stale.status, 422);
+    assert.equal((await json(stale)).code, "STALE_CAPTURE");
+
+    const outside = await request("/api/v1/mobile/attendance/submit", {
+      body: attendancePayload({ latitude: 0.01, longitude: 0.01, type: "Pulang" }),
+      headers: authA,
+    });
+    assert.equal(outside.status, 422);
+    assert.equal((await json(outside)).code, "OUT_OF_RADIUS");
+
+    const employeeB = await mobileLogin("9002", "11/11/1996", "842057", "android:secure-device-b");
+    assert.equal(employeeB.response.status, 200);
+    const todayB = await request("/api/v1/mobile/attendance/today", {
+      headers: { authorization: `Bearer ${employeeB.body.accessToken}` },
+    });
+    assert.equal(todayB.status, 200);
+    assert.equal((await json(todayB)).records.length, 0);
+
+    const privateEvidence = await request(`/api/attendance/evidence/${firstBody.record.id}`);
+    assert.equal(privateEvidence.status, 401);
+    const authorizedEvidence = await request(`/api/attendance/evidence/${firstBody.record.id}`, {
+      cookie: adminCookie,
+    });
+    assert.equal(authorizedEvidence.status, 200);
+    assert.equal(authorizedEvidence.headers.get("content-type"), "image/jpeg");
+    assert.ok((await authorizedEvidence.arrayBuffer()).byteLength > 0);
+
+    const concurrentPayloads = [
+      attendancePayload({ latitude: 1, longitude: 1 }),
+      attendancePayload({ latitude: 1, longitude: 1 }),
+    ];
+    const concurrent = await Promise.all(
+      concurrentPayloads.map((body) =>
+        request("/api/v1/mobile/attendance/submit", {
+          body,
+          headers: { authorization: `Bearer ${employeeB.body.accessToken}` },
+        }),
+      ),
+    );
+    assert.deepEqual(
+      concurrent.map((response) => response.status).sort(),
+      [200, 409],
+    );
+
+    const employeeC = await mobileLogin("9003", "12/12/1997", "953168", "android:secure-device-c");
+    assert.equal(employeeC.response.status, 200);
+    const overnight = await request("/api/v1/mobile/attendance/submit", {
+      body: attendancePayload({ latitude: 2, longitude: 2 }),
+      headers: { authorization: `Bearer ${employeeC.body.accessToken}` },
+    });
+    assert.equal(overnight.status, 200, JSON.stringify(await overnight.clone().json()));
+    const overnightBody = await json(overnight);
+    const overnightStored = d1.scalar(
+      `SELECT received_at, work_date FROM attendance_records WHERE id = '${overnightBody.record.id}'`,
+    );
+    const jakartaParts = new Intl.DateTimeFormat("en-CA", {
+      day: "2-digit",
+      hour: "2-digit",
+      hourCycle: "h23",
+      month: "2-digit",
+      timeZone: "Asia/Jakarta",
+      year: "numeric",
+    })
+      .formatToParts(new Date(overnightStored.received_at))
+      .reduce((parts, part) => ({ ...parts, [part.type]: part.value }), {});
+    const jakartaDate = new Date(`${jakartaParts.year}-${jakartaParts.month}-${jakartaParts.day}T00:00:00Z`);
+    if (Number(jakartaParts.hour) < 18) jakartaDate.setUTCDate(jakartaDate.getUTCDate() - 1);
+    assert.equal(overnightStored.work_date, jakartaDate.toISOString().slice(0, 10));
+
+    const rawBefore = d1.scalar("SELECT time, status FROM attendance_records WHERE id = '" + firstBody.record.id + "'");
+    const adjustment = await request("/api/attendance", {
+      body: {
+        employeeId: employees[0].id,
+        reason: "Koreksi terverifikasi oleh supervisor",
+        records: [
+          {
+            attendanceNote: "Bukti operasional",
+            dailyBaseSalary: 150000,
+            deduction: 0,
+            lateMinutes: 0,
+            outletId: outlets[0].id,
+            shiftKey: "shift1",
+            status: "Tepat waktu",
+            time: firstBody.record.time,
+            type: "Masuk",
+          },
+        ],
+        workDate: firstBody.today.date,
+      },
+      cookie: adminCookie,
+    });
+    assert.equal(adjustment.status, 200, JSON.stringify(await adjustment.clone().json()));
+    const rawAfter = d1.scalar("SELECT time, status FROM attendance_records WHERE id = '" + firstBody.record.id + "'");
+    assert.deepEqual(rawAfter, rawBefore);
+    assert.equal(d1.scalar("SELECT COUNT(*) AS total FROM attendance_adjustments").total, 1);
+    assert.ok(d1.scalar("SELECT COUNT(*) AS total FROM audit_logs").total >= 4);
+    const retainedEvidence = d1.scalar(
+      `SELECT evidence_key FROM attendance_records WHERE id = '${overnightBody.record.id}'`,
+    );
+    assert.equal(r2.objects.has(retainedEvidence.evidence_key), true);
+    d1.database
+      .prepare("UPDATE attendance_records SET work_date = ? WHERE id = ?")
+      .run("2000-01-01", overnightBody.record.id);
+    const retention = await request("/api/admin/maintenance/retention", {
+      body: {},
+      cookie: adminCookie,
+    });
+    assert.equal(retention.status, 200);
+    const retentionBody = await json(retention);
+    assert.equal(retentionBody.deleted, 1);
+    assert.equal(r2.objects.has(retainedEvidence.evidence_key), false);
+    assert.equal(
+      d1.scalar(
+        `SELECT evidence_key FROM attendance_records WHERE id = '${overnightBody.record.id}'`,
+      ).evidence_key,
+      null,
+    );
+
+    const refresh = await request("/api/v1/mobile/auth/refresh", {
+      body: { refreshToken: employeeA.body.refreshToken },
+      headers: { authorization: `Bearer ${employeeA.body.refreshToken}` },
+    });
+    assert.equal(refresh.status, 200);
+    const refreshBody = await json(refresh);
+    assert.notEqual(refreshBody.accessToken, employeeA.body.accessToken);
+    const oldAccess = await request("/api/v1/mobile/me", { headers: authA });
+    assert.equal(oldAccess.status, 401);
+    const logout = await request("/api/v1/mobile/auth/logout", {
+      headers: { authorization: `Bearer ${refreshBody.accessToken}` },
+      method: "POST",
+    });
+    assert.equal(logout.status, 200);
+    const revoked = await request("/api/v1/mobile/me", {
+      headers: { authorization: `Bearer ${refreshBody.accessToken}` },
+    });
+    assert.equal(revoked.status, 401);
+
+  const health = await request("/api/health");
+  assert.equal(health.status, 200);
+  assert.equal((await json(health)).status, "healthy");
 });

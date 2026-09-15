@@ -1,0 +1,222 @@
+openapi: 3.1.0
+info:
+  title: Attendance Control API
+  version: 1.0.0
+servers:
+  - url: /
+security:
+  - adminCookie: []
+paths:
+  /api/health:
+    get:
+      security: []
+      responses:
+        "200": { description: Healthy }
+        "503": { description: Dependency degraded }
+  /api/admin/auth/login:
+    post:
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [email, password]
+              properties:
+                email: { type: string, format: email, maxLength: 254 }
+                password: { type: string, minLength: 12, maxLength: 128 }
+      responses:
+        "200": { description: Admin cookie session created }
+        "401": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/Error" }
+  /api/admin/auth/me:
+    get:
+      responses:
+        "200": { description: Current admin principal }
+        "401": { $ref: "#/components/responses/Error" }
+  /api/admin/auth/logout:
+    post:
+      responses:
+        "200": { description: Admin session revoked }
+  /api/admin/maintenance/retention:
+    post:
+      description: Deletes up to 1,000 expired private evidence objects. Super Admin only.
+      responses:
+        "200": { description: Retention batch completed and audited }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+  /api/master:
+    get:
+      responses:
+        "200": { description: Role and outlet-scoped master data }
+        "401": { $ref: "#/components/responses/Error" }
+    post:
+      responses:
+        "200": { description: Validated master data saved }
+        "403": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+  /api/location/search:
+    get:
+      description: Submit-based Indonesian address and place search for the outlet editor.
+      parameters:
+        - name: q
+          in: query
+          required: true
+          schema: { type: string, minLength: 3, maxLength: 160 }
+      responses:
+        "200": { description: Up to six ranked location results }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+  /api/outlets:
+    get:
+      responses:
+        "200": { description: Role and outlet-scoped active outlet list }
+        "401": { $ref: "#/components/responses/Error" }
+  /api/attendance:
+    get:
+      parameters:
+        - { name: from, in: query, schema: { type: string, format: date } }
+        - { name: to, in: query, schema: { type: string, format: date } }
+        - { name: outletId, in: query, schema: { type: string } }
+        - { name: employeeId, in: query, schema: { type: string } }
+      responses:
+        "200": { description: Scoped attendance rows }
+    post:
+      responses:
+        "200": { description: Immutable adjustment snapshot appended }
+        "422": { $ref: "#/components/responses/Error" }
+  /api/attendance/evidence/{recordId}:
+    get:
+      parameters:
+        - name: recordId
+          in: path
+          required: true
+          schema: { type: string, maxLength: 64 }
+      responses:
+        "200":
+          description: Authorized private JPEG or WebP evidence stream
+          content:
+            image/jpeg: { schema: { type: string, contentEncoding: binary } }
+            image/webp: { schema: { type: string, contentEncoding: binary } }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /api/v1/mobile/auth/login:
+    post:
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/MobileLogin" }
+      responses:
+        "200": { description: Native clients receive opaque tokens; web clients receive HttpOnly cookies }
+        "401": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/Error" }
+  /api/v1/mobile/auth/refresh:
+    post:
+      security:
+        - mobileBearer: []
+        - mobileCookie: []
+      responses:
+        "200": { description: Tokens rotated }
+        "401": { $ref: "#/components/responses/Error" }
+  /api/v1/mobile/auth/logout:
+    post:
+      security:
+        - mobileBearer: []
+        - mobileCookie: []
+      responses:
+        "200": { description: Session revoked }
+  /api/v1/mobile/me:
+    get:
+      security:
+        - mobileBearer: []
+        - mobileCookie: []
+      responses:
+        "200": { description: Sanitized employee and outlet profile }
+  /api/v1/mobile/attendance/today:
+    get:
+      security:
+        - mobileBearer: []
+        - mobileCookie: []
+      parameters:
+        - { name: date, in: query, schema: { type: string, format: date } }
+      responses:
+        "200": { description: Authenticated employee work-day state }
+  /api/v1/mobile/attendance/history:
+    get:
+      security:
+        - mobileBearer: []
+        - mobileCookie: []
+      parameters:
+        - { name: periodStart, in: query, schema: { type: string, format: date } }
+      responses:
+        "200": { description: Authenticated employee salary-period history }
+  /api/v1/mobile/attendance/submit:
+    post:
+      security:
+        - mobileBearer: []
+        - mobileCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AttendanceSubmit" }
+      responses:
+        "200": { description: Server-authoritative attendance accepted or replayed }
+        "409": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+components:
+  securitySchemes:
+    adminCookie: { type: apiKey, in: cookie, name: attendance_admin }
+    mobileCookie: { type: apiKey, in: cookie, name: attendance_mobile_access }
+    mobileBearer: { type: http, scheme: bearer }
+  responses:
+    Error:
+      description: Structured API error
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+  schemas:
+    Error:
+      type: object
+      required: [ok, code, error, requestId]
+      properties:
+        ok: { const: false }
+        code: { type: string }
+        error: { type: string }
+        requestId: { type: string, format: uuid }
+        details: { type: object, additionalProperties: true }
+    MobileLogin:
+      type: object
+      additionalProperties: false
+      required: [code, birthDate, pin, device]
+      properties:
+        code: { type: string, pattern: "^[0-9]{4}$" }
+        birthDate: { type: string, pattern: "^[0-9]{2}/[0-9]{2}/[0-9]{4}$" }
+        pin: { type: string, pattern: "^[0-9]{6,12}$" }
+        device:
+          type: object
+          additionalProperties: false
+          required: [id, platform]
+          properties:
+            id: { type: string, minLength: 16, maxLength: 128 }
+            platform: { enum: [android, ios, web] }
+            attestationToken: { type: string, maxLength: 16384 }
+    AttendanceSubmit:
+      type: object
+      additionalProperties: false
+      required: [type, clientEventId, capturedAt, latitude, longitude, accuracy, facePhoto]
+      properties:
+        type: { enum: [Masuk, Pulang] }
+        clientEventId: { type: string, minLength: 16, maxLength: 128 }
+        capturedAt: { type: string, format: date-time }
+        latitude: { type: number, minimum: -90, maximum: 90 }
+        longitude: { type: number, minimum: -180, maximum: 180 }
+        accuracy: { type: number, minimum: 1, maximum: 150 }
+        facePhoto: { type: string, maxLength: 430080 }

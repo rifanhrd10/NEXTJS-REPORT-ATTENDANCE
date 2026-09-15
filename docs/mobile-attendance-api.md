@@ -1,326 +1,138 @@
-# Dokumentasi API Mobile Absensi Karyawan
+# API Mobile Absensi Karyawan v1
 
-Dokumen ini khusus untuk aplikasi Android/iOS bagian absensi karyawan. Admin tetap memakai dashboard web.
+Base path: `/api/v1/mobile`. Every JSON response includes `ok`; error responses also include `code`, `error`, and `requestId`. Protected calls accept an opaque `Authorization: Bearer <accessToken>` for native clients or secure `HttpOnly` cookies for the PWA.
 
-Base URL produksi mengikuti domain aplikasi, contoh:
+## Authentication flow
 
-```txt
-https://domain-anda.com
-```
+1. Provision a 6–12 digit employee PIN from the admin employee form.
+2. Login with employee code, birth date, PIN, and device identity.
+3. Native apps keep access/refresh tokens only in OS-backed secure storage. Never use SharedPreferences, AsyncStorage, logs, analytics, URLs, or WebView localStorage.
+4. PWA clients rely on `HttpOnly`, `SameSite=Strict` cookies and store only a non-secret random device ID.
+5. Refresh before the 15-minute access token expires. Refresh tokens rotate and expire after 30 days.
+6. Logout revokes the server session. Disabling an employee or changing its PIN revokes every mobile session.
 
-Semua request/response memakai JSON.
-
-## Ringkasan flow aplikasi Android
-
-1. Karyawan login memakai `kode karyawan 4 digit` dan `tanggal lahir dd/mm/yyyy`.
-2. App menyimpan token dari response login.
-3. App mengambil profil dengan `/api/mobile/me`.
-4. App mengambil status hari ini dengan `/api/mobile/attendance/today`.
-5. Saat karyawan absen:
-   - app ambil GPS akurasi tinggi;
-   - app verifikasi wajah di sisi Android;
-   - app kirim foto wajah + lokasi ke `/api/mobile/attendance/submit`.
-6. Riwayat mobile memakai `/api/mobile/attendance/history`, periode sama dengan laporan/gaji:
-   - Periode 1: tanggal 29 sampai 13
-   - Periode 2: tanggal 14 sampai 28
-
-## Authentication
-
-Setelah login, semua endpoint selain login wajib pakai header:
+### Login
 
 ```http
-Authorization: Bearer <token>
-```
-
-Token berlaku 30 hari.
-
-Untuk production, siapkan secret environment:
-
-```txt
-MOBILE_API_SECRET=<secret panjang random>
-```
-
-Kalau secret tidak diset, API memakai secret development bawaan. Jangan pakai secret bawaan untuk production.
-
-## 1. Login karyawan
-
-```http
-POST /api/mobile/auth/login
+POST /api/v1/mobile/auth/login
 Content-Type: application/json
 ```
-
-Body:
 
 ```json
 {
   "code": "1002",
-  "birthDate": "10/10/1995"
-}
-```
-
-Response sukses:
-
-```json
-{
-  "ok": true,
-  "token": "eyJhbGciOiJIUzI1NiIs...",
-  "tokenType": "Bearer",
-  "expiresIn": 2592000,
-  "employee": {
-    "id": "emp-xxx",
-    "name": "Rifan Hardiyan",
-    "code": "1002",
-    "birthDate": "10/10/1995",
-    "outletId": "outlet-xxx",
-    "position": "Kapster",
-    "status": "Aktif",
-    "faceEnrollment": "Terdaftar"
-  },
-  "homeOutlet": {
-    "id": "outlet-xxx",
-    "regionId": "region-xxx",
-    "name": "Outlet Kartini",
-    "address": "...",
-    "latitude": -6.127037,
-    "longitude": 106.909973,
-    "radius": 120,
-    "timezone": "Asia/Jakarta",
-    "shifts": {
-      "shift1": { "name": "Pagi", "start": "08:00", "end": "16:00" },
-      "shift2": { "name": "Sore", "start": "14:00", "end": "22:00" }
-    }
-  },
-  "homeRegion": {
-    "id": "region-xxx",
-    "code": "TMG",
-    "dailyBaseSalary": 18000,
-    "name": "Temanggung"
-  },
-  "period": {
-    "key": "period1",
-    "label": "Periode 1 · 29 Juli–13 Agustus",
-    "startDate": "2026-07-29",
-    "endDate": "2026-08-13",
-    "days": [
-      { "key": "2026-07-29", "label": "29 Jul" }
-    ]
+  "birthDate": "10/10/1995",
+  "pin": "628194",
+  "device": {
+    "id": "android:installation-uuid",
+    "platform": "android",
+    "attestationToken": "provider-token"
   }
 }
 ```
 
-Response gagal:
+Native response contains `accessToken`, `refreshToken`, `tokenType`, `expiresIn`, and `refreshExpiresIn`. Profile responses deliberately omit birth date and credential material. Web responses set cookies instead of exposing token values.
 
-```json
-{
-  "ok": false,
-  "code": "INVALID_CREDENTIALS",
-  "error": "Kode karyawan atau tanggal lahir tidak cocok."
-}
-```
-
-## 2. Profil sesi aktif
+### Refresh
 
 ```http
-GET /api/mobile/me
-Authorization: Bearer <token>
+POST /api/v1/mobile/auth/refresh
+Authorization: Bearer <refreshToken>
+Content-Type: application/json
+
+{}
 ```
 
-Response sama seperti data profil pada login, tanpa membuat token baru.
+A native client may alternatively send `{ "refreshToken": "..." }`. The prior access and refresh values become invalid after successful rotation.
 
-## 3. Status absensi hari ini
+### Logout
 
 ```http
-GET /api/mobile/attendance/today
-Authorization: Bearer <token>
+POST /api/v1/mobile/auth/logout
+Authorization: Bearer <accessToken>
 ```
 
-Optional query:
+### Current profile
 
 ```http
-GET /api/mobile/attendance/today?date=2026-08-12
+GET /api/v1/mobile/me
+Authorization: Bearer <accessToken>
 ```
 
-Response:
+## Attendance
 
-```json
-{
-  "ok": true,
-  "date": "2026-08-12",
-  "phase": "sudah_masuk",
-  "checkIn": {
-    "id": "att-mobile-emp-xxx-masuk-2026-08-12",
-    "type": "Masuk",
-    "time": "2026-08-12T01:23:00.000Z",
-    "outletId": "outlet-xxx",
-    "shiftKey": "shift1",
-    "lateMinutes": 0,
-    "deduction": 0,
-    "status": "Tepat waktu"
-  },
-  "checkOut": null,
-  "note": null,
-  "records": []
-}
-```
-
-Nilai `phase`:
-
-- `belum_masuk`
-- `sudah_masuk`
-- `sudah_pulang`
-
-## 4. Riwayat absensi per periode
+### Today
 
 ```http
-GET /api/mobile/attendance/history
-Authorization: Bearer <token>
+GET /api/v1/mobile/attendance/today
+Authorization: Bearer <accessToken>
 ```
 
-Optional query untuk melihat periode tertentu:
+Optional `date=YYYY-MM-DD` is validated semantically. Without it, the server uses the employee outlet timezone. `phase` is `belum_masuk`, `sudah_masuk`, or `sudah_pulang`.
+
+### Salary-period history
 
 ```http
-GET /api/mobile/attendance/history?periodStart=2026-07-29
+GET /api/v1/mobile/attendance/history?periodStart=2026-07-29
+Authorization: Bearer <accessToken>
 ```
 
-Response:
+`periodStart` must be a valid calendar date on day 14 or 29. Rows are always scoped to the authenticated employee.
 
-```json
-{
-  "ok": true,
-  "period": {
-    "key": "period1",
-    "label": "Periode 1 · 29 Juli–13 Agustus",
-    "startDate": "2026-07-29",
-    "endDate": "2026-08-13",
-    "days": []
-  },
-  "rows": [
-    {
-      "date": "2026-08-12",
-      "label": "12 Agu",
-      "checkIn": null,
-      "checkOut": null,
-      "note": null
-    }
-  ]
-}
-```
-
-Jika `note.type = "Izin"`, penggajian menganggap tidak masuk kerja. Jika `note.type = "Cuti"`, penggajian tetap membayar gaji pokok harian.
-
-## 5. Submit absensi masuk/pulang
+### Submit
 
 ```http
-POST /api/mobile/attendance/submit
-Authorization: Bearer <token>
+POST /api/v1/mobile/attendance/submit
+Authorization: Bearer <accessToken>
 Content-Type: application/json
 ```
-
-Body absen masuk:
 
 ```json
 {
   "type": "Masuk",
+  "clientEventId": "018f69d7-2be1-7af4-b944-001122334455",
   "capturedAt": "2026-08-12T01:23:00.000Z",
   "latitude": -6.127036,
   "longitude": 106.909974,
   "accuracy": 18,
-  "faceVerified": true,
-  "faceStatus": "Wajah valid",
-  "antiSpoofScore": 95,
   "facePhoto": "data:image/jpeg;base64,..."
 }
 ```
 
-Body absen pulang:
+Rules:
 
-```json
-{
-  "type": "Pulang",
-  "capturedAt": "2026-08-12T09:05:00.000Z",
-  "latitude": -6.127036,
-  "longitude": 106.909974,
-  "accuracy": 18,
-  "faceVerified": true,
-  "faceStatus": "Wajah valid",
-  "antiSpoofScore": 95,
-  "facePhoto": "data:image/jpeg;base64,..."
-}
-```
+- `clientEventId` is a persistent idempotency key. Retrying the same event returns the original record.
+- Evidence must be JPEG/WebP and decode to at most 300 KiB.
+- Capture time must be within five minutes of server time. Server receive time is authoritative.
+- Server selects the nearest active outlet for check-in. Checkout is tied to the open check-in outlet.
+- `distance + accuracy` must fit the outlet radius, and accuracy must not exceed 150 metres.
+- Server selects the configured shift in the configured outlet timezone and handles shifts crossing midnight.
+- One mobile check-in and one mobile checkout per employee/work date are enforced by D1 unique indexes.
+- Client claims such as `faceVerified`, `faceStatus`, shift, outlet, lateness, salary, or deduction are ignored because they are not accepted fields.
+- Production requires a configured external face/liveness provider. The provider—not the UI—sets `biometricStatus`.
+- Evidence is stored in private R2; API responses never return base64 evidence.
 
-Response sukses:
+Offline clients may queue the exact payload and idempotency key locally, but must display it as pending until the server accepts it. A queued capture older than five minutes is rejected and requires fresh camera/GPS evidence.
 
-```json
-{
-  "ok": true,
-  "record": {
-    "id": "att-mobile-emp-xxx-masuk-2026-08-12",
-    "employeeId": "emp-xxx",
-    "outletId": "outlet-xxx",
-    "shiftKey": "shift1",
-    "type": "Masuk",
-    "time": "2026-08-12T01:23:00.000Z",
-    "lateMinutes": 0,
-    "deduction": 0,
-    "status": "Tepat waktu",
-    "locationStatus": "Valid di Outlet Kartini, 12 m dari outlet.",
-    "latitude": -6.127036,
-    "longitude": 106.909974,
-    "accuracy": 18,
-    "distance": 12,
-    "facePhoto": "data:image/jpeg;base64,..."
-  },
-  "today": {
-    "date": "2026-08-12",
-    "phase": "sudah_masuk"
-  }
-}
-```
+## Device integrity boundary
 
-## Aturan validasi di server
+Android/iOS integrations must send provider-issued attestation tokens (Play Integrity, App Attest, or an equivalent verifier supported by the configured backend). Production native login fails closed without a configured verification provider. Web clients cannot provide hardware-grade attestation; use managed-device/access-policy controls where this assurance is mandatory.
 
-Server tidak percaya penuh pada data client. Saat submit absensi, server akan:
+## Biometric boundary
 
-- memastikan token valid;
-- memastikan belum absen masuk 2x;
-- memastikan tidak bisa pulang sebelum masuk;
-- menghitung outlet dari GPS:
-  - absen masuk boleh di outlet aktif mana pun yang paling dekat dan masih dalam radius;
-  - absen pulang mengikuti outlet saat absen masuk;
-- menolak jika GPS di luar radius outlet;
-- menolak jika akurasi GPS lebih dari 150 meter;
-- menolak jika `faceVerified` bukan `true`;
-- menentukan shift otomatis dari jam absen masuk:
-  - Shift 1/2 dibaca dari master outlet;
-  - rentang deteksi default 3 jam sebelum dan 3 jam sesudah jam masuk shift;
-  - jika jam absen tidak masuk rentang shift mana pun, request ditolak;
-- menghitung telat dari jam masuk shift yang terdeteksi;
-- potongan telat:
-  - telat sampai 10 menit: Rp 0;
-  - telat di atas 10 menit: Rp 10.000;
-  - telat di atas 20 menit: gaji pokok harian hangus di perhitungan gaji.
+The browser camera is capture UX only. It never proves identity or liveness. `FACE_VERIFICATION_URL` receives `{ employeeId, photo }` and must return `{ verified: boolean, score?: number }`. Provider errors fail attendance rather than silently approving it. Raw evidence retention defaults to 90 days and is configurable through `EVIDENCE_RETENTION_DAYS`.
 
-## Error code penting
+## Common errors
 
-| HTTP | Code | Arti |
-| --- | --- | --- |
-| 401 | `UNAUTHORIZED` | Token kosong/tidak valid |
-| 401 | `INVALID_CREDENTIALS` | Kode karyawan/tanggal lahir salah |
-| 409 | `CHECK_IN_EXISTS` | Sudah absen masuk |
-| 409 | `CHECK_IN_REQUIRED` | Belum absen masuk tapi mencoba pulang |
-| 409 | `CHECK_OUT_EXISTS` | Sudah absen pulang |
-| 422 | `LOCATION_REQUIRED` | Latitude/longitude tidak dikirim |
-| 422 | `LOW_GPS_ACCURACY` | Akurasi GPS terlalu rendah |
-| 422 | `OUT_OF_RADIUS` | Lokasi di luar radius outlet |
-| 422 | `FACE_NOT_VERIFIED` | Verifikasi wajah belum valid |
-| 422 | `SHIFT_NOT_MATCHED` | Jam absen tidak masuk rentang shift |
+- `INVALID_CREDENTIALS` — code, birth date, or PIN mismatch.
+- `RATE_LIMITED` — too many login attempts; respect `Retry-After`.
+- `TOKEN_EXPIRED` / `INVALID_REFRESH_TOKEN` — refresh or require login.
+- `DEVICE_NOT_TRUSTED` / `ATTESTATION_NOT_CONFIGURED` — native integrity failure.
+- `STALE_CAPTURE` — take fresh GPS and camera evidence.
+- `OUT_OF_RADIUS` — location uncertainty exceeds outlet radius.
+- `SHIFT_NOT_MATCHED` — server time is outside configured shift detection windows.
+- `CHECK_IN_REQUIRED`, `CHECK_IN_EXISTS`, `CHECK_OUT_EXISTS`, `CHECK_IN_EXPIRED` — attendance state conflict.
+- `FACE_NOT_ENROLLED`, `FACE_REJECTED`, `FACE_PROVIDER_NOT_CONFIGURED` — biometric failure.
+- `STORAGE_UNAVAILABLE` — private evidence storage unavailable.
 
-## Catatan implementasi Android
-
-- Gunakan HTTPS.
-- Simpan token di secure storage, bukan plain shared preferences.
-- Gunakan fused location provider high accuracy.
-- Kirim `accuracy` dari GPS ke API.
-- Untuk keamanan GPS spoofing yang lebih kuat, pertimbangkan Play Integrity API di Android production.
-- `faceVerified` sebaiknya berasal dari proses face match/liveness di aplikasi, bukan tombol manual.
-- Ukuran `facePhoto` sebaiknya dikompres JPEG agar request tidak terlalu besar.
+See `docs/openapi.yaml` for request and response schemas.

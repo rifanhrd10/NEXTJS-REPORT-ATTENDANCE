@@ -1,14 +1,4 @@
-type D1PreparedStatementLike = {
-  bind: (...values: unknown[]) => D1PreparedStatementLike;
-  run: () => Promise<unknown>;
-  all: <T = unknown>() => Promise<{ results?: T[] }>;
-  first: <T = unknown>() => Promise<T | null>;
-};
-
-type D1DatabaseLike = {
-  prepare: (query: string) => D1PreparedStatementLike;
-  batch: (statements: D1PreparedStatementLike[]) => Promise<unknown[]>;
-};
+import { getD1 } from "./runtime";
 
 export type ApiShiftKey = "shift1" | "shift2";
 export type ApiAttendanceType = "Masuk" | "Pulang" | "Izin" | "Cuti";
@@ -21,6 +11,7 @@ export type ApiOutlet = {
   latitude: string;
   longitude: string;
   radius: number;
+  shiftDetectionWindowMinutes?: number;
   timezone?: string;
   status?: string;
   shifts?: Record<ApiShiftKey, { name: string; start: string; end: string }>;
@@ -53,6 +44,11 @@ export type ApiAttendanceRecord = {
   faceStatus: string;
   locationStatus: string;
   antiSpoofScore: number;
+  biometricStatus?: "not-required" | "pending" | "verified" | "rejected";
+  capturedAt?: string;
+  clientEventId?: string;
+  deviceId?: string;
+  evidenceKey?: string;
   facePhoto?: string;
   dailyBaseSalary?: number;
   regionId?: string;
@@ -66,6 +62,9 @@ export type ApiAttendanceRecord = {
   distance?: number;
   outletLatitude?: number;
   outletLongitude?: number;
+  receivedAt?: string;
+  source?: "legacy" | "mobile" | "admin-adjustment";
+  workDate?: string;
   deleted?: boolean;
 };
 
@@ -90,6 +89,13 @@ export type ApiAdmin = {
   outletScope: string;
   status: "Aktif" | "Nonaktif";
 };
+export type AdminMasterData = {
+  admins: ApiAdmin[];
+  employees: ApiEmployee[];
+  outlets: ApiOutlet[];
+  positions: ApiPosition[];
+  regions: ApiRegion[];
+};
 
 type OutletRow = {
   id: string;
@@ -106,6 +112,7 @@ type OutletRow = {
   shift_1_end: string;
   shift_2_name: string;
   shift_2_start: string;
+  shift_detection_window_minutes: number;
   shift_2_end: string;
 };
 
@@ -135,6 +142,11 @@ type AttendanceRow = {
   status: string;
   face_status: string;
   location_status: string;
+  biometric_status: ApiAttendanceRecord["biometricStatus"] | null;
+  captured_at: string | null;
+  client_event_id: string | null;
+  device_id: string | null;
+  evidence_key: string | null;
   anti_spoof_score: number;
   face_photo: string | null;
   daily_base_salary: number | null;
@@ -149,6 +161,9 @@ type AttendanceRow = {
   distance: number | null;
   outlet_latitude: number | null;
   outlet_longitude: number | null;
+  received_at: string | null;
+  source: ApiAttendanceRecord["source"] | null;
+  work_date: string;
   deleted: number;
 };
 
@@ -194,29 +209,7 @@ const defaultAdmins: ApiAdmin[] = [
   },
 ];
 
-async function getD1() {
-  const { env } = await import("cloudflare:workers");
 
-  if (!env.DB) {
-    throw new Error(
-      "Cloudflare D1 binding `DB` belum tersedia. Pastikan .openai/hosting.json memakai binding DB.",
-    );
-  }
-
-  return env.DB as D1DatabaseLike;
-}
-
-function toWorkDate(time: string) {
-  const date = new Date(time);
-  if (Number.isNaN(date.getTime())) return "";
-
-  return new Intl.DateTimeFormat("en-CA", {
-    day: "2-digit",
-    month: "2-digit",
-    timeZone: "Asia/Jakarta",
-    year: "numeric",
-  }).format(date);
-}
 
 function nullableNumber(value: unknown) {
   return typeof value === "number" && Number.isFinite(value) ? value : null;
@@ -242,6 +235,10 @@ function outletToRowValues(outlet: ApiOutlet) {
     name: String(outlet.name ?? "Outlet"),
     regionId: String(outlet.regionId ?? "region-1"),
     radius: Number.isFinite(Number(outlet.radius)) ? Number(outlet.radius) : 120,
+    shiftDetectionWindowMinutes:
+      Number.isFinite(Number(outlet.shiftDetectionWindowMinutes))
+        ? Number(outlet.shiftDetectionWindowMinutes)
+        : 180,
     shift1,
     shift2,
     status: outlet.status === "Nonaktif" ? "Nonaktif" : "Aktif",
@@ -258,6 +255,7 @@ function mapOutletRow(row: OutletRow): ApiOutlet {
     name: row.name,
     regionId: row.region_id,
     radius: row.radius,
+    shiftDetectionWindowMinutes: row.shift_detection_window_minutes,
     shifts: {
       shift1: {
         end: row.shift_1_end,
@@ -297,14 +295,18 @@ function mapAttendanceRow(row: AttendanceRow): ApiAttendanceRecord {
   return {
     accuracy: row.accuracy ?? undefined,
     antiSpoofScore: row.anti_spoof_score,
+    biometricStatus: row.biometric_status ?? undefined,
+    capturedAt: row.captured_at ?? undefined,
+    clientEventId: row.client_event_id ?? undefined,
+    dailyBaseSalary: row.daily_base_salary ?? undefined,
     deduction: row.deduction,
     deleted: Boolean(row.deleted),
+    deviceId: row.device_id ?? undefined,
     distance: row.distance ?? undefined,
     employeeId: row.employee_id,
-    facePhoto: row.face_photo ?? undefined,
+    evidenceKey: row.evidence_key ?? undefined,
     faceStatus: row.face_status,
     id: row.id,
-    dailyBaseSalary: row.daily_base_salary ?? undefined,
     lateMinutes: row.late_minutes,
     latitude: row.latitude ?? undefined,
     locationStatus: row.location_status,
@@ -312,15 +314,18 @@ function mapAttendanceRow(row: AttendanceRow): ApiAttendanceRecord {
     outletId: row.outlet_id,
     outletLatitude: row.outlet_latitude ?? undefined,
     outletLongitude: row.outlet_longitude ?? undefined,
+    receivedAt: row.received_at ?? undefined,
     regionId: row.region_id ?? undefined,
     regionName: row.region_name ?? undefined,
-    shiftKey: row.shift_key,
     shiftEnd: row.shift_end ?? undefined,
+    shiftKey: row.shift_key,
     shiftStart: row.shift_start ?? undefined,
+    source: row.source ?? "legacy",
     attendanceNote: row.attendance_note ?? undefined,
     status: row.status,
     time: row.time,
     type: row.type,
+    workDate: row.work_date,
   };
 }
 
@@ -457,6 +462,11 @@ async function initializeAttendanceSchema() {
         status TEXT NOT NULL DEFAULT 'Tepat waktu',
         face_status TEXT NOT NULL DEFAULT 'Wajah valid',
         location_status TEXT NOT NULL DEFAULT 'Lokasi valid',
+        biometric_status TEXT,
+        captured_at TEXT,
+        client_event_id TEXT,
+        device_id TEXT,
+        evidence_key TEXT,
         anti_spoof_score INTEGER NOT NULL DEFAULT 95,
         face_photo TEXT,
         daily_base_salary INTEGER,
@@ -471,11 +481,27 @@ async function initializeAttendanceSchema() {
         distance REAL,
         outlet_latitude REAL,
         outlet_longitude REAL,
+        received_at TEXT,
+        source TEXT NOT NULL DEFAULT 'legacy',
         deleted INTEGER NOT NULL DEFAULT 0,
         created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
         updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
         FOREIGN KEY (employee_id) REFERENCES employees(id),
         FOREIGN KEY (outlet_id) REFERENCES outlets(id)
+      )
+    `),
+    db.prepare(`
+      CREATE TABLE IF NOT EXISTS attendance_adjustments (
+        id TEXT PRIMARY KEY NOT NULL,
+        employee_id TEXT NOT NULL,
+        work_date TEXT NOT NULL,
+        records_json TEXT NOT NULL,
+        reason TEXT NOT NULL,
+        actor_admin_id TEXT NOT NULL,
+        request_id TEXT NOT NULL,
+        created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        FOREIGN KEY (employee_id) REFERENCES employees(id),
+        FOREIGN KEY (actor_admin_id) REFERENCES admins(id)
       )
     `),
   ]);
@@ -490,6 +516,31 @@ async function initializeAttendanceSchema() {
   await ensureColumn("attendance_records", "shift_start", "TEXT");
   await ensureColumn("attendance_records", "shift_end", "TEXT");
   await ensureColumn("attendance_records", "attendance_note", "TEXT");
+  await ensureColumn("outlets", "shift_detection_window_minutes", "INTEGER NOT NULL DEFAULT 180");
+  await ensureColumn("attendance_records", "biometric_status", "TEXT");
+  await ensureColumn("attendance_records", "captured_at", "TEXT");
+  await ensureColumn("attendance_records", "client_event_id", "TEXT");
+  await ensureColumn("attendance_records", "device_id", "TEXT");
+  await ensureColumn("attendance_records", "evidence_key", "TEXT");
+  await ensureColumn("attendance_records", "received_at", "TEXT");
+  await ensureColumn("attendance_records", "source", "TEXT NOT NULL DEFAULT 'legacy'");
+  await db.batch([
+    db.prepare(
+      "CREATE INDEX IF NOT EXISTS attendance_employee_date_idx ON attendance_records(employee_id, work_date, type, deleted)",
+    ),
+    db.prepare(
+      "CREATE INDEX IF NOT EXISTS attendance_outlet_date_idx ON attendance_records(outlet_id, work_date, deleted)",
+    ),
+    db.prepare(
+      "CREATE UNIQUE INDEX IF NOT EXISTS attendance_mobile_event_idx ON attendance_records(client_event_id) WHERE client_event_id IS NOT NULL",
+    ),
+    db.prepare(
+      "CREATE UNIQUE INDEX IF NOT EXISTS attendance_mobile_day_type_idx ON attendance_records(employee_id, work_date, type) WHERE source = 'mobile' AND deleted = 0",
+    ),
+    db.prepare(
+      "CREATE INDEX IF NOT EXISTS attendance_adjustment_day_idx ON attendance_adjustments(employee_id, work_date, created_at)",
+    ),
+  ]);
 
   await seedDefaultRows();
   await hideDefaultSampleRows();
@@ -656,9 +707,10 @@ export async function upsertOutlets(outlets: ApiOutlet[], ensureSchema = true) {
           INSERT INTO outlets (
             id, region_id, name, address, latitude, longitude, radius, timezone, status,
             shift_1_name, shift_1_start, shift_1_end,
-            shift_2_name, shift_2_start, shift_2_end, updated_at
+            shift_2_name, shift_2_start, shift_2_end,
+            shift_detection_window_minutes, updated_at
           )
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
           ON CONFLICT(id) DO UPDATE SET
             region_id = excluded.region_id,
             name = excluded.name,
@@ -674,6 +726,7 @@ export async function upsertOutlets(outlets: ApiOutlet[], ensureSchema = true) {
             shift_2_name = excluded.shift_2_name,
             shift_2_start = excluded.shift_2_start,
             shift_2_end = excluded.shift_2_end,
+            shift_detection_window_minutes = excluded.shift_detection_window_minutes,
             updated_at = CURRENT_TIMESTAMP
         `,
       )
@@ -693,12 +746,13 @@ export async function upsertOutlets(outlets: ApiOutlet[], ensureSchema = true) {
         values.shift2.name,
         values.shift2.start,
         values.shift2.end,
+        values.shiftDetectionWindowMinutes,
       )
       .run();
   }
 }
 
-export async function listAdminMasterData() {
+export async function listAdminMasterData(): Promise<AdminMasterData> {
   await ensureAttendanceSchema();
   const db = await getD1();
 
@@ -883,134 +937,331 @@ export async function saveAdminMasterData({
   if (admins) await upsertAdmins(admins, false);
 }
 
-async function ensureAttendanceReferences(record: ApiAttendanceRecord) {
+
+export async function findActiveEmployeeByCredentials(code: string, birthDate: string) {
+  await ensureAttendanceSchema();
   const db = await getD1();
-
-  await db
+  const row = await db
     .prepare(
-      `
-        INSERT INTO outlets (
-          id, name, address, latitude, longitude, radius, timezone, status, updated_at
-        )
-        VALUES (?, ?, '', ?, ?, ?, 'Asia/Jakarta', 'Aktif', CURRENT_TIMESTAMP)
-        ON CONFLICT(id) DO NOTHING
-      `,
+      "SELECT * FROM employees WHERE code = ? AND birth_date = ? AND status = 'Aktif' LIMIT 1",
     )
-    .bind(
-      record.outletId,
-      record.outletId,
-      String(record.outletLatitude ?? ""),
-      String(record.outletLongitude ?? ""),
-      120,
-    )
-    .run();
-
-  await db
-    .prepare(
-      `
-        INSERT INTO employees (
-          id, name, code, birth_date, outlet_id, fallback_shift_key, position,
-          status, face_enrollment, updated_at
-        )
-        VALUES (?, ?, ?, '', ?, NULL, 'Karyawan', 'Aktif', 'Belum', CURRENT_TIMESTAMP)
-        ON CONFLICT(id) DO NOTHING
-      `,
-    )
-    .bind(record.employeeId, record.employeeId, record.employeeId, record.outletId)
-    .run();
+    .bind(code, birthDate)
+    .first<EmployeeRow>();
+  return row ? mapEmployeeRow(row) : null;
 }
 
-export async function listAttendanceRecords() {
+export async function findActiveEmployeeById(employeeId: string) {
   await ensureAttendanceSchema();
+  const db = await getD1();
+  const row = await db
+    .prepare("SELECT * FROM employees WHERE id = ? AND status = 'Aktif' LIMIT 1")
+    .bind(employeeId)
+    .first<EmployeeRow>();
+  return row ? mapEmployeeRow(row) : null;
+}
+export async function findEmployeeById(employeeId: string) {
+  await ensureAttendanceSchema();
+  const db = await getD1();
+  const row = await db
+    .prepare("SELECT * FROM employees WHERE id = ? LIMIT 1")
+    .bind(employeeId)
+    .first<EmployeeRow>();
+  return row ? mapEmployeeRow(row) : null;
+}
 
+export async function findOutletById(outletId: string) {
+  await ensureAttendanceSchema();
+  const db = await getD1();
+  const row = await db
+    .prepare("SELECT * FROM outlets WHERE id = ? LIMIT 1")
+    .bind(outletId)
+    .first<OutletRow>();
+  return row ? mapOutletRow(row) : null;
+}
+
+export async function listActiveOutlets() {
+  await ensureAttendanceSchema();
   const db = await getD1();
   const { results = [] } = await db
-    .prepare("SELECT * FROM attendance_records ORDER BY time DESC")
-    .all<AttendanceRow>();
-
-  return results.map(mapAttendanceRow);
+    .prepare("SELECT * FROM outlets WHERE status = 'Aktif' ORDER BY name ASC")
+    .all<OutletRow>();
+  return results.map(mapOutletRow);
 }
 
-export async function upsertAttendanceRecords(records: ApiAttendanceRecord[]) {
+export async function findActiveRegionById(regionId: string) {
   await ensureAttendanceSchema();
   const db = await getD1();
+  const row = await db
+    .prepare("SELECT * FROM regions WHERE id = ? AND status = 'Aktif' LIMIT 1")
+    .bind(regionId)
+    .first<RegionRow>();
+  return row ? mapRegionRow(row) : null;
+}
 
-  for (const record of records) {
-    if (!record?.id || !record.employeeId || !record.outletId || !record.time) {
-      continue;
-    }
+export async function findMobileAttendanceByClientEvent(
+  clientEventId: string,
+  employeeId: string,
+) {
+  await ensureAttendanceSchema();
+  const db = await getD1();
+  const row = await db
+    .prepare(
+      "SELECT * FROM attendance_records WHERE client_event_id = ? AND employee_id = ? LIMIT 1",
+    )
+    .bind(clientEventId, employeeId)
+    .first<AttendanceRow>();
+  return row ? mapAttendanceRow(row) : null;
+}
 
-    await ensureAttendanceReferences(record);
-    await db
-      .prepare(
-        `
-          INSERT INTO attendance_records (
-            id, employee_id, outlet_id, shift_key, type, time, work_date,
-            late_minutes, deduction, status, face_status, location_status,
-            anti_spoof_score, face_photo, daily_base_salary, region_id, region_name,
-            shift_start, shift_end, attendance_note, latitude, longitude, accuracy, distance,
-            outlet_latitude, outlet_longitude, deleted, updated_at
-          )
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
-          ON CONFLICT(id) DO UPDATE SET
-            employee_id = excluded.employee_id,
-            outlet_id = excluded.outlet_id,
-            shift_key = excluded.shift_key,
-            type = excluded.type,
-            time = excluded.time,
-            work_date = excluded.work_date,
-            late_minutes = excluded.late_minutes,
-            deduction = excluded.deduction,
-            status = excluded.status,
-            face_status = excluded.face_status,
-            location_status = excluded.location_status,
-            anti_spoof_score = excluded.anti_spoof_score,
-            face_photo = excluded.face_photo,
-            daily_base_salary = excluded.daily_base_salary,
-            region_id = excluded.region_id,
-            region_name = excluded.region_name,
-            shift_start = excluded.shift_start,
-            shift_end = excluded.shift_end,
-            attendance_note = excluded.attendance_note,
-            latitude = excluded.latitude,
-            longitude = excluded.longitude,
-            accuracy = excluded.accuracy,
-            distance = excluded.distance,
-            outlet_latitude = excluded.outlet_latitude,
-            outlet_longitude = excluded.outlet_longitude,
-            deleted = excluded.deleted,
-            updated_at = CURRENT_TIMESTAMP
-        `,
-      )
-      .bind(
-        record.id,
-        record.employeeId,
-        record.outletId,
-        record.shiftKey,
-        record.type,
-        record.time,
-        toWorkDate(record.time),
-        Number(record.lateMinutes) || 0,
-        Number(record.deduction) || 0,
-        record.status || "Tepat waktu",
-        record.faceStatus || "Wajah valid",
-        record.locationStatus || "Lokasi valid",
-        Number(record.antiSpoofScore) || 95,
-        record.facePhoto ?? null,
-        nullableNumber(record.dailyBaseSalary),
-        record.regionId ?? null,
-        record.regionName ?? null,
-        record.shiftStart ?? null,
-        record.shiftEnd ?? null,
-        record.attendanceNote ?? null,
-        nullableNumber(record.latitude),
-        nullableNumber(record.longitude),
-        nullableNumber(record.accuracy),
-        nullableNumber(record.distance),
-        nullableNumber(record.outletLatitude),
-        nullableNumber(record.outletLongitude),
-        record.deleted ? 1 : 0,
-      )
-      .run();
+export type AttendanceQuery = {
+  employeeId?: string;
+  fromWorkDate?: string;
+  includeDeleted?: boolean;
+  limit?: number;
+  outletId?: string;
+  toWorkDate?: string;
+};
+
+type AttendanceAdjustmentRow = {
+  created_at: string;
+  employee_id: string;
+  records_json: string;
+  work_date: string;
+};
+
+export async function listAttendanceRecords(query: AttendanceQuery = {}) {
+  await ensureAttendanceSchema();
+  const db = await getD1();
+  const conditions: string[] = [];
+  const bindings: unknown[] = [];
+  if (!query.includeDeleted) conditions.push("deleted = 0");
+  if (query.employeeId) {
+    conditions.push("employee_id = ?");
+    bindings.push(query.employeeId);
   }
+  if (query.outletId) {
+    conditions.push("outlet_id = ?");
+    bindings.push(query.outletId);
+  }
+  if (query.fromWorkDate) {
+    conditions.push("work_date >= ?");
+    bindings.push(query.fromWorkDate);
+  }
+  if (query.toWorkDate) {
+    conditions.push("work_date <= ?");
+    bindings.push(query.toWorkDate);
+  }
+  const limit = Math.min(Math.max(query.limit ?? 5_000, 1), 10_000);
+  const where = conditions.length ? `WHERE ${conditions.join(" AND ")}` : "";
+  const statement = db
+    .prepare(`SELECT * FROM attendance_records ${where} ORDER BY time DESC LIMIT ?`)
+    .bind(...bindings, limit);
+  const { results = [] } = await statement.all<AttendanceRow>();
+
+  const adjustmentConditions: string[] = [];
+  const adjustmentBindings: unknown[] = [];
+  if (query.employeeId) {
+    adjustmentConditions.push("employee_id = ?");
+    adjustmentBindings.push(query.employeeId);
+  }
+  if (query.fromWorkDate) {
+    adjustmentConditions.push("work_date >= ?");
+    adjustmentBindings.push(query.fromWorkDate);
+  }
+  if (query.toWorkDate) {
+    adjustmentConditions.push("work_date <= ?");
+    adjustmentBindings.push(query.toWorkDate);
+  }
+  const adjustmentWhere = adjustmentConditions.length
+    ? `WHERE ${adjustmentConditions.join(" AND ")}`
+    : "";
+  const { results: adjustmentRows = [] } = await db
+    .prepare(
+      `SELECT employee_id, work_date, records_json, created_at
+       FROM attendance_adjustments ${adjustmentWhere}
+       ORDER BY created_at ASC LIMIT 5000`,
+    )
+    .bind(...adjustmentBindings)
+    .all<AttendanceAdjustmentRow>();
+
+  const recordsByDay = new Map<string, ApiAttendanceRecord[]>();
+  for (const row of results) {
+    const record = mapAttendanceRow(row);
+    const key = `${record.employeeId}:${record.workDate}`;
+    recordsByDay.set(key, [...(recordsByDay.get(key) ?? []), record]);
+  }
+  for (const adjustment of adjustmentRows) {
+    try {
+      const records = JSON.parse(adjustment.records_json) as ApiAttendanceRecord[];
+      if (!Array.isArray(records)) continue;
+      recordsByDay.set(
+        `${adjustment.employee_id}:${adjustment.work_date}`,
+        records.map((record) => ({
+          ...record,
+          employeeId: adjustment.employee_id,
+          source: "admin-adjustment",
+          workDate: adjustment.work_date,
+        })),
+      );
+    } catch {
+      console.error(
+        JSON.stringify({
+          employeeId: adjustment.employee_id,
+          event: "invalid_attendance_adjustment",
+          workDate: adjustment.work_date,
+        }),
+      );
+    }
+  }
+
+  return [...recordsByDay.values()]
+    .flat()
+    .filter((record) => !query.outletId || record.outletId === query.outletId)
+    .sort(
+      (first, second) =>
+        new Date(second.time).getTime() - new Date(first.time).getTime(),
+    )
+    .slice(0, limit);
+}
+
+export type MobileAttendanceInsertResult =
+  | { kind: "created"; record: ApiAttendanceRecord }
+  | { kind: "duplicate"; record: ApiAttendanceRecord }
+  | { kind: "replay"; record: ApiAttendanceRecord };
+
+export async function insertMobileAttendanceRecord(
+  record: ApiAttendanceRecord & {
+    clientEventId: string;
+    deviceId: string;
+    receivedAt: string;
+    workDate: string;
+  },
+): Promise<MobileAttendanceInsertResult> {
+  await ensureAttendanceSchema();
+  const db = await getD1();
+  const inserted = await db
+    .prepare(`
+      INSERT INTO attendance_records (
+        id, employee_id, outlet_id, shift_key, type, time, work_date,
+        late_minutes, deduction, status, face_status, location_status,
+        biometric_status, captured_at, client_event_id, device_id, evidence_key,
+        anti_spoof_score, face_photo, daily_base_salary, region_id, region_name,
+        shift_start, shift_end, attendance_note, latitude, longitude, accuracy,
+        distance, outlet_latitude, outlet_longitude, received_at, source, deleted
+      ) VALUES (
+        ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+        ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+      )
+      ON CONFLICT DO NOTHING
+      RETURNING *
+    `)
+    .bind(
+      record.id,
+      record.employeeId,
+      record.outletId,
+      record.shiftKey,
+      record.type,
+      record.time,
+      record.workDate,
+      record.lateMinutes,
+      record.deduction,
+      record.status,
+      record.faceStatus,
+      record.locationStatus,
+      record.biometricStatus ?? "pending",
+      record.capturedAt ?? null,
+      record.clientEventId,
+      record.deviceId,
+      record.evidenceKey ?? null,
+      record.antiSpoofScore,
+      null,
+      nullableNumber(record.dailyBaseSalary),
+      record.regionId ?? null,
+      record.regionName ?? null,
+      record.shiftStart ?? null,
+      record.shiftEnd ?? null,
+      record.attendanceNote ?? null,
+      nullableNumber(record.latitude),
+      nullableNumber(record.longitude),
+      nullableNumber(record.accuracy),
+      nullableNumber(record.distance),
+      nullableNumber(record.outletLatitude),
+      nullableNumber(record.outletLongitude),
+      record.receivedAt,
+      "mobile",
+      0,
+    )
+    .first<AttendanceRow>();
+  if (inserted) return { kind: "created", record: mapAttendanceRow(inserted) };
+
+  const replay = await db
+    .prepare("SELECT * FROM attendance_records WHERE client_event_id = ?")
+    .bind(record.clientEventId)
+    .first<AttendanceRow>();
+  if (
+    replay &&
+    replay.employee_id === record.employeeId &&
+    replay.work_date === record.workDate &&
+    replay.type === record.type
+  ) {
+    return { kind: "replay", record: mapAttendanceRow(replay) };
+  }
+  const duplicate = await db
+    .prepare(
+      "SELECT * FROM attendance_records WHERE employee_id = ? AND work_date = ? AND type = ? AND source = 'mobile' AND deleted = 0 LIMIT 1",
+    )
+    .bind(record.employeeId, record.workDate, record.type)
+    .first<AttendanceRow>();
+  if (duplicate) return { kind: "duplicate", record: mapAttendanceRow(duplicate) };
+  throw new Error("Attendance insert failed without a persisted conflict row.");
+}
+
+export async function saveAttendanceAdjustment(input: {
+  actorAdminId: string;
+  employeeId: string;
+  reason: string;
+  records: ApiAttendanceRecord[];
+  requestId: string;
+  workDate: string;
+}) {
+  await ensureAttendanceSchema();
+  const db = await getD1();
+  const adjustmentId = crypto.randomUUID();
+  const records = input.records.map((record, index) => ({
+    ...record,
+    clientEventId: undefined,
+    evidenceKey: undefined,
+    facePhoto: undefined,
+    id: `adjustment-${adjustmentId}-${index + 1}`,
+    source: "admin-adjustment" as const,
+    workDate: input.workDate,
+  }));
+  await db
+    .prepare(`
+      INSERT INTO attendance_adjustments (
+        id, employee_id, work_date, records_json, reason, actor_admin_id, request_id
+      ) VALUES (?, ?, ?, ?, ?, ?, ?)
+    `)
+    .bind(
+      adjustmentId,
+      input.employeeId,
+      input.workDate,
+      JSON.stringify(records),
+      input.reason,
+      input.actorAdminId,
+      input.requestId,
+    )
+    .run();
+  return { adjustmentId, records };
+}
+
+export async function attendanceEvidenceReference(recordId: string) {
+  await ensureAttendanceSchema();
+  const db = await getD1();
+  return db
+    .prepare(
+      "SELECT employee_id, evidence_key, face_photo FROM attendance_records WHERE id = ? AND deleted = 0",
+    )
+    .bind(recordId)
+    .first<{ employee_id: string; evidence_key: string | null; face_photo: string | null }>();
 }

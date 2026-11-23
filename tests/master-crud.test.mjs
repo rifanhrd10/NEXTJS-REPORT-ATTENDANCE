@@ -1,0 +1,111 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { createHarness } from "./crud-harness.mjs";
+
+test("master data CRUD preserves values, credentials, and access boundaries", async t => {
+  const h = await createHarness();
+  t.after(() => h.db.close());
+  const save = body => h.api("/api/master", { cookie: h.adminCookie, body });
+  const read = () => h.api("/api/master", { cookie: h.adminCookie });
+
+  await t.test("regions create, update including zero salary, deactivate, and reactivate", async () => {
+    const region = { ...h.region, id: "crud-region-extra", code: "EXTRA", name: "Extra region" };
+    await save({ regions: [region] });
+    assert.equal((await read()).regions.find(r => r.id === region.id).dailyBaseSalary, 150000);
+    region.name = "Updated region";
+    region.dailyBaseSalary = 0;
+    await save({ regions: [region] });
+    assert.deepEqual((await read()).regions.find(r => r.id === region.id), region);
+    await save({ regions: [{ ...region, status: "Nonaktif" }] });
+    assert.equal((await read()).regions.find(r => r.id === region.id).status, "Nonaktif");
+    await save({ regions: [region] });
+    assert.equal((await read()).regions.find(r => r.id === region.id).status, "Aktif");
+  });
+
+  await t.test("outlets and shift snapshots create, update, deactivate, reactivate", async () => {
+    const outlet = { ...h.outlets[0], id: "crud-outlet-extra", name: "Extra outlet" };
+    await save({ outlets: [outlet] });
+    assert.equal((await read()).outlets.find(r => r.id === outlet.id).name, outlet.name);
+    outlet.shifts = { shift1: { name: "Overnight", start: "22:00", end: "06:00" }, shift2: { name: "Day", start: "08:00", end: "16:00" } };
+    outlet.timezone = "Asia/Makassar";
+    outlet.radius = 300;
+    await save({ outlets: [outlet] });
+    const stored = (await read()).outlets.find(r => r.id === outlet.id);
+    assert.deepEqual(stored.shifts, outlet.shifts);
+    assert.equal(stored.timezone, outlet.timezone);
+    assert.equal(stored.radius, 300);
+    await save({ outlets: [{ ...outlet, status: "Nonaktif" }] });
+    assert.equal((await read()).outlets.find(r => r.id === outlet.id).status, "Nonaktif");
+    await save({ outlets: [outlet] });
+    assert.equal((await read()).outlets.find(r => r.id === outlet.id).status, "Aktif");
+  });
+
+  await t.test("positions create, rename linked employees, and deactivate", async () => {
+    const position = { id: "crud-position-extra", name: "Cashier", status: "Aktif" };
+    await save({ positions: [position] });
+    await save({ employees: [{ ...h.employees[0], position: position.name }] });
+    position.name = "Senior Cashier";
+    await save({ positions: [position], employees: [{ ...h.employees[0], position: position.name }] });
+    const master = await read();
+    assert.equal(master.positions.find(r => r.id === position.id).name, position.name);
+    assert.equal(master.employees.find(r => r.id === h.employees[0].id).position, position.name);
+    await save({ positions: [{ ...position, status: "Nonaktif" }] });
+    assert.equal((await read()).positions.find(r => r.id === position.id).status, "Nonaktif");
+  });
+
+  await t.test("employee create, edit, PIN reset and deactivate revoke sessions", async () => {
+    const employee = { ...h.employees[0], id: "crud-employee-extra", code: "8199", name: "Extra employee" };
+    await save({ employees: [employee], employeePins: [{ employeeId: employee.id, pin: "819973" }] });
+    async function employeeLogin(pin, expected = 200) {
+      return h.api("/api/v1/mobile/auth/login", { body: { code: employee.code, pin, device: { id: "android:crud-extra-employee", platform: "android" } } }, expected);
+    }
+    const first = await employeeLogin("819973");
+    employee.name = "Updated employee";
+    employee.outletId = h.outlets[1].id;
+    employee.fallbackShiftKey = "shift2";
+    await save({ employees: [employee] });
+    const stored = (await read()).employees.find(r => r.id === employee.id);
+    assert.equal(stored.name, employee.name);
+    assert.equal(stored.outletId, employee.outletId);
+    assert.equal(stored.fallbackShiftKey, "shift2");
+    await save({ employeePins: [{ employeeId: employee.id, pin: "947361" }] });
+    await h.api("/api/v1/mobile/me", { headers: { authorization: `Bearer ${first.accessToken}` } }, 401);
+    await employeeLogin("819973", 401);
+    const second = await employeeLogin("947361");
+    await save({ employees: [{ ...employee, status: "Nonaktif" }] });
+    assert.equal((await read()).employees.find(r => r.id === employee.id).status, "Nonaktif");
+    await h.api("/api/v1/mobile/me", { headers: { authorization: `Bearer ${second.accessToken}` } }, 401);
+    await employeeLogin("947361", 401);
+  });
+
+  await t.test("admin create, username edit, password reset and deactivate", async () => {
+    const admin = { ...h.managers[0], id: "crud-admin-extra", username: "crud-extra", email: "extra@crud.test", role: "HR Admin", outletScope: "Semua outlet" };
+    await save({ admins: [admin], adminPasswords: [{ adminId: admin.id, password: "extra-password-2026" }] });
+    const cookie = await h.login(admin.username, "extra-password-2026");
+    await h.api("/api/master", { cookie, body: { admins: [{ ...admin, role: "Super Admin" }] } }, 403);
+    await h.api("/api/master", { cookie, body: { positions: [{ id: "hr-created", name: "HR Created", status: "Aktif" }] } });
+    admin.username = "crud-extra-updated";
+    admin.name = "Updated HR";
+    await save({ admins: [admin] });
+    await h.api("/api/admin/auth/login", { body: { username: "crud-extra", password: "extra-password-2026" } }, 401);
+    await h.login(admin.username, "extra-password-2026");
+    await save({ adminPasswords: [{ adminId: admin.id, password: "changed-password-2026" }] });
+    await h.api("/api/admin/auth/me", { cookie }, 401);
+    await h.api("/api/admin/auth/login", { body: { username: admin.username, password: "extra-password-2026" } }, 401);
+    const updatedCookie = await h.login(admin.username, "changed-password-2026");
+    await save({ admins: [{ ...admin, status: "Nonaktif" }] });
+    await h.api("/api/admin/auth/me", { cookie: updatedCookie }, 401);
+    await h.api("/api/admin/auth/login", { body: { username: admin.username, password: "changed-password-2026" } }, 401);
+  });
+
+  await t.test("duplicate keys and invalid references fail without partially saving master rows", async () => {
+    const response = await h.api("/api/master", { cookie: h.adminCookie, body: { regions: [{ ...h.region, id: "must-not-persist", code: "UNSAVED" }], employees: [{ ...h.employees[1], code: h.employees[0].code }] } }, 409);
+    assert.equal(response.code, "DUPLICATE_MASTER_FIELD");
+    assert.equal((await read()).regions.some(r => r.id === "must-not-persist"), false);
+    await h.api("/api/master", { cookie: h.adminCookie, body: { outlets: [{ ...h.outlets[0], regionId: "not-a-region" }] } }, 422);
+    assert.equal((await read()).outlets.find(r => r.id === h.outlets[0].id).regionId, h.region.id);
+    await h.api("/api/master", { cookie: h.managerCookies[0], body: { regions: [h.region] } }, 403);
+    const managerMaster = await h.api("/api/master", { cookie: h.managerCookies[0] });
+    assert.deepEqual(managerMaster.outlets.map(o => o.id), [h.outlets[0].id]);
+  });
+});

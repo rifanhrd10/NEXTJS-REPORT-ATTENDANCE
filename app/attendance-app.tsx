@@ -1499,18 +1499,8 @@ export function AttendanceApp({
         const nextRegions = regions.map((item) =>
           item.id === crudModal.id ? { ...item, status: "Nonaktif" as const } : item,
         );
-        const fallbackRegionId =
-          nextRegions.find((region) => region.status === "Aktif")?.id ??
-          regions.find((region) => region.id !== crudModal.id)?.id ??
-          "region-1";
-        const nextOutlets = outlets.map((outlet) =>
-          outlet.regionId === crudModal.id
-            ? { ...outlet, regionId: fallbackRegionId }
-            : outlet,
-        );
-        await pushAdminMasterToApi({ outlets: nextOutlets, regions: nextRegions });
+        await pushAdminMasterToApi({ regions: nextRegions });
         setRegions(nextRegions);
-        setOutlets(nextOutlets);
       }
       if (crudModal.entity === "position") {
         const nextPositions = positions.map((item) =>
@@ -1647,7 +1637,7 @@ export function AttendanceApp({
             <span className="admin-avatar" title={currentAdmin?.name}>{currentAdmin?.name.slice(0, 2).toUpperCase() ?? "AD"}</span>
           </div>
         </header>
-        {uiError ? <p className="form-error" role="alert">{uiError}</p> : null}
+        {uiError && !crudModal ? <p className="form-error" role="alert">{uiError}</p> : null}
 
         {visibleTab === "dashboard" ? (
           <Dashboard
@@ -1984,6 +1974,7 @@ export function AttendanceApp({
         <CrudModalShell
           title={crudModal.mode === "edit" ? "Edit karyawan" : "Tambah karyawan"}
           onClose={closeCrudModal}
+          error={uiError}
         >
           <form className="form-grid modal-form" onSubmit={saveEmployee}>
             <label>
@@ -2116,6 +2107,7 @@ export function AttendanceApp({
         <CrudModalShell
           title={crudModal.mode === "edit" ? "Edit outlet" : "Tambah outlet"}
           onClose={closeCrudModal}
+          error={uiError}
         >
           <form className="form-grid modal-form" onSubmit={saveOutlet}>
             <label>
@@ -2453,6 +2445,7 @@ export function AttendanceApp({
         <CrudModalShell
           title={crudModal.mode === "edit" ? "Edit wilayah" : "Tambah wilayah"}
           onClose={closeCrudModal}
+          error={uiError}
         >
           <form className="form-grid modal-form" onSubmit={saveRegion}>
             <label>
@@ -2515,6 +2508,7 @@ export function AttendanceApp({
         <CrudModalShell
           title={crudModal.mode === "edit" ? "Edit posisi" : "Tambah posisi"}
           onClose={closeCrudModal}
+          error={uiError}
         >
           <form className="form-grid modal-form" onSubmit={savePosition}>
             <label>
@@ -2558,6 +2552,7 @@ export function AttendanceApp({
         <CrudModalShell
           title={crudModal.mode === "edit" ? "Edit admin" : "Tambah admin"}
           onClose={closeCrudModal}
+          error={uiError}
         >
           <form className="form-grid modal-form" onSubmit={saveAdmin}>
             <label>
@@ -2670,7 +2665,7 @@ export function AttendanceApp({
       ) : null}
 
       {crudModal?.type === "attendance" ? (
-        <CrudModalShell title="Ajukan koreksi atau ketidakhadiran" onClose={closeCrudModal}>
+        <CrudModalShell title="Ajukan koreksi atau ketidakhadiran" onClose={closeCrudModal} error={uiError}>
           <form className="form-grid modal-form" onSubmit={saveAttendanceEdit}>
             <label>
               Jam masuk
@@ -2768,7 +2763,7 @@ export function AttendanceApp({
       ) : null}
 
       {crudModal?.type === "delete" ? (
-        <CrudModalShell title="Konfirmasi hapus data" onClose={closeCrudModal}>
+        <CrudModalShell title="Konfirmasi hapus data" onClose={closeCrudModal} error={uiError}>
           <div className="modal-confirm">
             <p>
               Hapus <strong>{crudModal.label}</strong>? Histori absensi tetap disimpan.
@@ -3406,10 +3401,12 @@ function CrudModalShell({
   title,
   children,
   onClose,
+  error,
 }: {
   title: string;
   children: React.ReactNode;
   onClose: () => void;
+  error?: string;
 }) {
   return (
     <div className="modal-backdrop" role="presentation">
@@ -3420,6 +3417,7 @@ function CrudModalShell({
             <UiIcon name="close" size={20} />
           </button>
         </div>
+        {error ? <p className="form-error" role="alert">{error}</p> : null}
         {children}
       </section>
     </div>

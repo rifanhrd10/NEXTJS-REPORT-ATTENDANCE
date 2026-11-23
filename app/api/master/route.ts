@@ -116,6 +116,18 @@ export async function POST(request: Request) {
         id,
       );
     }
+    if (error instanceof Error && error.message.includes("UNIQUE constraint failed:")) {
+      return handleApiError(
+        new ApiProblem(409, "DUPLICATE_MASTER_FIELD", "Kode, email, atau nama master sudah digunakan."),
+        id,
+      );
+    }
+    if (error instanceof Error && error.message.includes("FOREIGN KEY constraint failed")) {
+      return handleApiError(
+        new ApiProblem(422, "INVALID_MASTER_REFERENCE", "Wilayah, outlet, atau akun yang dirujuk tidak ditemukan."),
+        id,
+      );
+    }
     return handleApiError(error, id);
   }
 }

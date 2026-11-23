@@ -7,7 +7,7 @@ Payroll preserves the existing configurable regional daily-base-salary model for
 - **Scheduled** comes from the dated roster snapshot. Overnight shifts end on the next date when `end <= start`.
 - **Actual regular** is the overlap of the first check-in/latest check-out with the roster window, minus overlapping completed employee breaks.
 - **Payable regular** is actual regular, except an approved paid absence pays the scheduled minutes and an unpaid absence pays zero.
-- **Regular amount** is one configured daily rate when payable regular minutes are positive: employee override first, the check-in salary snapshot second, then the outlet region's configured daily base salary.
+- **Regular amount** is one configured daily rate when payable regular minutes are positive: employee override first, the check-in salary snapshot second, then the outlet region's configured daily base salary. Zero is a valid configured value at every level and is never replaced by a truthy fallback.
 - **Lateness policy** is versioned with each employee rate. Visible defaults preserve the previous policy: 10-minute grace, IDR 10,000 deduction after grace, and daily-pay forfeiture after 20 minutes. HR can change every value and can disable forfeiture. Each slip day records late minutes, forfeiture, and the explanation.
 - **Approved overtime** is the approved overtime window.
 - **Actual overtime** is the overlap of recorded attendance and that approved window.
@@ -22,18 +22,20 @@ All endpoints are private. Admin routes require an active admin cookie and resol
 
 ### `GET /api/operations/payroll?from=YYYY-MM-DD&to=YYYY-MM-DD&periodId=...`
 
-Returns `{ periods, overtime, rates, slips, employees, outlets }`. `slips` is populated when `periodId` is supplied. Overtime rows expose `approvedMinutes`, `actualMinutes`, and `payableMinutes` separately. Period summaries expose regular, overtime, deductions, immutable original net, signed adjustment total, and final net.
+Returns `{ periods, overtime, rates, slips, employees, outlets, preview? }`. When `periodId` selects an unlocked period, `preview` contains its current recomputation and `slips` remains empty; when it selects a locked period, `slips` contains immutable snapshots. A missing or out-of-scope selected period returns `404`. Overtime rows expose `approvedMinutes`, `actualMinutes`, and `payableMinutes` separately. Period summaries expose regular, overtime, deductions, immutable original net, signed adjustment total, and final net.
 
 ### `POST /api/operations/payroll`
 
 JSON actions:
 
-- `create-rate`: `{ action, employeeId, regularDailyRate?, overtimeHourlyRate, lateGraceMinutes?, lateDeduction?, forfeitAfterMinutes?: number|null, currency, effectiveFrom, effectiveTo? }` → `{ rateId }`. `regularDailyRate` is an optional override; omission preserves the regional daily rate. Omitted policy fields use the visible previous-policy defaults `10`, `10000`, and `20`; explicit `null` disables forfeiture. Rate windows for an employee may not overlap.
+- `create-rate`: `{ action, employeeId, regularDailyRate?, overtimeHourlyRate, lateGraceMinutes?, lateDeduction?, forfeitAfterMinutes?: number|null, currency, effectiveFrom, effectiveTo? }` → `{ rateId }`. `regularDailyRate` is an optional override; omission preserves the regional daily rate. Explicit zero values are preserved for the regular override, overtime rate, grace, and deduction; they are not replaced by defaults. Omitted policy fields use the visible previous-policy defaults `10`, `10000`, and `20`; explicit `null` disables forfeiture. Rate windows for an employee may not overlap.
 - `create-preview`: `{ action, outletId, dateFrom, dateTo }` → `{ preview }`. Preview includes slips and `missingRateEmployees`.
 - `refresh-preview`: `{ action, periodId }` → a newly computed preview while the period remains unlocked.
 - `lock`: `{ action, periodId }` → atomically creates immutable slip snapshots and employee/day locks. It rejects missing rates, pending overlapping overtime/workforce requests, overlapping locks, and lock races.
 - `decide-overtime`: `{ action, overtimeId, decision, approvedStart, approvedEnd, reason }`. Decision must win a guarded pending-row update. Approved hours may be narrowed but may not overlap roster hours.
 - `add-adjustment`: `{ action, slipId, amount, reason }` → `{ adjustmentId }`. `amount` is signed and non-zero. Adjustments never rewrite the original slip snapshot.
+
+Rates are versioned create/list records rather than mutable rows. Preview periods support create, list, and refresh only while unlocked. After `lock`, period and slip snapshots have no update/delete API and database triggers reject direct update/delete; corrections are append-only signed adjustments, which are immutable themselves.
 
 ### `GET /api/operations/payroll/export?periodId=...`
 

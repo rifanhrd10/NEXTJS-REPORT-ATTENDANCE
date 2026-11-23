@@ -400,6 +400,11 @@ export async function saveRosterAssignment(admin: AdminPrincipal, input: Omit<Ro
   const previous = input.id ? await db.prepare("SELECT * FROM roster_assignments WHERE id=?").bind(input.id).first<AssignmentRow>() : null;
   if (input.id && !previous) throw new ApiProblem(404, "ROSTER_NOT_FOUND", "Jadwal tidak ditemukan.");
   if (previous && !canAccess(admin, previous.outlet_id)) throw new ApiProblem(403, "OUTLET_FORBIDDEN", "Jadwal di luar cakupan admin.");
+  if (previous) {
+    const activeSwap = await db.prepare(`SELECT id FROM shift_swap_requests WHERE status IN ('pending_counterpart','accepted')
+      AND (requester_assignment_id=? OR counterpart_assignment_id=?) LIMIT 1`).bind(previous.id,previous.id).first();
+    if (activeSwap) throw new ApiProblem(409,"SWAP_PENDING","Jadwal memiliki permintaan pertukaran aktif.");
+  }
   await assertPayrollUnlocked(input.employeeId, input.workDate);
   if (previous && (previous.employee_id !== input.employeeId || previous.work_date !== input.workDate)) await assertPayrollUnlocked(previous.employee_id, previous.work_date);
   await ensureRosterPayrollGuards(db);
@@ -448,9 +453,31 @@ export async function listStaffingRequirements(outletId?: string) {
 export async function saveStaffingRequirement(admin: AdminPrincipal,input:{id?:string;outletId:string;shiftKey:"shift1"|"shift2";position:string;minimum:number}) {
   if(!canAccess(admin,input.outletId)) throw new ApiProblem(403,"OUTLET_FORBIDDEN","Outlet di luar cakupan admin.");
   if(!Number.isSafeInteger(input.minimum)||input.minimum<0||input.minimum>999) throw new ApiProblem(422,"INVALID_MINIMUM","Minimum harus bilangan 0–999.");
-  const position=input.position.trim()||"*"; await ensureRosterSchema(); const db=await getD1(); const id=input.id??crypto.randomUUID();
-  if(input.id) { const result=await db.prepare("UPDATE staffing_requirements SET outlet_id=?,shift_key=?,position=?,minimum=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(input.outletId,input.shiftKey,position,input.minimum,id).run(); if(!changed(result)) throw new ApiProblem(404,"REQUIREMENT_NOT_FOUND","Aturan minimum tidak ditemukan."); }
-  else await db.prepare("INSERT INTO staffing_requirements(id,outlet_id,shift_key,position,minimum,created_by_admin_id) VALUES(?,?,?,?,?,?)").bind(id,input.outletId,input.shiftKey,position,input.minimum,admin.id).run();
+  const position=input.position.trim()||"*"; await ensureRosterSchema(); const db=await getD1();
+  const previous=input.id
+    ? await db.prepare("SELECT outlet_id FROM staffing_requirements WHERE id=?").bind(input.id).first<{outlet_id:string}>()
+    : null;
+  if(input.id&&!previous) throw new ApiProblem(404,"REQUIREMENT_NOT_FOUND","Aturan minimum tidak ditemukan.");
+  if(previous&&!canAccess(admin,previous.outlet_id)) throw new ApiProblem(403,"OUTLET_FORBIDDEN","Aturan minimum di luar cakupan admin.");
+  const outlet=await db.prepare("SELECT id FROM outlets WHERE id=? AND status='Aktif'").bind(input.outletId).first();
+  if(!outlet) throw new ApiProblem(422,"OUTLET_INVALID","Outlet aktif tidak ditemukan.");
+  const id=input.id??crypto.randomUUID();
+  const duplicate=await db.prepare("SELECT id FROM staffing_requirements WHERE outlet_id=? AND shift_key=? AND position=? AND id<>?")
+    .bind(input.outletId,input.shiftKey,position,id).first();
+  if(duplicate) throw new ApiProblem(409,"REQUIREMENT_CONFLICT","Aturan minimum untuk outlet, shift, dan posisi tersebut sudah ada.");
+  try {
+    if(input.id) {
+      const result=await db.prepare("UPDATE staffing_requirements SET outlet_id=?,shift_key=?,position=?,minimum=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(input.outletId,input.shiftKey,position,input.minimum,id).run();
+      if(!changed(result)) throw new ApiProblem(404,"REQUIREMENT_NOT_FOUND","Aturan minimum tidak ditemukan.");
+    }
+    else await db.prepare("INSERT INTO staffing_requirements(id,outlet_id,shift_key,position,minimum,created_by_admin_id) VALUES(?,?,?,?,?,?)").bind(id,input.outletId,input.shiftKey,position,input.minimum,admin.id).run();
+  } catch(error) {
+    const message=error instanceof Error?error.message:String(error);
+    if(message.includes("UNIQUE constraint failed")||message.includes("staffing_requirement_scope_uidx")) {
+      throw new ApiProblem(409,"REQUIREMENT_CONFLICT","Aturan minimum untuk outlet, shift, dan posisi tersebut sudah ada.");
+    }
+    throw error;
+  }
   return {id,outletId:input.outletId,shiftKey:input.shiftKey,position,minimum:input.minimum};
 }
 export async function deleteStaffingRequirement(admin:AdminPrincipal,id:string) { await ensureRosterSchema(); const db=await getD1(); const row=await db.prepare("SELECT outlet_id FROM staffing_requirements WHERE id=?").bind(id).first<{outlet_id:string}>(); if(!row) throw new ApiProblem(404,"REQUIREMENT_NOT_FOUND","Aturan minimum tidak ditemukan."); if(!canAccess(admin,row.outlet_id)) throw new ApiProblem(403,"OUTLET_FORBIDDEN","Outlet di luar cakupan admin."); await db.prepare("DELETE FROM staffing_requirements WHERE id=?").bind(id).run(); }

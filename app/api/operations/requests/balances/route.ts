@@ -21,7 +21,7 @@ export async function GET(request: Request) {
     if (!employee) throw new ApiProblem(404, "EMPLOYEE_NOT_FOUND", "Karyawan tidak ditemukan.");
     const asOf = dateKeyField(url.searchParams.get("asOf") ?? new Date().toISOString().slice(0, 10), "asOf");
     if (!(await adminCanManageWorkforceOutlet(admin, employee.outletId, new Date().toISOString().slice(0, 10)))) {
-      return apiJson({ error: { code: "OUTLET_FORBIDDEN", message: "Karyawan di luar cakupan admin." }, ok: false }, { requestId: id, status: 403 });
+      throw new ApiProblem(403, "OUTLET_FORBIDDEN", "Karyawan di luar cakupan admin.");
     }
     return apiJson({ balances: await listWorkforceBalances(employeeId, asOf), ok: true }, { requestId: id });
   } catch (error) {

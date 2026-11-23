@@ -135,6 +135,13 @@ npm test
 npm audit
 ```
 
+`npm test` builds the Worker and runs isolated API integration tests with
+in-memory D1/R2. CRUD coverage includes master data, dated rosters, staffing,
+leave approvals, private attachments, overtime, and locked payroll workflows.
+Master-data deletion is deactivation: historical references are preserved.
+Changes to multiple master tables are committed in one D1 batch, so a duplicate
+or invalid reference cannot leave half of the submitted master rows saved.
+
 Both production and development dependency trees must remain at zero known vulnerabilities. The `esbuild` override keeps Drizzle Kit's legacy loader on the current patched compiler; verify `npm run db:generate` whenever that override changes.
 
 Mobile API contract: `docs/mobile-attendance-api.md`. Machine-readable contract: `docs/openapi.yaml`.

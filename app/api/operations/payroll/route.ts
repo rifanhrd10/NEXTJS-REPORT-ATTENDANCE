@@ -49,17 +49,21 @@ export async function GET(request: Request) {
     const periodId = url.searchParams.get("periodId")?.trim() || undefined;
     const master = await listAdminMasterData();
     const outletIds = await scopedOutletIds(admin);
-    const [periods, overtime, rates, slips] = await Promise.all([
-      listPayrollPeriods({ from, to, outletIds }),
+    const periods = await listPayrollPeriods({ from, to, outletIds });
+    let selectedPeriod = periodId ? periods.find((period) => period.id === periodId) : undefined;
+    if (periodId && !selectedPeriod) selectedPeriod = (await listPayrollPeriods({ outletIds })).find((period) => period.id === periodId);
+    if (periodId && !selectedPeriod) throw new ApiProblem(404, "PAYROLL_PERIOD_NOT_FOUND", "Periode payroll tidak ditemukan dalam scope admin.");
+    const [overtime, rates, slips, preview] = await Promise.all([
       listOvertimeEntries({ from, to, outletIds }),
       listPayrollRates(),
-      periodId ? listPayrollSlips({ periodId, outletIds }) : Promise.resolve([]),
+      selectedPeriod?.status === "locked" ? listPayrollSlips({ periodId, outletIds }) : Promise.resolve([]),
+      selectedPeriod?.status === "preview" ? previewPayrollPeriod(selectedPeriod.id) : Promise.resolve(null),
     ]);
     const employees = master.employees
       .filter((employee) => !outletIds || outletIds.includes(employee.outletId))
       .map(({ id: employeeId, code, name, outletId, position, status }) => ({ employeeId, code, name, outletId, position, status }));
     const scopedEmployeeIds = new Set(employees.map((employee) => employee.employeeId));
-    return apiJson({ ok: true, from, to, periods, overtime, rates: rates.filter((rate) => scopedEmployeeIds.has(rate.employeeId)), slips, employees, outlets: master.outlets.filter((outlet) => !outletIds || outletIds.includes(outlet.id)) }, { requestId: id });
+    return apiJson({ ok: true, from, to, periods, overtime, rates: rates.filter((rate) => scopedEmployeeIds.has(rate.employeeId)), slips, employees, outlets: master.outlets.filter((outlet) => !outletIds || outletIds.includes(outlet.id)), ...(preview ? { preview } : {}) }, { requestId: id });
   } catch (error) { return handleApiError(error, id); }
 }
 

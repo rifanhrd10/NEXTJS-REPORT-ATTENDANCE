@@ -34,7 +34,7 @@ Body adalah object JSON dengan salah satu aksi:
 
 - `assignment.save`: `{action,id?,employeeId,outletId,workDate,shiftKey,kind,start,end,reason}`. `id` kosong membuat jadwal baru.
 - `assignment.delete`: `{action,id,reason}`.
-- `requirement.save`: `{action,id?,outletId,shiftKey,position,minimum}`.
+- `requirement.save`: `{action,id?,outletId,shiftKey,position,minimum}`. `id` kosong membuat aturan baru; `id` yang ada memperbarui aturan yang sama. Kombinasi outlet, shift, dan posisi harus unik.
 - `requirement.delete`: `{action,id}`.
 - `swap.approve`: `{action,swapId,reason?}`.
 - `swap.reject`: `{action,swapId,reason?}`.
@@ -56,6 +56,8 @@ Query: `from`, `to`. Response berisi `viewerEmployeeId`, jadwal sendiri pada `as
 
 Status swap: `pending_counterpart`, `accepted`, `approved`, `rejected`, `cancelled`.
 
+Jadwal yang terlibat dalam permintaan berstatus `pending_counterpart` atau `accepted` tidak dapat diubah maupun dihapus. Status terminal (`approved`, `rejected`, `cancelled`) tidak dapat ditransisikan lagi dan permintaan pertukaran tidak memiliki operasi hapus.
+
 ## Kode konflik utama
 
 - `APPROVED_ABSENCE`: jadwal kerja bertepatan dengan ketidakhadiran disetujui.
@@ -63,9 +65,12 @@ Status swap: `pending_counterpart`, `accepted`, `approved`, `rejected`, `cancell
 - `PAYROLL_LOCKED`: payroll tanggal terkait telah dikunci.
 - `ATTENDANCE_EXISTS`: check-in mobile sudah tercatat; gunakan alur koreksi.
 - `SWAP_STALE`: jadwal/permintaan berubah selama proses.
+- `ROSTER_CONFLICT`: karyawan sudah memiliki jadwal pada tanggal tersebut.
+- `REQUIREMENT_CONFLICT`: aturan minimum untuk kombinasi outlet, shift, dan posisi sudah ada.
+- `SWAP_PENDING`: salah satu jadwal sedang terlibat pertukaran aktif.
 - `STAFFING_MINIMUM`: persetujuan ketidakhadiran menurunkan staf di bawah minimum.
 - `ROSTER_CHANGED`: snapshot roster berubah sebelum insert check-in selesai.
 
 ## Ekspor integrasi
 
-`db/roster-store.ts` mengekspor `ensureRosterSchema`, `listRosterAssignments`, `getRosterAssignment`, `listStaffingCoverage`, dan `assertStaffingAllowsAbsence`. Panel publik adalah `RosterAdminPanel` dan `RosterEmployeePanel`, keduanya tanpa props wajib.
+`db/roster-store.ts` mengekspor `ensureRosterSchema`, `listRosterAssignments`, `getRosterAssignment`, `listStaffingCoverage`, dan `assertStaffingAllowsAbsence`. Panel publik `RosterAdminPanel` memerlukan prop `today` berformat `YYYY-MM-DD`; `RosterEmployeePanel` tidak memiliki prop wajib.

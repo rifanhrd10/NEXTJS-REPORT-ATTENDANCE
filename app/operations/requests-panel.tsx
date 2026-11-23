@@ -87,12 +87,12 @@ export function RequestsAdminPanel({ initialDate }: { initialDate: string }) {
   }
   async function grantBalance(event:FormEvent) {
     event.preventDefault(); setError("");
-    try { await jsonRequest("/api/operations/requests/balances",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({...grant,days:Number(grant.days)})}); setMessage("Saldo bertanggal ditambahkan."); }
+    try { await jsonRequest("/api/operations/requests/balances",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({...grant,days:Number(grant.days)})}); await loadAdminBalances(grant.employeeId); setMessage("Saldo bertanggal ditambahkan."); }
     catch(value) { setError(value instanceof Error?value.message:"Gagal menambah saldo."); }
   }
   async function addDelegation(event:FormEvent) {
     event.preventDefault(); setError("");
-    try { await jsonRequest("/api/operations/requests/delegations",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"create",...delegation})}); setMessage("Delegasi approver ditambahkan."); }
+    try { await jsonRequest("/api/operations/requests/delegations",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"create",...delegation})}); await load(); setMessage("Delegasi approver ditambahkan."); }
     catch(value) { setError(value instanceof Error?value.message:"Gagal menambah delegasi."); }
   }
   async function loadAdminBalances(employeeId:string) {

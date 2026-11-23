@@ -40,7 +40,7 @@ export function PayrollAdminPanel({ today }: { today: string }) {
   const [adjustment, setAdjustment] = useState({ slipId: "", amount: "", reason: "" });
 
   const load = useCallback((periodId = selectedPeriod) => fetch(`/api/operations/payroll?from=${from}&to=${to}${periodId ? `&periodId=${encodeURIComponent(periodId)}` : ""}`, { credentials: "include" })
-    .then(json).then((payload) => { setData(payload as unknown as AdminData); setError(""); })
+    .then(json).then((payload) => { setData(payload as unknown as AdminData); if (periodId) setPreview((payload.preview as Preview | undefined) ?? null); setError(""); })
     .catch((reason) => { setError(reason instanceof Error ? reason.message : "Data payroll gagal dimuat."); })
     .finally(() => setLoading(false)), [from, to, selectedPeriod]);
   useEffect(() => { void load(); }, [load]);
@@ -74,7 +74,11 @@ export function PayrollAdminPanel({ today }: { today: string }) {
     try { await mutate({ action: "add-adjustment", slipId: adjustment.slipId, amount: Number(adjustment.amount), reason: adjustment.reason }); setAdjustment({ slipId: "", amount: "", reason: "" }); await load(selectedPeriod); } catch {}
   }
 
-  const latestRate = useMemo(() => new Map(data.rates.map((rate) => [rate.employeeId, rate])), [data.rates]);
+  const latestRate = useMemo(() => data.rates.reduce((rates, rate) => {
+    const current = rates.get(rate.employeeId);
+    if (!current || current.effectiveFrom < rate.effectiveFrom) rates.set(rate.employeeId, rate);
+    return rates;
+  }, new Map<string, Rate>()), [data.rates]);
   return <section className="payroll-panel" aria-label="Payroll dan lembur">
     <div className="section-toolbar"><div className="payroll-filter"><label>Dari<input type="date" value={from} onChange={(event) => setFrom(event.target.value)} aria-label="Dari tanggal"/></label><label>Sampai<input type="date" value={to} onChange={(event) => setTo(event.target.value)} aria-label="Sampai tanggal"/></label><button type="button" className="secondary-button payroll-icon-button" onClick={() => void load()} disabled={loading}><UiIcon name="refresh" size={16}/>Perbarui</button></div></div>
     {error && <p className="form-error" role="alert">{error}</p>}{loading && <p className="payroll-state" role="status">Memuat payroll…</p>}
@@ -111,8 +115,8 @@ export function PayrollEmployeePanel() {
   const [form, setForm] = useState({ workDate: today, start: "", end: "", reason: "" });
   const load = useCallback(() => mobileFetch(`/api/v1/mobile/payroll?from=${monthStart}&to=${today}`).then(json).then((payload) => { setData(payload as unknown as EmployeeData); setError(""); }).catch((reason) => { setError(reason instanceof Error ? reason.message : "Data payroll gagal dimuat."); }).finally(() => setLoading(false)), []);
   useEffect(() => { void load(); }, [load]);
-  async function action(body: Record<string, unknown>) { setBusy(true); setError(""); try { await json(await mobileFetch("/api/v1/mobile/payroll", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })); await load(); } catch (reason) { setError(reason instanceof Error ? reason.message : "Aksi gagal."); } finally { setBusy(false); } }
-  async function requestOvertime(event: FormEvent) { event.preventDefault(); await action({ action: "request-overtime", ...form }); setForm({ workDate: today, start: "", end: "", reason: "" }); }
+  async function action(body: Record<string, unknown>) { setBusy(true); setError(""); try { await json(await mobileFetch("/api/v1/mobile/payroll", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })); await load(); return true; } catch (reason) { setError(reason instanceof Error ? reason.message : "Aksi gagal."); return false; } finally { setBusy(false); } }
+  async function requestOvertime(event: FormEvent) { event.preventDefault(); if (await action({ action: "request-overtime", ...form })) setForm({ workDate: today, start: "", end: "", reason: "" }); }
   return <section className="payroll-panel payroll-employee" aria-labelledby="payroll-employee-title"><div className="section-toolbar"><h2 className="section-heading" id="payroll-employee-title">Payroll</h2><button type="button" className="secondary-button payroll-icon-button" onClick={() => void load()} disabled={loading}><UiIcon name="refresh" size={16}/>Perbarui</button></div>{error && <p className="form-error" role="alert">{error}</p>}{loading && <p className="payroll-state" role="status">Memuat payroll…</p>}
     <div className="payroll-metrics" aria-label="Ringkasan payroll saya"><article><span><UiIcon name="coffee" size={18}/></span><div><small>Istirahat</small><strong className="payroll-metric-text">{data.openBreak?"Aktif":"Tidak aktif"}</strong></div></article><article><span><UiIcon name="clock" size={18}/></span><div><small>Lembur menunggu</small><strong>{data.overtime.filter((item)=>item.status==="pending").length}</strong></div></article><article><span><UiIcon name="file" size={18}/></span><div><small>Slip terkunci</small><strong>{data.slips.length}</strong></div></article></div>
     <section className="payroll-card"><div className="payroll-heading"><div><h4>Istirahat</h4><p>{data.openBreak ? `Dimulai ${new Date(data.openBreak.startedAt).toLocaleTimeString("id-ID")} · ${data.openBreak.workDate}` : "Tidak ada istirahat aktif."}</p></div><button type="button" className={data.openBreak ? "danger-button" : "primary-button"} disabled={busy} onClick={() => void action({ action: data.openBreak ? "end-break" : "start-break" })}>{data.openBreak ? "Akhiri istirahat" : "Mulai istirahat"}</button></div><p className="payroll-warning">Istirahat mengurangi jam yang dibayar. Akhiri istirahat sebelum check-out.</p></section>

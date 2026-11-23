@@ -38,9 +38,10 @@ export async function GET(request: Request) {
     const to = dateKeyField(url.searchParams.get("to") ?? range.to, "to");
     const rawStatus = url.searchParams.get("status") || undefined;
     const status = rawStatus ? enumField({ status: rawStatus }, "status", STATUSES) : undefined;
+    const today = new Date().toISOString().slice(0, 10);
     const [requests, balances, correctionOptions] = await Promise.all([
       listWorkforceRequests({ employeeId: principal.employee.id, from, status: status as RequestStatus | undefined, to }),
-      listWorkforceBalances(principal.employee.id),
+      listWorkforceBalances(principal.employee.id, today),
       listEmployeeCorrectionOptions(principal.employee.id, from, to),
     ]);
     return apiJson({ balances, correctionOptions, from, ok: true, pendingCount: requests.filter((item) => item.status === "pending").length, requests, to }, { requestId: id });

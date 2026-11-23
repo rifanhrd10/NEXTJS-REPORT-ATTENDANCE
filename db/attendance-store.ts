@@ -1,4 +1,5 @@
 import { getD1 } from "./runtime";
+import type { D1PreparedStatementLike } from "./runtime";
 
 export type ApiShiftKey = "shift1" | "shift2";
 export type ApiAttendanceType = "Masuk" | "Pulang" | "Izin" | "Cuti";
@@ -717,14 +718,14 @@ export async function listOutlets() {
   return results.map(mapOutletRow);
 }
 
-export async function upsertOutlets(outlets: ApiOutlet[], ensureSchema = true) {
+export async function upsertOutlets(outlets: ApiOutlet[], ensureSchema = true, statements?: D1PreparedStatementLike[]) {
   if (ensureSchema) await ensureAttendanceSchema();
   const db = await getD1();
 
   for (const outlet of outlets) {
     if (!outlet?.id) continue;
     const values = outletToRowValues(outlet);
-    await db
+    const statement = db
       .prepare(
         `
           INSERT INTO outlets (
@@ -770,8 +771,9 @@ export async function upsertOutlets(outlets: ApiOutlet[], ensureSchema = true) {
         values.shift2.start,
         values.shift2.end,
         values.shiftDetectionWindowMinutes,
-      )
-      .run();
+      );
+    if (statements) statements.push(statement);
+    else await statement.run();
   }
 }
 
@@ -802,13 +804,13 @@ export async function listAdminMasterData(): Promise<AdminMasterData> {
   };
 }
 
-export async function upsertRegions(regions: ApiRegion[], ensureSchema = true) {
+export async function upsertRegions(regions: ApiRegion[], ensureSchema = true, statements?: D1PreparedStatementLike[]) {
   if (ensureSchema) await ensureAttendanceSchema();
   const db = await getD1();
 
   for (const region of regions) {
     if (!region?.id) continue;
-    await db
+    const statement = db
       .prepare(
         `
           INSERT INTO regions (id, code, name, daily_base_salary, status, updated_at)
@@ -825,23 +827,25 @@ export async function upsertRegions(regions: ApiRegion[], ensureSchema = true) {
         region.id,
         region.code,
         region.name,
-        Number(region.dailyBaseSalary) || 125000,
+        region.dailyBaseSalary,
         region.status === "Nonaktif" ? "Nonaktif" : "Aktif",
-      )
-      .run();
+      );
+    if (statements) statements.push(statement);
+    else await statement.run();
   }
 }
 
 export async function upsertPositions(
   positions: ApiPosition[],
   ensureSchema = true,
+  statements?: D1PreparedStatementLike[],
 ) {
   if (ensureSchema) await ensureAttendanceSchema();
   const db = await getD1();
 
   for (const position of positions) {
     if (!position?.id) continue;
-    await db
+    const statement = db
       .prepare(
         `
           INSERT INTO positions (id, name, status, updated_at)
@@ -856,21 +860,23 @@ export async function upsertPositions(
         position.id,
         position.name,
         position.status === "Nonaktif" ? "Nonaktif" : "Aktif",
-      )
-      .run();
+      );
+    if (statements) statements.push(statement);
+    else await statement.run();
   }
 }
 
 export async function upsertEmployees(
   employees: ApiEmployee[],
   ensureSchema = true,
+  statements?: D1PreparedStatementLike[],
 ) {
   if (ensureSchema) await ensureAttendanceSchema();
   const db = await getD1();
 
   for (const employee of employees) {
     if (!employee?.id) continue;
-    await db
+    const statement = db
       .prepare(
         `
           INSERT INTO employees (
@@ -900,18 +906,19 @@ export async function upsertEmployees(
         employee.position,
         employee.status,
         employee.faceEnrollment,
-      )
-      .run();
+      );
+    if (statements) statements.push(statement);
+    else await statement.run();
   }
 }
 
-export async function upsertAdmins(admins: ApiAdmin[], ensureSchema = true) {
+export async function upsertAdmins(admins: ApiAdmin[], ensureSchema = true, statements?: D1PreparedStatementLike[]) {
   if (ensureSchema) await ensureAttendanceSchema();
   const db = await getD1();
 
   for (const admin of admins) {
     if (!admin?.id) continue;
-    await db
+    const statement = db
       .prepare(
         `
           INSERT INTO admins (
@@ -936,8 +943,9 @@ export async function upsertAdmins(admins: ApiAdmin[], ensureSchema = true) {
         admin.role,
         admin.outletScope,
         admin.status,
-      )
-      .run();
+      );
+    if (statements) statements.push(statement);
+    else await statement.run();
   }
 }
 
@@ -955,11 +963,13 @@ export async function saveAdminMasterData({
   regions?: ApiRegion[];
 }) {
   await ensureAttendanceSchema();
-  if (regions) await upsertRegions(regions, false);
-  if (outlets) await upsertOutlets(outlets, false);
-  if (positions) await upsertPositions(positions, false);
-  if (employees) await upsertEmployees(employees, false);
-  if (admins) await upsertAdmins(admins, false);
+  const statements: D1PreparedStatementLike[] = [];
+  if (regions) await upsertRegions(regions, false, statements);
+  if (outlets) await upsertOutlets(outlets, false, statements);
+  if (positions) await upsertPositions(positions, false, statements);
+  if (employees) await upsertEmployees(employees, false, statements);
+  if (admins) await upsertAdmins(admins, false, statements);
+  if (statements.length) await (await getD1()).batch(statements);
 }
 
 

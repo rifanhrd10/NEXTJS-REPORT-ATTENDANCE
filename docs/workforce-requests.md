@@ -14,6 +14,7 @@ Fitur ini menangani cuti, izin, sakit, dan koreksi absensi. Semua tanggal menggu
 - Approval membuat token sumber dari roster seluruh staf outlet terkait, requirements, posisi/status employee, absence, attendance, dan adjustment. Claim batch hanya tersimpan bila token masih sama; perubahan konkuren membatalkan seluruh batch dengan `APPROVAL_SOURCE_STALE`.
 - Pembuat admin tidak dapat menyetujui permohonannya sendiri (`SELF_APPROVAL_FORBIDDEN`). Delegasi memiliki principal, delegate, outlet, dan rentang tanggal. Outlet Manager hanya melihat outlet sendiri atau delegasi aktif.
 - Lampiran privat disimpan di binding R2 `EVIDENCE`. Hanya PDF/JPEG/PNG, maksimal 10 MiB, dan hanya requester atau approver berscope yang dapat membaca.
+- Permohonan tidak memiliki operasi hapus: permohonan `pending` dibatalkan agar jejak audit tetap utuh, sedangkan keputusan dan adjustment koreksi bersifat immutable. Hanya lampiran permohonan `pending` yang dapat dihapus.
 
 ## Admin requests
 
@@ -66,7 +67,7 @@ Respons 201: `{"ok":true,"grantId":"uuid"}`.
 
 ## Mobile
 
-- `GET /api/v1/mobile/requests?from=...&to=...&status=...` → `{"ok":true,"from":"...","to":"...","pendingCount":0,"requests":[],"balances":[],"correctionOptions":[]}`. `correctionOptions` hanya memuat roster kerja milik employee, termasuk outlet, shift, jam snapshot, dan timezone.
+- `GET /api/v1/mobile/requests?from=...&to=...&status=...` → `{"ok":true,"from":"...","to":"...","pendingCount":0,"requests":[],"balances":[],"correctionOptions":[]}`. `balances` hanya memuat grant aktif pada tanggal server. `correctionOptions` hanya memuat roster kerja milik employee, termasuk outlet, shift, jam snapshot, dan timezone.
 - Buat (201): `POST /api/v1/mobile/requests` body `{"action":"create","kind":"sick","startDate":"2026-11-23","endDate":"2026-11-24","reason":"Pemulihan sesuai surat dokter"}`.
 - Koreksi employee menggunakan `kind: "correction"`, satu tanggal, dan `records` Masuk/Pulang seperti endpoint admin. Server mempertahankan counterpart efektif bila hanya satu record diubah, lalu menghitung ulang seluruh nilai finansial.
 - Batalkan pending: body `{"action":"cancel","requestId":"uuid"}`.

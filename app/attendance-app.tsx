@@ -69,6 +69,7 @@ type Admin = {
   id: string;
   name: string;
   email: string;
+  username: string;
   role: AdminRole;
   outletScope: string;
   status: "Aktif" | "Nonaktif";
@@ -206,6 +207,7 @@ const emptyEmployee: Omit<Employee, "id"> = {
 const emptyAdmin: Omit<Admin, "id"> = {
   name: "",
   email: "",
+  username: "",
   role: "HR Admin",
   outletScope: "Semua outlet",
   status: "Aktif",
@@ -805,7 +807,7 @@ export function AttendanceApp({
   const [authReady, setAuthReady] = useState(false);
   const [currentAdmin, setCurrentAdmin] = useState<Admin | null>(null);
   const [activeTab, setActiveTab] = useState<AdminTabId>(initialActiveTab);
-  const [loginEmail, setLoginEmail] = useState("");
+  const [loginUsername, setLoginUsername] = useState("");
   const [loginPassword, setLoginPassword] = useState("");
   const [loginError, setLoginError] = useState("");
   const [uiError, setUiError] = useState("");
@@ -1046,7 +1048,7 @@ export function AttendanceApp({
     setUiError("");
     try {
       const payload = await adminApiRequest<AdminAuthPayload>("/api/admin/auth/login", {
-        body: JSON.stringify({ email: loginEmail, password: loginPassword }),
+        body: JSON.stringify({ username: loginUsername, password: loginPassword }),
         headers: { "Content-Type": "application/json" },
         method: "POST",
       });
@@ -1179,19 +1181,17 @@ export function AttendanceApp({
       setUiError("Password admin baru minimal 12 karakter.");
       return;
     }
-    const nextAdmins = editingAdmin
-      ? admins.map((item) =>
-          item.id === editingAdmin ? { ...adminDraft, id: editingAdmin } : item,
-        )
-      : [{ ...adminDraft, id: adminId }, ...admins];
+    const admin = { ...adminDraft, id: adminId, username: adminDraft.username.trim().toLowerCase() };
     try {
       await pushAdminMasterToApi({
-        admins: nextAdmins,
+        admins: [admin],
         ...(adminPasswordDraft
           ? { adminPasswords: [{ adminId, password: adminPasswordDraft }] }
           : {}),
       });
-      setAdmins(nextAdmins);
+      setAdmins(editingAdmin
+        ? admins.map((item) => (item.id === editingAdmin ? admin : item))
+        : [admin, ...admins]);
       setEditingAdmin(null);
       setAdminDraft(emptyAdmin);
       setAdminPasswordDraft("");
@@ -1760,12 +1760,13 @@ export function AttendanceApp({
           </div>
           <form className="login-form" onSubmit={handleLogin}>
             <label>
-              Email admin
+              Username
               <input
-                value={loginEmail}
-                onChange={(event) => setLoginEmail(event.target.value)}
-                type="email"
+                value={loginUsername}
+                onChange={(event) => setLoginUsername(event.target.value)}
+                autoCapitalize="none"
                 autoComplete="username"
+                maxLength={64}
                 required
               />
             </label>
@@ -2179,7 +2180,7 @@ export function AttendanceApp({
                       <tr key={admin.id}>
                         <td>
                           <strong>{admin.name}</strong>
-                          <small>{admin.email}</small>
+                          <small>{admin.username}</small>
                         </td>
                         <td>{admin.role}</td>
                         <td>{admin.outletScope}</td>
@@ -2816,6 +2817,18 @@ export function AttendanceApp({
                 value={adminDraft.name}
                 onChange={(event) =>
                   setAdminDraft({ ...adminDraft, name: event.target.value })
+                }
+              />
+            </label>
+            <label>
+              Username
+              <input
+                autoCapitalize="none"
+                maxLength={64}
+                required
+                value={adminDraft.username}
+                onChange={(event) =>
+                  setAdminDraft({ ...adminDraft, username: event.target.value })
                 }
               />
             </label>

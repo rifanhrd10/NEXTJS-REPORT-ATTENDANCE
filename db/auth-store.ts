@@ -2,7 +2,7 @@ import { ensureAttendanceSchema } from "./attendance-store";
 import type { ApiAdmin, ApiEmployee } from "./attendance-store";
 import { getD1, getEnvString } from "./runtime";
 
-export type AdminPrincipal = Pick<ApiAdmin, "email" | "id" | "name" | "outletScope" | "role">;
+export type AdminPrincipal = Pick<ApiAdmin, "email" | "id" | "name" | "outletScope" | "role" | "username">;
 export type MobilePrincipal = {
   deviceId: string;
   platform: "android" | "ios" | "web";
@@ -17,6 +17,7 @@ type AdminRow = {
   outlet_scope: string;
   role: ApiAdmin["role"];
   status: ApiAdmin["status"];
+  username: string;
 };
 
 type AdminSessionRow = AdminRow & {
@@ -220,6 +221,7 @@ function mapAdmin(row: AdminRow): AdminPrincipal {
     name: row.name,
     outletScope: row.outlet_scope,
     role: row.role,
+    username: row.username,
   };
 }
 
@@ -302,12 +304,12 @@ export async function clearRateLimit(key: string) {
   await db.prepare("DELETE FROM auth_rate_limits WHERE key = ?").bind(key).run();
 }
 
-export async function authenticateAdminCredentials(email: string, password: string) {
+export async function authenticateAdminCredentials(username: string, password: string) {
   await ensureAuthSchema();
   const db = await getD1();
   const admin = await db
-    .prepare("SELECT * FROM admins WHERE lower(email) = lower(?) AND status = 'Aktif'")
-    .bind(email)
+    .prepare("SELECT * FROM admins WHERE username = ? AND status = 'Aktif'")
+    .bind(username)
     .first<AdminRow>();
   if (!admin) return null;
 
@@ -320,9 +322,9 @@ export async function authenticateAdminCredentials(email: string, password: stri
   }
 
   if (credential) return null;
-  const bootstrapEmail = (await getEnvString("ADMIN_BOOTSTRAP_EMAIL")) ?? "admin@attendance.local";
+  const bootstrapUsername = await getEnvString("ADMIN_BOOTSTRAP_USERNAME");
   const bootstrapPassword = await getEnvString("ADMIN_BOOTSTRAP_PASSWORD");
-  if (!bootstrapPassword || admin.email.toLowerCase() !== bootstrapEmail.toLowerCase()) return null;
+  if (!bootstrapPassword || admin.username !== bootstrapUsername?.toLowerCase()) return null;
 
   const supplied = new TextEncoder().encode(password);
   const expected = new TextEncoder().encode(bootstrapPassword);

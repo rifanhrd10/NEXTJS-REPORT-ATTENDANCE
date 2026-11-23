@@ -85,6 +85,7 @@ export type ApiAdmin = {
   id: string;
   name: string;
   email: string;
+  username: string;
   role: "Super Admin" | "HR Admin" | "Outlet Manager";
   outletScope: string;
   status: "Aktif" | "Nonaktif";
@@ -183,6 +184,7 @@ type AdminRow = {
   id: string;
   name: string;
   email: string;
+  username: string;
   role: "Super Admin" | "HR Admin" | "Outlet Manager";
   outlet_scope: string;
   status: "Aktif" | "Nonaktif";
@@ -203,6 +205,7 @@ const defaultAdmins: ApiAdmin[] = [
     id: "adm-1",
     name: "Super Admin",
     email: "admin@attendance.local",
+    username: "superadmin",
     role: "Super Admin",
     outletScope: "Semua outlet",
     status: "Aktif",
@@ -352,6 +355,7 @@ function mapAdminRow(row: AdminRow): ApiAdmin {
     outletScope: row.outlet_scope,
     role: row.role,
     status: row.status,
+    username: row.username,
   };
 }
 
@@ -441,6 +445,7 @@ async function initializeAttendanceSchema() {
         id TEXT PRIMARY KEY,
         name TEXT NOT NULL,
         email TEXT NOT NULL UNIQUE,
+        username TEXT NOT NULL DEFAULT '',
         role TEXT NOT NULL DEFAULT 'HR Admin',
         outlet_scope TEXT NOT NULL DEFAULT 'all',
         status TEXT NOT NULL DEFAULT 'Aktif',
@@ -510,6 +515,7 @@ async function initializeAttendanceSchema() {
   await seedDefaultPositions();
   await ensureColumn("regions", "daily_base_salary", "INTEGER NOT NULL DEFAULT 125000");
   await ensureColumn("outlets", "region_id", "TEXT NOT NULL DEFAULT 'region-1'");
+  await ensureColumn("admins", "username", "TEXT NOT NULL DEFAULT ''");
   await ensureColumn("attendance_records", "daily_base_salary", "INTEGER");
   await ensureColumn("attendance_records", "region_id", "TEXT");
   await ensureColumn("attendance_records", "region_name", "TEXT");
@@ -525,6 +531,12 @@ async function initializeAttendanceSchema() {
   await ensureColumn("attendance_records", "received_at", "TEXT");
   await ensureColumn("attendance_records", "source", "TEXT NOT NULL DEFAULT 'legacy'");
   await db.batch([
+    db.prepare(`
+      UPDATE admins
+      SET username = CASE WHEN id = 'adm-1' THEN 'superadmin' ELSE 'admin-' || rowid END
+      WHERE username = ''
+    `),
+    db.prepare("CREATE UNIQUE INDEX IF NOT EXISTS admins_username_unique ON admins(username)"),
     db.prepare(
       "CREATE INDEX IF NOT EXISTS attendance_employee_date_idx ON attendance_records(employee_id, work_date, type, deleted)",
     ),
@@ -892,12 +904,13 @@ export async function upsertAdmins(admins: ApiAdmin[], ensureSchema = true) {
       .prepare(
         `
           INSERT INTO admins (
-            id, name, email, role, outlet_scope, status, updated_at
+            id, name, email, username, role, outlet_scope, status, updated_at
           )
-          VALUES (?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+          VALUES (?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
           ON CONFLICT(id) DO UPDATE SET
             name = excluded.name,
             email = excluded.email,
+            username = excluded.username,
             role = excluded.role,
             outlet_scope = excluded.outlet_scope,
             status = excluded.status,
@@ -908,6 +921,7 @@ export async function upsertAdmins(admins: ApiAdmin[], ensureSchema = true) {
         admin.id,
         admin.name,
         admin.email,
+        admin.username,
         admin.role,
         admin.outletScope,
         admin.status,

@@ -33,6 +33,13 @@ export function stringField(
   return normalized;
 }
 
+export function adminUsernameField(object: Record<string, unknown>) {
+  return stringField(object, "username", {
+    max: 64,
+    pattern: /^[A-Za-z0-9_-]+$/,
+  }).toLowerCase();
+}
+
 export function numberField(
   object: Record<string, unknown>,
   key: string,

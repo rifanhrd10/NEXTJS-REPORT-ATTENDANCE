@@ -8,6 +8,7 @@ import type {
 } from "../../../db/attendance-store";
 import { ApiProblem } from "./http";
 import {
+  adminUsernameField,
   arrayField,
   birthDateField,
   enumField,
@@ -157,6 +158,7 @@ function parseAdmin(value: unknown): ApiAdmin {
     outletScope,
     role,
     status: enumField(admin, "status", ACTIVE_STATUS) ?? "Aktif",
+    username: adminUsernameField(admin),
   };
 }
 

@@ -93,7 +93,7 @@ const { default: worker } = await import(workerUrl.href);
 const d1 = new TestD1();
 const r2 = new TestR2();
 const env = {
-  ADMIN_BOOTSTRAP_EMAIL: "admin@attendance.local",
+  ADMIN_BOOTSTRAP_USERNAME: "superadmin",
   ADMIN_BOOTSTRAP_PASSWORD: "local-admin-password-2026",
   APP_ENV: "test",
   ASSETS: { fetch: async () => new Response("Not found", { status: 404 }) },
@@ -145,9 +145,9 @@ async function json(response) {
   return body;
 }
 
-async function adminLogin(email, password) {
+async function adminLogin(username, password) {
   const response = await request("/api/admin/auth/login", {
-    body: { email, password },
+    body: { username, password },
   });
   return { body: await json(response), cookie: cookieHeader(response), response };
 }
@@ -201,9 +201,15 @@ test("authentication, authorization, attendance, and evidence are isolated end t
       assert.equal(body.code, "UNAUTHORIZED");
     }
 
-  const bootstrap = await adminLogin("admin@attendance.local", "local-admin-password-2026");
+  const emailLogin = await request("/api/admin/auth/login", {
+    body: { email: "admin@attendance.local", password: "local-admin-password-2026" },
+  });
+  assert.equal(emailLogin.status, 422);
+  assert.equal((await adminLogin("superadmin", "shortpwd")).response.status, 422);
+  const bootstrap = await adminLogin("SuperAdmin", "local-admin-password-2026");
   assert.equal(bootstrap.response.status, 200);
   assert.equal(bootstrap.body.admin.role, "Super Admin");
+  assert.equal(bootstrap.body.admin.username, "superadmin");
   assert.match(bootstrap.cookie, /^attendance_admin=/);
   const adminCookie = bootstrap.cookie;
 
@@ -220,6 +226,7 @@ test("authentication, authorization, attendance, and evidence are isolated end t
     outletScope: "outlet-secure-a",
     role: "Outlet Manager",
     status: "Aktif",
+    username: "manager-satu",
   };
   const region = {
     code: "SEC",
@@ -333,6 +340,19 @@ test("authentication, authorization, attendance, and evidence are isolated end t
     cookie: adminCookie,
   });
   assert.equal(provision.status, 200, JSON.stringify(await provision.clone().json()));
+  const duplicateUsername = await request("/api/master", {
+    body: {
+      admins: [{
+        ...manager,
+        id: "admin-duplicate",
+        email: "duplicate@attendance.local",
+        username: "MANAGER-SATU",
+      }],
+    },
+    cookie: adminCookie,
+  });
+  assert.equal(duplicateUsername.status, 409);
+  assert.equal((await json(duplicateUsername)).code, "USERNAME_TAKEN");
   const wildcardManager = await request("/api/master", {
     body: {
       admins: [
@@ -341,6 +361,7 @@ test("authentication, authorization, attendance, and evidence are isolated end t
           email: "wildcard@attendance.local",
           id: "admin-wildcard",
           outletScope: "Semua outlet",
+          username: "wildcard",
         },
       ],
     },
@@ -349,7 +370,7 @@ test("authentication, authorization, attendance, and evidence are isolated end t
   assert.equal(wildcardManager.status, 422);
   assert.equal((await json(wildcardManager)).code, "INVALID_OUTLET_SCOPE");
 
-    const login = await adminLogin("manager@attendance.local", "manager-password-2026");
+    const login = await adminLogin("manager-satu", "manager-password-2026");
     assert.equal(login.response.status, 200);
     const scoped = await request("/api/master", { cookie: login.cookie });
     assert.equal(scoped.status, 200);

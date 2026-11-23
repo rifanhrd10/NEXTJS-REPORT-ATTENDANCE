@@ -12,6 +12,7 @@ import type { AdminPrincipal } from "../../../db/auth-store";
 import type { AdminMasterData } from "../../../db/attendance-store";
 import { requireAdmin } from "../_lib/admin-auth";
 import {
+  ApiProblem,
   apiJson,
   handleApiError,
   readJsonBody,
@@ -109,6 +110,12 @@ export async function POST(request: Request) {
     });
     return apiJson({ ok: true }, { requestId: id });
   } catch (error) {
+    if (error instanceof Error && error.message.includes("UNIQUE constraint failed: admins.username")) {
+      return handleApiError(
+        new ApiProblem(409, "USERNAME_TAKEN", "Username admin sudah digunakan.", { field: "username" }),
+        id,
+      );
+    }
     return handleApiError(error, id);
   }
 }

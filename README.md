@@ -15,10 +15,12 @@ npm install
 npm run dev
 ```
 
-The first active admin can bootstrap its password only when both values are configured:
+Admin sign-in uses a case-insensitive username, not the contact email. To set
+the seeded Super Admin password on first sign-in, put the following in the
+ignored `.dev.vars` file before starting the dev server:
 
 ```txt
-ADMIN_BOOTSTRAP_EMAIL=admin@attendance.local
+ADMIN_BOOTSTRAP_USERNAME=superadmin
 ADMIN_BOOTSTRAP_PASSWORD=<random password, minimum 12 characters>
 ```
 
@@ -30,7 +32,7 @@ Required:
 
 ```txt
 APP_ENV=production
-ADMIN_BOOTSTRAP_EMAIL=<bootstrap admin email>
+ADMIN_BOOTSTRAP_USERNAME=superadmin
 ADMIN_BOOTSTRAP_PASSWORD=<bootstrap secret; remove after credential creation>
 FACE_VERIFICATION_URL=https://provider.example/verify
 FACE_VERIFICATION_API_KEY=<provider secret>
@@ -65,6 +67,10 @@ npm start
 ```
 
 Apply every SQL file in `drizzle/` to the target D1 database before serving traffic. `.openai/hosting.json` declares `DB` and `EVIDENCE` bindings. The custom Worker entry at `worker/index.ts` injects bindings into the application and adds CSP, HSTS, clickjacking, referrer, permissions, and MIME-sniffing headers.
+
+Existing admin passwords are preserved. The seeded admin (`adm-1`) signs in as
+`superadmin`; other existing accounts receive `admin-<rowid>` usernames that
+Super Admins can view or change in **Daftar admin**.
 
 Health check: `GET /api/health`. A `503` means D1, R2, or a production verification provider is unavailable.
 

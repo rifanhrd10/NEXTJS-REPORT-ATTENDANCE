@@ -23,13 +23,14 @@ paths:
             schema:
               type: object
               additionalProperties: false
-              required: [email, password]
+              required: [username, password]
               properties:
-                email: { type: string, format: email, maxLength: 254 }
+                username: { type: string, minLength: 1, maxLength: 64, pattern: '^[A-Za-z0-9_-]+$' }
                 password: { type: string, minLength: 12, maxLength: 128 }
       responses:
         "200": { description: Admin cookie session created }
         "401": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
         "429": { $ref: "#/components/responses/Error" }
   /api/admin/auth/me:
     get:
@@ -53,9 +54,11 @@ paths:
         "200": { description: Role and outlet-scoped master data }
         "401": { $ref: "#/components/responses/Error" }
     post:
+      description: Admin account writes require a username separate from the contact email.
       responses:
         "200": { description: Validated master data saved }
         "403": { $ref: "#/components/responses/Error" }
+        "409": { description: Admin username already taken }
         "422": { $ref: "#/components/responses/Error" }
   /api/location/search:
     get:

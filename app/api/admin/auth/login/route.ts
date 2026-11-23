@@ -11,23 +11,20 @@ import {
   sessionCookie,
 } from "../../../_lib/admin-auth";
 import { apiJson, handleApiError, readJsonBody, requestId } from "../../../_lib/http";
-import { stringField } from "../../../_lib/validation";
+import { adminUsernameField, stringField } from "../../../_lib/validation";
 
 export async function POST(request: Request) {
   const id = requestId(request);
   try {
     const payload = await readJsonBody(request, 8 * 1024);
-    const email = stringField(payload, "email", {
-      max: 254,
-      pattern: /^[^\s@]+@[^\s@]+\.[^\s@]+$/,
-    }).toLowerCase();
+    const username = adminUsernameField(payload);
     const minimumPasswordLength =
       (await getEnvString("APP_ENV")) === "development" ? 8 : 12;
     const password = stringField(payload, "password", {
       max: 128,
       min: minimumPasswordLength,
     });
-    const rateLimitKey = `admin-login:${requestClientAddress(request)}:${email}`;
+    const rateLimitKey = `admin-login:${requestClientAddress(request)}:${username}`;
     const rateLimit = await consumeRateLimit(rateLimitKey, {
       blockSeconds: 30 * 60,
       maxAttempts: 5,
@@ -49,12 +46,12 @@ export async function POST(request: Request) {
       );
     }
 
-    const admin = await authenticateAdminCredentials(email, password);
+    const admin = await authenticateAdminCredentials(username, password);
     if (!admin) {
       return apiJson(
         {
           code: "INVALID_CREDENTIALS",
-          error: "Email atau password tidak cocok.",
+          error: "Username atau password tidak cocok.",
           ok: false,
           requestId: id,
         },

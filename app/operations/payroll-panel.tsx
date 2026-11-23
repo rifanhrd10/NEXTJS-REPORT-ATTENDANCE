@@ -29,7 +29,8 @@ async function json(response: Response) {
   return payload;
 }
 
-export function PayrollAdminPanel() {
+export function PayrollAdminPanel({ today }: { today: string }) {
+  const monthStart = `${today.slice(0, 7)}-01`;
   const [from, setFrom] = useState(monthStart); const [to, setTo] = useState(today);
   const [data, setData] = useState<AdminData>(emptyAdmin); const [loading, setLoading] = useState(true); const [error, setError] = useState(""); const [busy, setBusy] = useState(false);
   const [selectedPeriod, setSelectedPeriod] = useState(""); const [preview, setPreview] = useState<Preview | null>(null);

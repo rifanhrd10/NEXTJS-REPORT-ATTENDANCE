@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
 import { cookies } from "next/headers";
+import { findAdminSession } from "../db/auth-store";
+import { ADMIN_SESSION_COOKIE } from "./api/_lib/admin-auth";
 import {
   ADMIN_ACTIVE_TAB_STORAGE_KEY,
   ADMIN_REPORT_STATE_STORAGE_KEY,
@@ -16,6 +18,8 @@ export const metadata: Metadata = {
 
 export default async function Home() {
   const cookieStore = await cookies();
+  const token = cookieStore.get(ADMIN_SESSION_COOKIE)?.value;
+  const admin = token ? await findAdminSession(token) : null;
   const storedTab = cookieStore.get(ADMIN_ACTIVE_TAB_STORAGE_KEY)?.value ?? null;
   const initialActiveTab = isAdminTabId(storedTab) ? storedTab : "kalender";
   const initialReportState = parseAdminReportState(
@@ -25,6 +29,8 @@ export default async function Home() {
   return (
     <AttendanceApp
       initialActiveTab={initialActiveTab}
+      initialAdmin={admin}
+      initialNow={Date.now()}
       initialReportEmployeeDetailId={initialReportState?.employeeDetailId ?? null}
       initialReportOutletId={initialReportState?.outletId ?? "outlet-1"}
       initialReportSalaryPeriodStartKey={initialReportState?.salaryPeriodStartKey ?? null}

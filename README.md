@@ -29,6 +29,7 @@ No default password or signing secret exists. Create each employee PIN through t
 ## Interface and branding
 
 - The admin sign-in uses the two-panel SORA layout on desktop and a single-column form on mobile. Employee sign-in remains at `/absensi`.
+- Refresh validates the existing admin session before rendering. Active sessions render the admin workspace directly; signed-out or expired sessions render the login form.
 - The admin workspace uses a navy/blue SORA theme with a persistent desktop sidebar and a collapsible phone drawer. Dashboard, calendar, rosters, approvals, payroll, reports, and master-data pages share the same cards, forms, tables, and icon system.
 - Each admin page has one page title followed by controls and content. UI copy uses short functional labels, not slogans or repeated introductions. Shared `--ui-*` tokens set card spacing, corner radius, and control sizing across admin and employee screens.
 - Admin and employee app text uses 14–15 px for labels and content at the default browser text size. Form fields use 16 px on narrow or touch screens.

@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import type { FormEvent, MouseEvent } from "react";
+import type { AdminPrincipal } from "../db/auth-store";
 
 import {
   ADMIN_ACTIVE_TAB_STORAGE_KEY,
@@ -14,7 +15,7 @@ import { AttendanceCalendar } from "./operations/attendance-calendar";
 import { RosterAdminPanel } from "./operations/roster-panel";
 import { RequestsAdminPanel } from "./operations/requests-panel";
 import { PayrollAdminPanel } from "./operations/payroll-panel";
-import { shiftDate, zonedInstant } from "./operations/time";
+import { dateInZone, shiftDate, zonedInstant } from "./operations/time";
 import { UiIcon } from "./ui-icon";
 import type { UiIconName } from "./ui-icon";
 
@@ -191,7 +192,7 @@ function SoraBrand({ compact = false }: { compact?: boolean }) {
   </div>;
 }
 
-function adminCanOpenTab(admin: Admin | null, tab: AdminTabId) {
+function adminCanOpenTab(admin: AdminPrincipal | null, tab: AdminTabId) {
   if (!admin) return false;
   if (tab === "admin") return admin.role === "Super Admin";
   if (
@@ -381,8 +382,7 @@ function dateFromLocalDateKey(value: string) {
   return new Date(year, month - 1, day);
 }
 
-function currentSalaryPeriodStartKey() {
-  const now = new Date();
+function currentSalaryPeriodStartKey(now = new Date()) {
   const currentYear = now.getFullYear();
   const currentMonth = now.getMonth();
   const currentDate = now.getDate();
@@ -666,7 +666,7 @@ type AdminMasterPayload = {
 };
 
 type AdminAuthPayload = {
-  admin: Admin;
+  admin: AdminPrincipal;
   ok: true;
 };
 
@@ -726,20 +726,31 @@ function pushAdminMasterToApi(
 
 export function AttendanceApp({
   initialActiveTab = "kalender",
+  initialAdmin,
+  initialNow,
   initialReportEmployeeDetailId = null,
   initialReportOutletId = "outlet-1",
   initialReportSalaryPeriodStartKey = null,
   initialReportSheet = "employee",
 }: {
   initialActiveTab?: AdminTabId;
+  initialAdmin: AdminPrincipal | null;
+  initialNow: number;
   initialReportEmployeeDetailId?: string | null;
   initialReportOutletId?: string;
   initialReportSalaryPeriodStartKey?: string | null;
   initialReportSheet?: AdminReportSheet;
 }) {
-  const [isLoggedIn, setIsLoggedIn] = useState(false);
-  const [authReady, setAuthReady] = useState(false);
-  const [currentAdmin, setCurrentAdmin] = useState<Admin | null>(null);
+  const [currentAdmin, setCurrentAdmin] = useState(initialAdmin);
+  const isLoggedIn = currentAdmin !== null;
+  const initialDates = useMemo(() => {
+    const now = new Date(initialNow);
+    return {
+      jakarta: dateInZone(now, "Asia/Jakarta"),
+      utc: now.toISOString().slice(0, 10),
+      label: new Intl.DateTimeFormat("id-ID", { dateStyle: "long", timeZone: "Asia/Jakarta" }).format(now),
+    };
+  }, [initialNow]);
   const [activeTab, setActiveTab] = useState<AdminTabId>(initialActiveTab);
   const [navigationOpen, setNavigationOpen] = useState(false);
   const [loginUsername, setLoginUsername] = useState("");
@@ -779,7 +790,7 @@ export function AttendanceApp({
   );
   const [reportOutletId, setReportOutletId] = useState(initialReportOutletId);
   const [reportSalaryPeriodStartKey, setReportSalaryPeriodStartKey] = useState(
-    initialReportSalaryPeriodStartKey ?? currentSalaryPeriodStartKey,
+    () => initialReportSalaryPeriodStartKey ?? currentSalaryPeriodStartKey(dateFromLocalDateKey(initialDates.jakarta)),
   );
   const [outletLocationNote, setOutletLocationNote] = useState("");
   const [outletLocationTone, setOutletLocationTone] =
@@ -904,29 +915,6 @@ export function AttendanceApp({
   const visibleTab =
     currentAdmin && adminCanOpenTab(currentAdmin, activeTab) ? activeTab : "kalender";
 
-
-  useEffect(() => {
-    let active = true;
-    void adminApiRequest<AdminAuthPayload>("/api/admin/auth/me")
-      .then((payload) => {
-        if (!active) return;
-        setCurrentAdmin(payload.admin);
-        setIsLoggedIn(true);
-      })
-      .catch(() => {
-        if (!active) return;
-        setCurrentAdmin(null);
-        setIsLoggedIn(false);
-      })
-      .finally(() => {
-        if (active) setAuthReady(true);
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
-
-
   useEffect(() => {
     if (!isLoggedIn) return;
     let active = true;
@@ -983,7 +971,6 @@ export function AttendanceApp({
         method: "POST",
       });
       setCurrentAdmin(payload.admin);
-      setIsLoggedIn(true);
       setLoginPassword("");
     } catch (error) {
       setLoginError(error instanceof Error ? error.message : "Login gagal.");
@@ -1001,7 +988,6 @@ export function AttendanceApp({
     clearBrowserPreference(ADMIN_ACTIVE_TAB_STORAGE_KEY);
     clearBrowserPreference(ADMIN_REPORT_STATE_STORAGE_KEY);
     setCurrentAdmin(null);
-    setIsLoggedIn(false);
     setActiveTab("kalender");
     setReportSheet("employee");
     setReportEmployeeDetailId(null);
@@ -1547,55 +1533,46 @@ export function AttendanceApp({
     }
   }
 
-  if (!authReady || !isLoggedIn) {
+  if (!currentAdmin) {
     return (
       <main className="login-shell">
         <section className="login-panel" aria-label="Login admin">
           <SoraBrand />
-          {!authReady ? (
-            <div className="session-loading" role="status">
-              <span className="loading-orbit" />
-              <h1>Memuat…</h1>
-            </div>
-          ) : (
-            <>
-              <div>
-                <p className="login-kicker">Masuk admin</p>
-                <h1 className="login-title">Selamat datang<br />kembali.</h1>
-              </div>
-              <form className="login-form" onSubmit={handleLogin}>
-                <label>
-                  Username
-                  <input
-                    value={loginUsername}
-                    onChange={(event) => setLoginUsername(event.target.value)}
-                    autoCapitalize="none"
-                    autoComplete="username"
-                    maxLength={64}
-                    required
-                  />
-                </label>
-                <label>
-                  Password
-                  <input
-                    value={loginPassword}
-                    onChange={(event) => setLoginPassword(event.target.value)}
-                    type="password"
-                    autoComplete="current-password"
-                    minLength={8}
-                    required
-                  />
-                </label>
-                {loginError ? <p className="form-error" role="alert">{loginError}</p> : null}
-                <button className="primary-button" type="submit">
-                  Masuk <UiIcon name="arrow-right" size={18} />
-                </button>
-              </form>
-              <a className="employee-entry" href="/absensi">
-                Masuk sebagai karyawan <UiIcon name="arrow-right" size={16} />
-              </a>
-            </>
-          )}
+          <div>
+            <p className="login-kicker">Masuk admin</p>
+            <h1 className="login-title">Selamat datang<br />kembali.</h1>
+          </div>
+          <form className="login-form" onSubmit={handleLogin}>
+            <label>
+              Username
+              <input
+                value={loginUsername}
+                onChange={(event) => setLoginUsername(event.target.value)}
+                autoCapitalize="none"
+                autoComplete="username"
+                maxLength={64}
+                required
+              />
+            </label>
+            <label>
+              Password
+              <input
+                value={loginPassword}
+                onChange={(event) => setLoginPassword(event.target.value)}
+                type="password"
+                autoComplete="current-password"
+                minLength={8}
+                required
+              />
+            </label>
+            {loginError ? <p className="form-error" role="alert">{loginError}</p> : null}
+            <button className="primary-button" type="submit">
+              Masuk <UiIcon name="arrow-right" size={18} />
+            </button>
+          </form>
+          <a className="employee-entry" href="/absensi">
+            Masuk sebagai karyawan <UiIcon name="arrow-right" size={16} />
+          </a>
         </section>
         <aside className="login-aside" aria-label="SORA Attendance">
           <p className="login-product">SORA / ATTENDANCE</p>
@@ -1665,7 +1642,7 @@ export function AttendanceApp({
             <h1>{tabTitle(visibleTab)}</h1>
           </div>
           <div className="topbar-tools">
-            <span className="date-chip"><UiIcon name="calendar" size={16} />{new Intl.DateTimeFormat("id-ID", { dateStyle: "long" }).format(new Date())}</span>
+            <span className="date-chip"><UiIcon name="calendar" size={16} />{initialDates.label}</span>
             <a className="employee-app-link" href="/absensi" title="Buka aplikasi karyawan"><UiIcon name="users" size={17} /><span>Aplikasi karyawan</span><UiIcon name="arrow-right" size={15} /></a>
             <span className="admin-avatar" title={currentAdmin?.name}>{currentAdmin?.name.slice(0, 2).toUpperCase() ?? "AD"}</span>
           </div>
@@ -1682,16 +1659,17 @@ export function AttendanceApp({
           />
         ) : null}
 
-        {visibleTab === "kalender" ? <AttendanceCalendar /> : null}
-        {visibleTab === "roster" ? <RosterAdminPanel /> : null}
-        {visibleTab === "pengajuan" ? <RequestsAdminPanel /> : null}
-        {visibleTab === "payroll" ? <PayrollAdminPanel /> : null}
+        {visibleTab === "kalender" ? <AttendanceCalendar initialDate={initialDates.jakarta} /> : null}
+        {visibleTab === "roster" ? <RosterAdminPanel today={initialDates.utc} /> : null}
+        {visibleTab === "pengajuan" ? <RequestsAdminPanel initialDate={initialDates.utc} /> : null}
+        {visibleTab === "payroll" ? <PayrollAdminPanel today={initialDates.utc} /> : null}
 
         {visibleTab === "laporan" ? (
           <AttendanceReport
             activeOutlets={activeOutlets}
             attendance={visibleAttendance}
             employees={activeEmployees}
+            initialDate={initialDates.utc}
             onEditAttendanceDay={openAttendanceEditModal}
             outlets={activeOutlets}
             reportEmployeeDetailId={reportEmployeeDetailId}
@@ -2871,6 +2849,7 @@ function AttendanceReport({
   activeOutlets,
   attendance,
   employees,
+  initialDate,
   onEditAttendanceDay,
   outlets,
   reportEmployeeDetailId,
@@ -2885,6 +2864,7 @@ function AttendanceReport({
   activeOutlets: Outlet[];
   attendance: AttendanceRecord[];
   employees: Employee[];
+  initialDate: string;
   onEditAttendanceDay: (employeeId: string, workDate: string) => void;
   outlets: Outlet[];
   reportEmployeeDetailId: string | null;
@@ -3357,7 +3337,7 @@ function AttendanceReport({
         </>
       ) : null}
 
-      {reportSheet === "salary" ? <PayrollAdminPanel /> : null}
+      {reportSheet === "salary" ? <PayrollAdminPanel today={initialDate} /> : null}
     </section>
   );
 }

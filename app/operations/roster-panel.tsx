@@ -22,7 +22,7 @@ async function responseJson(response:Response){const body=await response.json().
 async function adminPost(payload:Record<string,unknown>){return responseJson(await fetch("/api/operations/roster",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)}));}
 async function mobileFetch(url:string,init?:RequestInit){const request=()=>fetch(url,{...init,credentials:"include"});let response=await request();if(response.status===401){const refreshed=await fetch("/api/v1/mobile/auth/refresh",{method:"POST",credentials:"include",headers:{"Content-Type":"application/json"},body:"{}"});if(refreshed.ok)response=await request();}return responseJson(response);}
 
-export function RosterAdminPanel(){
+export function RosterAdminPanel({ today }: { today: string }) {
   const [from,setFrom]=useState(today);const [to,setTo]=useState(plusDays(today,13));const [outletFilter,setOutletFilter]=useState("");
   const [data,setData]=useState<AdminData|null>(null);const [loading,setLoading]=useState(true);const [error,setError]=useState("");const [saving,setSaving]=useState(false);
   const [assignmentForm,setAssignmentForm]=useState({id:"",employeeId:"",outletId:"",workDate:today,shiftKey:"shift1" as "shift1"|"shift2",kind:"work" as "work"|"off",start:"08:00",end:"16:00",reason:""});

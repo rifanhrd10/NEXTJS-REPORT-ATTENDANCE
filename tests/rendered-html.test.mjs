@@ -185,6 +185,8 @@ test("rendered surfaces ship defensive headers and no demo credentials", async (
   assert.match(admin.headers.get("content-security-policy") ?? "", /frame-ancestors 'none'/);
   assert.equal(admin.headers.get("x-frame-options"), "DENY");
   const adminHtml = await admin.text();
+  assert.match(adminHtml, /aria-label="Login admin"/);
+  assert.doesNotMatch(adminHtml, /aria-label="Navigasi admin"/);
   assert.doesNotMatch(adminHtml, /admin123|Demo:/i);
 
   const mobile = await request("/absensi", { html: true });
@@ -215,6 +217,19 @@ test("authentication, authorization, attendance, and evidence are isolated end t
 
   const adminMe = await request("/api/admin/auth/me", { cookie: adminCookie });
   assert.equal(adminMe.status, 200);
+
+  const adminPage = await request("/", { cookie: adminCookie, html: true });
+  assert.equal(adminPage.status, 200);
+  assert.match(adminPage.headers.get("cache-control") ?? "", /\bno-store\b/);
+  const adminHtml = await adminPage.text();
+  assert.match(adminHtml, /aria-label="Navigasi admin"/);
+  assert.doesNotMatch(adminHtml, /aria-label="Login admin"/);
+
+  const invalidSessionPage = await request("/", { cookie: "attendance_admin=invalid", html: true });
+  assert.equal(invalidSessionPage.status, 200);
+  const invalidSessionHtml = await invalidSessionPage.text();
+  assert.match(invalidSessionHtml, /aria-label="Login admin"/);
+  assert.doesNotMatch(invalidSessionHtml, /aria-label="Navigasi admin"/);
 
   const masterBeforeResponse = await request("/api/master", { cookie: adminCookie });
   assert.equal(masterBeforeResponse.status, 200);

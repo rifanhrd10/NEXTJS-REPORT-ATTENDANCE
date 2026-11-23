@@ -34,7 +34,7 @@ async function jsonRequest(url:string, init?:RequestInit, mobile=false) {
 function today() { return new Date().toISOString().slice(0,10); }
 function inDays(days:number) { const value=new Date(); value.setUTCDate(value.getUTCDate()+days); return value.toISOString().slice(0,10); }
 
-export function RequestsAdminPanel() {
+export function RequestsAdminPanel({ initialDate }: { initialDate: string }) {
   const [requests,setRequests]=useState<RequestItem[]>([]);
   const [master,setMaster]=useState<Master>({employees:[],admins:[],outlets:[]});
   const [error,setError]=useState("");
@@ -47,10 +47,10 @@ export function RequestsAdminPanel() {
   const [delegations,setDelegations]=useState<Delegation[]>([]);
   const [adminBalances,setAdminBalances]=useState<Balance[]>([]);
   const [adminFiles,setAdminFiles]=useState<Record<string,File|null>>({});
-  const [create,setCreate]=useState({employeeId:"",kind:"leave",startDate:today(),endDate:today(),reason:"",paid:false});
-  const [correction,setCorrection]=useState({employeeId:"",outletId:"",shiftKey:"shift1" as "shift1"|"shift2",workDate:today(),checkIn:"",checkOut:"",reason:""});
-  const [grant,setGrant]=useState({employeeId:"",kind:"leave",days:"",validFrom:today(),expiresOn:inDays(365),note:""});
-  const [delegation,setDelegation]=useState({principalAdminId:"",delegateAdminId:"",outletId:"",validFrom:today(),validTo:inDays(30),reason:"Pengganti approver sementara"});
+  const [create,setCreate]=useState({employeeId:"",kind:"leave",startDate:initialDate,endDate:initialDate,reason:"",paid:false});
+  const [correction,setCorrection]=useState({employeeId:"",outletId:"",shiftKey:"shift1" as "shift1"|"shift2",workDate:initialDate,checkIn:"",checkOut:"",reason:""});
+  const [grant,setGrant]=useState({employeeId:"",kind:"leave",days:"",validFrom:initialDate,expiresOn:shiftDate(initialDate,365),note:""});
+  const [delegation,setDelegation]=useState({principalAdminId:"",delegateAdminId:"",outletId:"",validFrom:initialDate,validTo:shiftDate(initialDate,30),reason:"Pengganti approver sementara"});
 
   const load=useCallback(()=>Promise.all([
     jsonRequest(`/api/operations/requests?from=${inDays(-90+rangeOffset)}&to=${inDays(275+rangeOffset)}`),

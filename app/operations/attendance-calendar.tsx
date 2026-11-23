@@ -22,10 +22,10 @@ function exportRows(rows: MonitorRow[]) {
   link.href = url; link.download = "monitoring-kehadiran.csv"; link.click(); URL.revokeObjectURL(url);
 }
 
-export function AttendanceCalendar() {
-  const [anchor, setAnchor] = useState(todayKey);
+export function AttendanceCalendar({ initialDate }: { initialDate: string }) {
+  const [anchor, setAnchor] = useState(initialDate);
   const [view, setView] = useState<"month" | "week" | "report">("month");
-  const [selectedDate, setSelectedDate] = useState(todayKey);
+  const [selectedDate, setSelectedDate] = useState(initialDate);
   const [outletId, setOutletId] = useState("");
   const [employeeId, setEmployeeId] = useState("");
   const [status, setStatus] = useState<MonitorStatus | "">("");
@@ -41,6 +41,7 @@ export function AttendanceCalendar() {
   }, [anchor, view]);
   const queryKey = new URLSearchParams({...range, ...(outletId ? {outletId} : {}), ...(employeeId ? {employeeId} : {})}).toString();
   const data = loaded?.key === queryKey ? loaded.data : null;
+  const today = data ? dateInZone(new Date(data.generatedAt), "Asia/Jakarta") : initialDate;
   const error = failure?.key === queryKey ? failure.message : "";
   const loading = !data && !error;
   useEffect(() => {
@@ -104,7 +105,7 @@ export function AttendanceCalendar() {
     {view === "report" ? renderTable(rows) : <div className="calendar-scroll"><div className="calendar-grid" role="group" aria-label="Pilih tanggal untuk detail">
       {["Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu", "Minggu"].map((day) => <div className="calendar-weekday" key={day}>{day}</div>)}
       {Array.from({length: (new Date(`${range.from}T00:00:00Z`).getUTCDay() + 6) % 7}, (_, index) => <div className="calendar-blank" key={`blank-${index}`} />)}
-      {dates.map((date) => { const entries = days.get(date) ?? []; const counts = new Map<MonitorStatus, number>(); for (const row of entries) counts.set(row.status, (counts.get(row.status) ?? 0) + 1); return <button type="button" key={date} className={`calendar-day ${date === selectedDate ? "selected" : ""} ${date === todayKey() ? "today" : ""}`} aria-pressed={date === selectedDate} aria-label={`${dateLabel(date)}, ${entries.length} karyawan`} onClick={() => setSelectedDate(date)}><span className="calendar-day-number">{Number(date.slice(-2))}{date === todayKey() ? <small>Hari ini</small> : null}</span>{[...counts].slice(0, 3).map(([key, count]) => <span className={`calendar-status status-${key}`} key={key}>{count} {MONITOR_STATUS[key]}</span>)}{counts.size > 3 ? <small>+{counts.size - 3} status lainnya</small> : null}{entries.length === 0 ? <span className="calendar-no-roster">Belum ada data</span> : null}</button>;})}
+      {dates.map((date) => { const entries = days.get(date) ?? []; const counts = new Map<MonitorStatus, number>(); for (const row of entries) counts.set(row.status, (counts.get(row.status) ?? 0) + 1); return <button type="button" key={date} className={`calendar-day ${date === selectedDate ? "selected" : ""} ${date === today ? "today" : ""}`} aria-pressed={date === selectedDate} aria-label={`${dateLabel(date)}, ${entries.length} karyawan`} onClick={() => setSelectedDate(date)}><span className="calendar-day-number">{Number(date.slice(-2))}{date === today ? <small>Hari ini</small> : null}</span>{[...counts].slice(0, 3).map(([key, count]) => <span className={`calendar-status status-${key}`} key={key}>{count} {MONITOR_STATUS[key]}</span>)}{counts.size > 3 ? <small>+{counts.size - 3} status lainnya</small> : null}{entries.length === 0 ? <span className="calendar-no-roster">Belum ada data</span> : null}</button>;})}
     </div></div>}
     <details className="calendar-help"><summary>Dasar perhitungan</summary><p>Waktu mengikuti zona outlet. Tidak hadir dihitung setelah shift berakhir. Keterlambatan ditandai setelah 10 menit; menit aktual tetap ditampilkan.</p></details>
     <section className="calendar-detail calendar-inspector"><div className="calendar-heading"><h3>{dateLabel(selectedDate)}</h3><button className="secondary-button calendar-icon-button" type="button" disabled={!data} onClick={() => exportRows(view === "report" ? rows : dayRows)}><UiIcon name="download" size={16}/>Ekspor CSV</button></div>{renderTable(dayRows)}</section>

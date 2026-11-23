@@ -15,7 +15,7 @@ import {
 } from "../../../../_lib/http";
 import { mobileSessionCookies } from "../../../../_lib/mobile-auth";
 import { mobileProfileResponse } from "../../../../_lib/mobile-service";
-import { birthDateField, enumField, stringField } from "../../../../_lib/validation";
+import { enumField, stringField } from "../../../../_lib/validation";
 import { verifyDeviceAttestation } from "../../../../_lib/verification";
 
 export async function POST(request: Request) {
@@ -23,7 +23,6 @@ export async function POST(request: Request) {
   try {
     const payload = await readJsonBody(request, 32 * 1024);
     const code = stringField(payload, "code", { max: 4, min: 4, pattern: /^\d{4}$/ });
-    const birthDate = birthDateField(stringField(payload, "birthDate", { max: 10 }));
     const pin = stringField(payload, "pin", {
       max: 12,
       min: 6,
@@ -74,7 +73,7 @@ export async function POST(request: Request) {
       );
     }
 
-    const employee = await authenticateEmployeeCredentials(code, birthDate, pin);
+    const employee = await authenticateEmployeeCredentials(code, pin);
     if (!employee) {
       return apiJson(
         {

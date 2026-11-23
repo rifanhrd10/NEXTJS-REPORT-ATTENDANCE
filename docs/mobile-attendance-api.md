@@ -5,7 +5,7 @@ Base path: `/api/v1/mobile`. Every JSON response includes `ok`; error responses 
 ## Authentication flow
 
 1. Provision a 6–12 digit employee PIN from the admin employee form.
-2. Login with employee code, birth date, PIN, and device identity.
+2. Login with employee code, PIN, and device identity.
 3. Native apps keep access/refresh tokens only in OS-backed secure storage. Never use SharedPreferences, AsyncStorage, logs, analytics, URLs, or WebView localStorage.
 4. PWA clients rely on `HttpOnly`, `SameSite=Strict` cookies and store only a non-secret random device ID.
 5. Refresh before the 15-minute access token expires. Refresh tokens rotate and expire after 30 days.
@@ -21,7 +21,6 @@ Content-Type: application/json
 ```json
 {
   "code": "1002",
-  "birthDate": "10/10/1995",
   "pin": "628194",
   "device": {
     "id": "android:installation-uuid",
@@ -68,7 +67,7 @@ GET /api/v1/mobile/attendance/today
 Authorization: Bearer <accessToken>
 ```
 
-Optional `date=YYYY-MM-DD` is validated semantically. Without it, the server uses the employee outlet timezone. `phase` is `belum_masuk`, `sudah_masuk`, or `sudah_pulang`.
+Optional `date=YYYY-MM-DD` is validated semantically. Without it, the server resolves an open overnight check-in or the currently active dated roster, otherwise the employee outlet date. `phase` is `belum_masuk`, `sudah_masuk`, or `sudah_pulang`. The response also includes the dated `assignment`, approved `absence`, and relevant `outlet` when present.
 
 ### Salary-period history
 
@@ -77,7 +76,7 @@ GET /api/v1/mobile/attendance/history?periodStart=2026-07-29
 Authorization: Bearer <accessToken>
 ```
 
-`periodStart` must be a valid calendar date on day 14 or 29. Rows are always scoped to the authenticated employee.
+`periodStart` must be a valid calendar date on day 14 or 29. Rows and approved absences are always scoped to the authenticated employee.
 
 ### Submit
 
@@ -104,15 +103,27 @@ Rules:
 - `clientEventId` is a persistent idempotency key. Retrying the same event returns the original record.
 - Evidence must be JPEG/WebP and decode to at most 300 KiB.
 - Capture time must be within five minutes of server time. Server receive time is authoritative.
-- Server selects the nearest active outlet for check-in. Checkout is tied to the open check-in outlet.
+- Check-in requires a working dated roster and uses only its assigned active outlet. Checkout stays tied to the open check-in outlet, including cross-outlet assignments.
 - `distance + accuracy` must fit the outlet radius, and accuracy must not exceed 150 metres.
-- Server selects the configured shift in the configured outlet timezone and handles shifts crossing midnight.
+- The roster's start/end snapshot and assigned outlet timezone determine the work date and shift, including overnight shifts. No roster, an off day, an approved absence, or a closed payroll day blocks check-in.
 - One mobile check-in and one mobile checkout per employee/work date are enforced by D1 unique indexes.
+- An open break must end before checkout. Use the mobile payroll actions described below.
 - Client claims such as `faceVerified`, `faceStatus`, shift, outlet, lateness, salary, or deduction are ignored because they are not accepted fields.
 - Production requires a configured external face/liveness provider. The provider—not the UI—sets `biometricStatus`.
 - Evidence is stored in private R2; API responses never return base64 evidence.
 
 Offline clients may queue the exact payload and idempotency key locally, but must display it as pending until the server accepts it. A queued capture older than five minutes is rejected and requires fresh camera/GPS evidence.
+
+### Employee operations
+
+All use the same authenticated mobile session; employee identity cannot be supplied to impersonate another employee.
+
+- `GET/POST /api/v1/mobile/roster`: dated assignments, safe counterpart choices, change notifications, and swap creation/acceptance/rejection/cancellation. See [roster contract](roster-operations.md).
+- `GET/POST /api/v1/mobile/requests`: own requests, balances, correction roster choices, creation, and cancellation. `/requests/{requestId}/attachment` accepts private PDF/JPEG/PNG uploads and authenticated retrieval/deletion. See [request contract](workforce-requests.md).
+- `GET/POST /api/v1/mobile/payroll`: own overtime, breaks, locked slips, overtime submission/cancellation, and break start/end.
+- `GET /api/v1/mobile/payroll/slips/{slipId}/print`: private printable slip, including immutable original amounts and signed adjustments. See [payroll contract](payroll-operations.md).
+
+Employee login remains **employee code + provisioned PIN**, not birth date. Online and local credentials are separate database records; these changes do not provision a production login.
 
 ## Device integrity boundary
 
@@ -124,7 +135,7 @@ The browser camera is capture UX only. It never proves identity or liveness. `FA
 
 ## Common errors
 
-- `INVALID_CREDENTIALS` — code, birth date, or PIN mismatch.
+- `INVALID_CREDENTIALS` — code or PIN mismatch.
 - `RATE_LIMITED` — too many login attempts; respect `Retry-After`.
 - `TOKEN_EXPIRED` / `INVALID_REFRESH_TOKEN` — refresh or require login.
 - `DEVICE_NOT_TRUSTED` / `ATTESTATION_NOT_CONFIGURED` — native integrity failure.

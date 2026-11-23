@@ -509,6 +509,17 @@ async function initializeAttendanceSchema() {
         FOREIGN KEY (actor_admin_id) REFERENCES admins(id)
       )
     `),
+    db.prepare(`
+      CREATE TABLE IF NOT EXISTS penalty_rules (
+        id TEXT PRIMARY KEY NOT NULL,
+        label TEXT NOT NULL,
+        from_minute INTEGER NOT NULL DEFAULT 0,
+        to_minute INTEGER NOT NULL DEFAULT 0,
+        deduction INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+      )
+    `),
   ]);
 
   await seedDefaultRegions();
@@ -1230,44 +1241,6 @@ export async function insertMobileAttendanceRecord(
   throw new Error("Attendance insert failed without a persisted conflict row.");
 }
 
-export async function saveAttendanceAdjustment(input: {
-  actorAdminId: string;
-  employeeId: string;
-  reason: string;
-  records: ApiAttendanceRecord[];
-  requestId: string;
-  workDate: string;
-}) {
-  await ensureAttendanceSchema();
-  const db = await getD1();
-  const adjustmentId = crypto.randomUUID();
-  const records = input.records.map((record, index) => ({
-    ...record,
-    clientEventId: undefined,
-    evidenceKey: undefined,
-    facePhoto: undefined,
-    id: `adjustment-${adjustmentId}-${index + 1}`,
-    source: "admin-adjustment" as const,
-    workDate: input.workDate,
-  }));
-  await db
-    .prepare(`
-      INSERT INTO attendance_adjustments (
-        id, employee_id, work_date, records_json, reason, actor_admin_id, request_id
-      ) VALUES (?, ?, ?, ?, ?, ?, ?)
-    `)
-    .bind(
-      adjustmentId,
-      input.employeeId,
-      input.workDate,
-      JSON.stringify(records),
-      input.reason,
-      input.actorAdminId,
-      input.requestId,
-    )
-    .run();
-  return { adjustmentId, records };
-}
 
 export async function attendanceEvidenceReference(recordId: string) {
   await ensureAttendanceSchema();

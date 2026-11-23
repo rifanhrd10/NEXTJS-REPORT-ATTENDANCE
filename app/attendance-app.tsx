@@ -10,6 +10,13 @@ import {
   persistBrowserPreference,
 } from "./admin-session";
 import type { AdminReportSheet, AdminTabId } from "./admin-session";
+import { AttendanceCalendar } from "./operations/attendance-calendar";
+import { RosterAdminPanel } from "./operations/roster-panel";
+import { RequestsAdminPanel } from "./operations/requests-panel";
+import { PayrollAdminPanel } from "./operations/payroll-panel";
+import { shiftDate, zonedInstant } from "./operations/time";
+import { UiIcon } from "./ui-icon";
+import type { UiIconName } from "./ui-icon";
 
 type ShiftKey = "shift1" | "shift2";
 type AttendanceType = "Masuk" | "Pulang" | "Izin" | "Cuti";
@@ -136,17 +143,19 @@ type AttendanceEditDraft = {
   reason: string;
 };
 
-const SHIFT_DETECTION_WINDOW_MINUTES = 180;
-
 
 const ADMIN_NAV_GROUPS: Array<{
   title: string;
   items: Array<[AdminTabId, string]>;
 }> = [
   {
-    title: "Overview",
+    title: "Operasional",
     items: [
       ["dashboard", "Dashboard"],
+      ["kalender", "Kalender Kehadiran"],
+      ["roster", "Jadwal & Kebutuhan Staf"],
+      ["pengajuan", "Cuti & Persetujuan"],
+      ["payroll", "Lembur & Payroll"],
       ["laporan", "Laporan Absensi"],
     ],
   },
@@ -166,6 +175,21 @@ const ADMIN_NAV_GROUPS: Array<{
     ],
   },
 ];
+
+const NAV_ICONS: Record<AdminTabId, UiIconName> = {
+  dashboard: "grid", kalender: "calendar", roster: "clock", pengajuan: "file",
+  payroll: "wallet", laporan: "chart", wilayah: "location", outlet: "store",
+  posisi: "briefcase", karyawan: "users", admin: "shield",
+};
+
+
+function SoraBrand({ compact = false }: { compact?: boolean }) {
+  return <div className={`sora-brand${compact ? " compact" : ""}`}>
+    {/* The supplied raster wordmark is intentionally served without image optimization. */}
+    {/* eslint-disable-next-line @next/next/no-img-element */}
+    <img src="/sora-logo.png" alt="SORA Software" width="800" height="187" />
+  </div>;
+}
 
 function adminCanOpenTab(admin: Admin | null, tab: AdminTabId) {
   if (!admin) return false;
@@ -335,42 +359,6 @@ function clockInputValue(value?: string) {
   return `${hour}:${minute}`;
 }
 
-function localDateTimeIso(
-  workDate: string,
-  time: string,
-  timeZone = "Asia/Jakarta",
-) {
-  const [year, month, day] = workDate.split("-").map(Number);
-  const [hour, minute] = time.split(":").map(Number);
-  const intended = Date.UTC(year!, month! - 1, day!, hour!, minute!);
-  let candidate = intended;
-  const formatter = new Intl.DateTimeFormat("en-CA", {
-    day: "2-digit",
-    hour: "2-digit",
-    hour12: false,
-    minute: "2-digit",
-    month: "2-digit",
-    timeZone,
-    year: "numeric",
-  });
-  for (let pass = 0; pass < 2; pass += 1) {
-    const parts = Object.fromEntries(
-      formatter
-        .formatToParts(new Date(candidate))
-        .filter((part) => part.type !== "literal")
-        .map((part) => [part.type, Number(part.value)]),
-    );
-    const observed = Date.UTC(
-      parts.year,
-      parts.month - 1,
-      parts.day,
-      parts.hour === 24 ? 0 : parts.hour,
-      parts.minute,
-    );
-    candidate += intended - observed;
-  }
-  return new Date(candidate).toISOString();
-}
 
 function minutesFromIso(value: string) {
   const parts = new Intl.DateTimeFormat("en-GB", {
@@ -504,31 +492,6 @@ function minutesFromDate(value: Date) {
   return hour * 60 + minute;
 }
 
-function shiftMinuteDistance(firstMinute: number, secondMinute: number) {
-  const directDistance = Math.abs(firstMinute - secondMinute);
-  return Math.min(directDistance, 24 * 60 - directDistance);
-}
-
-function detectShiftKeyByAttendanceTime(
-  outlet: Outlet,
-  attendanceTime: Date,
-  windowMinutes = SHIFT_DETECTION_WINDOW_MINUTES,
-) {
-  const attendanceMinutes = minutesFromDate(attendanceTime);
-  const candidates = (["shift1", "shift2"] as ShiftKey[])
-    .map((shiftKey) => ({
-      distance: shiftMinuteDistance(
-        attendanceMinutes,
-        minutesFromTime(outlet.shifts[shiftKey].start),
-      ),
-      shiftKey,
-    }))
-    .filter((candidate) => candidate.distance <= windowMinutes)
-    .sort((first, second) => first.distance - second.distance);
-
-  return candidates[0]?.shiftKey ?? null;
-}
-
 function getLateMinutes(now: Date, shift: Shift) {
   const nowMinutes = minutesFromDate(now);
   const startMinutes = minutesFromTime(shift.start);
@@ -547,33 +510,6 @@ function attendanceLateMinutes(record: AttendanceRecord | undefined, outlet: Out
   return shift ? getLateMinutes(new Date(record.time), shift) : 0;
 }
 
-function payrollLatePenalty(lateMinutes: number) {
-  if (lateMinutes <= 10) return 0;
-  return 10000;
-}
-
-function payrollLosesDailySalary(lateMinutes: number) {
-  return lateMinutes > 20;
-}
-
-function payrollPaidSalary(lateMinutes: number, dailySalary: number) {
-  return payrollLosesDailySalary(lateMinutes) ? 0 : dailySalary;
-}
-
-function payrollLostBaseSalary(lateMinutes: number, dailySalary: number) {
-  return payrollLosesDailySalary(lateMinutes) ? dailySalary : 0;
-}
-
-function payrollNetSalary(salaryPaid: number, lateDeduction: number) {
-  return Math.max(0, salaryPaid - lateDeduction);
-}
-
-function payrollStatus(lateMinutes: number, hasValidCheckIn: boolean) {
-  if (!hasValidCheckIn) return "Tidak masuk";
-  if (lateMinutes > 20) return "Telat > 20 menit";
-  if (lateMinutes > 10) return "Telat > 10 menit";
-  return "Dibayar";
-}
 
 function attendanceShiftLabel(shiftKey?: ShiftKey | null) {
   if (!shiftKey) return "-";
@@ -789,17 +725,15 @@ function pushAdminMasterToApi(
 }
 
 export function AttendanceApp({
-  initialActiveTab = "dashboard",
+  initialActiveTab = "kalender",
   initialReportEmployeeDetailId = null,
   initialReportOutletId = "outlet-1",
-  initialReportSalaryEmployeeId = null,
   initialReportSalaryPeriodStartKey = null,
   initialReportSheet = "employee",
 }: {
   initialActiveTab?: AdminTabId;
   initialReportEmployeeDetailId?: string | null;
   initialReportOutletId?: string;
-  initialReportSalaryEmployeeId?: string | null;
   initialReportSalaryPeriodStartKey?: string | null;
   initialReportSheet?: AdminReportSheet;
 }) {
@@ -807,6 +741,7 @@ export function AttendanceApp({
   const [authReady, setAuthReady] = useState(false);
   const [currentAdmin, setCurrentAdmin] = useState<Admin | null>(null);
   const [activeTab, setActiveTab] = useState<AdminTabId>(initialActiveTab);
+  const [navigationOpen, setNavigationOpen] = useState(false);
   const [loginUsername, setLoginUsername] = useState("");
   const [loginPassword, setLoginPassword] = useState("");
   const [loginError, setLoginError] = useState("");
@@ -843,9 +778,6 @@ export function AttendanceApp({
     initialReportEmployeeDetailId,
   );
   const [reportOutletId, setReportOutletId] = useState(initialReportOutletId);
-  const [reportSalaryEmployeeId, setReportSalaryEmployeeId] = useState<string | null>(
-    initialReportSalaryEmployeeId,
-  );
   const [reportSalaryPeriodStartKey, setReportSalaryPeriodStartKey] = useState(
     initialReportSalaryPeriodStartKey ?? currentSalaryPeriodStartKey,
   );
@@ -970,7 +902,7 @@ export function AttendanceApp({
     });
   }, [activeEmployees, activeOutlets, visibleAttendance]);
   const visibleTab =
-    currentAdmin && adminCanOpenTab(currentAdmin, activeTab) ? activeTab : "dashboard";
+    currentAdmin && adminCanOpenTab(currentAdmin, activeTab) ? activeTab : "kalender";
 
 
   useEffect(() => {
@@ -1023,7 +955,6 @@ export function AttendanceApp({
     const reportState = JSON.stringify({
       employeeDetailId: reportEmployeeDetailId,
       outletId: activeReportOutletId,
-      salaryEmployeeId: reportSalaryEmployeeId,
       salaryPeriodStartKey: reportSalaryPeriodStartKey,
       sheet: reportSheet,
     });
@@ -1037,7 +968,6 @@ export function AttendanceApp({
   }, [
     activeReportOutletId,
     reportEmployeeDetailId,
-    reportSalaryEmployeeId,
     reportSalaryPeriodStartKey,
     reportSheet,
   ]);
@@ -1072,16 +1002,16 @@ export function AttendanceApp({
     clearBrowserPreference(ADMIN_REPORT_STATE_STORAGE_KEY);
     setCurrentAdmin(null);
     setIsLoggedIn(false);
-    setActiveTab("dashboard");
+    setActiveTab("kalender");
     setReportSheet("employee");
     setReportEmployeeDetailId(null);
     setReportOutletId("outlet-1");
-    setReportSalaryEmployeeId(null);
     setReportSalaryPeriodStartKey(currentSalaryPeriodStartKey());
   }
 
   function handleAdminTabChange(tab: AdminTabId) {
     if (!adminCanOpenTab(currentAdmin, tab)) return;
+    setNavigationOpen(false);
     window.localStorage.setItem(ADMIN_ACTIVE_TAB_STORAGE_KEY, tab);
     persistBrowserPreference(
       ADMIN_ACTIVE_TAB_STORAGE_KEY,
@@ -1304,173 +1234,55 @@ export function AttendanceApp({
       return;
     }
 
-    const dayRecords = attendance.filter(
-      (record) =>
-        record.employeeId === attendanceEditDraft.employeeId &&
-        (record.workDate ?? dateKey(record.time)) === attendanceEditDraft.workDate,
-    );
-    const existingInRecord = dayRecords.find((record) => record.type === "Masuk");
-    const existingOutRecord = [...dayRecords]
-      .reverse()
-      .find((record) => record.type === "Pulang");
-    const existingNoteRecord = dayRecords.find(
-      (record) => record.type === "Izin" || record.type === "Cuti",
-    );
-    const editedOutlet = outlets.find((outlet) => outlet.id === attendanceEditDraft.outletId);
-    const editedRegion = regions.find((region) => region.id === editedOutlet?.regionId);
-    const hasNote = attendanceEditDraft.noteType === "Izin" || attendanceEditDraft.noteType === "Cuti";
-    const hasCheckIn = attendanceEditDraft.checkIn.trim().length > 0;
-    const hasCheckOut = attendanceEditDraft.checkOut.trim().length > 0;
-    const editedCheckInDate = hasCheckIn
-      ? new Date(
-          `${attendanceEditDraft.workDate}T${attendanceEditDraft.checkIn}:00+07:00`,
-        )
-      : null;
-    const detectedShiftKey =
-      editedOutlet && editedCheckInDate
-        ? detectShiftKeyByAttendanceTime(editedOutlet, editedCheckInDate) ??
-          attendanceEditDraft.shiftKey
-        : attendanceEditDraft.shiftKey;
-    const editedShift = editedOutlet?.shifts[detectedShiftKey];
-    const normalizedLateMinutes = hasCheckIn && editedShift
-      ? Math.max(0, minutesFromTime(attendanceEditDraft.checkIn) - minutesFromTime(editedShift.start))
-      : 0;
-    const computedStatus: AttendanceStatus =
-      (hasCheckIn || hasCheckOut) &&
-      (existingInRecord?.status === "Ditolak" || existingOutRecord?.status === "Ditolak")
-        ? "Ditolak"
-        : normalizedLateMinutes > 10
-          ? "Terlambat"
-          : "Tepat waktu";
-    const deduction =
-      computedStatus === "Ditolak" ? 0 : payrollLatePenalty(normalizedLateMinutes);
-
-    const editedRecords: AttendanceRecord[] = [];
-
-    if (attendanceEditDraft.noteType === "Izin" || attendanceEditDraft.noteType === "Cuti") {
-      editedRecords.push({
-        ...(existingNoteRecord ?? {}),
-        antiSpoofScore: existingNoteRecord?.antiSpoofScore ?? 100,
-        attendanceNote: attendanceEditDraft.noteText.trim(),
-        dailyBaseSalary: Number(editedRegion?.dailyBaseSalary) || 0,
-        deduction: 0,
-        employeeId: attendanceEditDraft.employeeId,
-        faceStatus: existingNoteRecord?.faceStatus ?? "Diubah admin",
-        id:
-          existingNoteRecord?.id ??
-          `att-edit-${attendanceEditDraft.employeeId}-${attendanceEditDraft.noteType.toLowerCase()}-${attendanceEditDraft.workDate}`,
-        lateMinutes: 0,
-        locationStatus: existingNoteRecord?.locationStatus ?? "Diubah admin",
-        outletId: attendanceEditDraft.outletId,
-        regionId: editedOutlet?.regionId,
-        regionName: editedRegion?.name ?? "",
-        shiftKey: detectedShiftKey,
-        shiftStart: editedShift?.start,
-        shiftEnd: editedShift?.end,
-        status: "Tepat waktu",
-        time: localDateTimeIso(
-          attendanceEditDraft.workDate,
-          "00:00",
-          editedOutlet?.timezone,
-        ),
-        type: attendanceEditDraft.noteType,
-      });
+    const outlet = outlets.find((item) => item.id === attendanceEditDraft.outletId);
+    if (!outlet) {
+      setUiError("Outlet koreksi tidak tersedia.");
+      return;
     }
-
-    if (!hasNote && hasCheckIn) {
-      editedRecords.push({
-        ...(existingInRecord ?? {}),
-        antiSpoofScore: existingInRecord?.antiSpoofScore ?? 100,
-        deduction,
-        employeeId: attendanceEditDraft.employeeId,
-        faceStatus: existingInRecord?.faceStatus ?? "Diubah admin",
-        id:
-          existingInRecord?.id ??
-          `att-edit-${attendanceEditDraft.employeeId}-masuk-${attendanceEditDraft.workDate}`,
-        lateMinutes: normalizedLateMinutes,
-        locationStatus: existingInRecord?.locationStatus ?? "Diubah admin",
-        dailyBaseSalary: Number(editedRegion?.dailyBaseSalary) || 0,
-        outletId: attendanceEditDraft.outletId,
-        regionId: editedOutlet?.regionId,
-        regionName: editedRegion?.name ?? "",
-        shiftKey: detectedShiftKey,
-        shiftStart: editedShift?.start,
-        shiftEnd: editedShift?.end,
-        status: computedStatus,
-        time: localDateTimeIso(
-          attendanceEditDraft.workDate,
-          attendanceEditDraft.checkIn,
-          editedOutlet?.timezone,
-        ),
-        type: "Masuk",
-      });
-    }
-
-    if (!hasNote && hasCheckOut) {
-      editedRecords.push({
-        ...(existingOutRecord ?? {}),
-        antiSpoofScore: existingOutRecord?.antiSpoofScore ?? 100,
-        deduction: 0,
-        employeeId: attendanceEditDraft.employeeId,
-        faceStatus: existingOutRecord?.faceStatus ?? "Diubah admin",
-        id:
-          existingOutRecord?.id ??
-          `att-edit-${attendanceEditDraft.employeeId}-pulang-${attendanceEditDraft.workDate}`,
-        lateMinutes: 0,
-        locationStatus: existingOutRecord?.locationStatus ?? "Diubah admin",
-        dailyBaseSalary:
-          Number(existingInRecord?.dailyBaseSalary) ||
-          Number(editedRegion?.dailyBaseSalary) ||
-          0,
-        outletId: attendanceEditDraft.outletId,
-        regionId: existingInRecord?.regionId ?? editedOutlet?.regionId,
-        regionName: existingInRecord?.regionName ?? editedRegion?.name ?? "",
-        shiftKey: detectedShiftKey,
-        shiftStart: existingInRecord?.shiftStart ?? editedShift?.start,
-        shiftEnd: existingInRecord?.shiftEnd ?? editedShift?.end,
-        status: computedStatus,
-        time: localDateTimeIso(
-          attendanceEditDraft.workDate,
-          attendanceEditDraft.checkOut,
-          editedOutlet?.timezone,
-        ),
-        type: "Pulang",
-      });
-    }
-
-    if (editedRecords.length === 0) {
-      setUiError("Isi jam masuk, jam pulang, izin, atau cuti sebelum menyimpan.");
+    const shift = outlet.shifts[attendanceEditDraft.shiftKey];
+    const workDate = attendanceEditDraft.workDate;
+    const timezone = outlet.timezone ?? "Asia/Jakarta";
+    const records: Array<{outletId: string; shiftKey: ShiftKey; type: "Masuk" | "Pulang"; time: string}> = [];
+    if (attendanceEditDraft.checkIn) records.push({
+      outletId: outlet.id, shiftKey: attendanceEditDraft.shiftKey, type: "Masuk",
+      time: new Date(zonedInstant(workDate, attendanceEditDraft.checkIn, timezone)).toISOString(),
+    });
+    if (attendanceEditDraft.checkOut) records.push({
+      outletId: outlet.id, shiftKey: attendanceEditDraft.shiftKey, type: "Pulang",
+      time: new Date(zonedInstant(
+        shift.end <= shift.start && attendanceEditDraft.checkOut < shift.start ? shiftDate(workDate, 1) : workDate,
+        attendanceEditDraft.checkOut, timezone,
+      )).toISOString(),
+    });
+    const kind = attendanceEditDraft.noteType === "Cuti" ? "leave" : attendanceEditDraft.noteType === "Izin" ? "permission" : "correction";
+    if (kind === "correction" && records.length === 0) {
+      setUiError("Isi jam masuk atau pulang untuk mengajukan koreksi.");
       return;
     }
     setUiError("");
     try {
-      const payload = await adminApiRequest<{ records: AttendanceRecord[] }>(
-        "/api/attendance",
+      await adminApiRequest(
+        "/api/operations/requests",
         {
           body: JSON.stringify({
+            action: "create",
+            kind,
             employeeId: attendanceEditDraft.employeeId,
-            reason: attendanceEditDraft.reason.trim(),
-            records: editedRecords,
-            workDate: attendanceEditDraft.workDate,
+            reason: [attendanceEditDraft.reason.trim(), attendanceEditDraft.noteText.trim()].filter(Boolean).join(" — "),
+            ...(kind === "correction" ? {records} : {}),
+            paid: kind === "leave",
+            startDate: workDate,
+            endDate: workDate,
           }),
           headers: { "Content-Type": "application/json" },
           method: "POST",
         },
       );
-      setAttendance((current) => [
-        ...payload.records,
-        ...current.filter(
-          (record) =>
-            !(
-              record.employeeId === attendanceEditDraft.employeeId &&
-              (record.workDate ?? dateKey(record.time)) === attendanceEditDraft.workDate
-            ),
-        ),
-      ]);
+      handleAdminTabChange("pengajuan");
       setAttendanceEditDraft(emptyAttendanceEditDraft);
       setCrudModal(null);
     } catch (error) {
-      setUiError(error instanceof Error ? error.message : "Penyesuaian absensi gagal.");
+      setUiError(error instanceof Error ? error.message : "Pengajuan koreksi gagal.");
     }
   }
 
@@ -1735,85 +1547,75 @@ export function AttendanceApp({
     }
   }
 
-  if (!authReady) {
-    return (
-      <main className="login-shell">
-        <section className="login-panel" aria-live="polite">
-          <p className="eyebrow">Attendance Control</p>
-          <h1>Memeriksa sesi admin…</h1>
-        </section>
-      </main>
-    );
-  }
-
-  if (!isLoggedIn) {
+  if (!authReady || !isLoggedIn) {
     return (
       <main className="login-shell">
         <section className="login-panel" aria-label="Login admin">
-          <div>
-            <p className="eyebrow">Attendance Control</p>
-            <h1>Login admin absensi</h1>
-            <p className="muted">
-              Masuk sebagai admin untuk memonitor absensi, mengelola outlet,
-              karyawan, shift, laporan absensi, dan penggajian.
-            </p>
-          </div>
-          <form className="login-form" onSubmit={handleLogin}>
-            <label>
-              Username
-              <input
-                value={loginUsername}
-                onChange={(event) => setLoginUsername(event.target.value)}
-                autoCapitalize="none"
-                autoComplete="username"
-                maxLength={64}
-                required
-              />
-            </label>
-            <label>
-              Password
-              <input
-                value={loginPassword}
-                onChange={(event) => setLoginPassword(event.target.value)}
-                type="password"
-                autoComplete="current-password"
-                minLength={8}
-                required
-              />
-            </label>
-            {loginError ? <p className="form-error">{loginError}</p> : null}
-            <button className="primary-button" type="submit">
-              Masuk dashboard
-            </button>
-          </form>
+          <SoraBrand />
+          {!authReady ? (
+            <div className="session-loading" role="status">
+              <span className="loading-orbit" />
+              <h1>Memuat…</h1>
+            </div>
+          ) : (
+            <>
+              <div>
+                <p className="login-kicker">Masuk admin</p>
+                <h1 className="login-title">Selamat datang<br />kembali.</h1>
+              </div>
+              <form className="login-form" onSubmit={handleLogin}>
+                <label>
+                  Username
+                  <input
+                    value={loginUsername}
+                    onChange={(event) => setLoginUsername(event.target.value)}
+                    autoCapitalize="none"
+                    autoComplete="username"
+                    maxLength={64}
+                    required
+                  />
+                </label>
+                <label>
+                  Password
+                  <input
+                    value={loginPassword}
+                    onChange={(event) => setLoginPassword(event.target.value)}
+                    type="password"
+                    autoComplete="current-password"
+                    minLength={8}
+                    required
+                  />
+                </label>
+                {loginError ? <p className="form-error" role="alert">{loginError}</p> : null}
+                <button className="primary-button" type="submit">
+                  Masuk <UiIcon name="arrow-right" size={18} />
+                </button>
+              </form>
+              <a className="employee-entry" href="/absensi">
+                Masuk sebagai karyawan <UiIcon name="arrow-right" size={16} />
+              </a>
+            </>
+          )}
         </section>
-        <aside className="login-aside" aria-label="Ringkasan keamanan">
-          <h2>Guardrail absensi</h2>
-          <p>
-            Verifikasi harus menggabungkan wajah hidup, enrollment karyawan,
-            radius outlet, akurasi GPS, timestamp segar, dan audit trail.
-          </p>
-          <div className="security-stack">
-            <span>Liveness</span>
-            <span>Face match</span>
-            <span>GPS radius</span>
-            <span>Anti spoof</span>
-          </div>
+        <aside className="login-aside" aria-label="SORA Attendance">
+          <p className="login-product">SORA / ATTENDANCE</p>
+          <h2>Setiap shift.<br />Setiap toko.<br /><em>Satu kendali.</em></h2>
+          <ul className="login-features">
+            <li><UiIcon name="calendar" size={22} /> Kalender kehadiran</li>
+            <li><UiIcon name="file" size={22} /> Cuti &amp; persetujuan</li>
+            <li><UiIcon name="wallet" size={22} /> Lembur &amp; payroll</li>
+          </ul>
         </aside>
       </main>
     );
   }
 
   return (
-    <main className="app-shell">
-      <aside className="sidebar">
-        <div className="sidebar-brand">
-          <span className="sidebar-logo">AC</span>
-          <div>
-            <p className="eyebrow">Attendance Control</p>
-            <h1>Admin Console</h1>
-          </div>
-        </div>
+    <main className={`app-shell${navigationOpen ? " navigation-open" : ""}`} onKeyDown={(event) => { if (event.key === "Escape") setNavigationOpen(false); }}>
+      {navigationOpen ? <button className="navigation-scrim" aria-label="Tutup navigasi" onClick={() => setNavigationOpen(false)} /> : null}
+      <aside className="sidebar" id="admin-navigation">
+        <div className="sidebar-brand"><SoraBrand compact /><button className="sidebar-close" type="button" aria-label="Tutup navigasi" onClick={() => setNavigationOpen(false)}><UiIcon name="close" /></button></div>
+        <div className="sidebar-scope"><UiIcon name="store" size={17} /><span>{currentAdmin?.outletScope ?? "Semua outlet"}</span></div>
         <nav aria-label="Navigasi admin">
           {ADMIN_NAV_GROUPS.map((group) => ({
             ...group,
@@ -1841,8 +1643,9 @@ export function AttendanceApp({
                       key={id}
                       onClick={() => handleAdminTabChange(id)}
                       type="button"
+                      aria-current={visibleTab === id ? "page" : undefined}
                     >
-                      <span>{label}</span>
+                      <UiIcon name={NAV_ICONS[id]} size={19} /><span>{label}</span>{visibleTab === id ? <span className="nav-active-indicator" /> : null}
                     </button>
                   ))}
                 </div>
@@ -1850,31 +1653,21 @@ export function AttendanceApp({
             ))}
         </nav>
         <div className="sidebar-footer">
-          <button className="ghost-button" onClick={handleLogout} type="button">
-            Keluar
-          </button>
+          <div className="sidebar-account"><span className="sidebar-avatar">{currentAdmin?.name.slice(0, 2).toUpperCase() ?? "AD"}</span><div><strong>{currentAdmin?.name ?? "Administrator"}</strong><small>{currentAdmin?.role ?? "Admin"}</small></div></div>
+          <button className="sidebar-logout" onClick={handleLogout} type="button"><UiIcon name="logout" size={18} />Keluar</button>
         </div>
       </aside>
 
       <section className="workspace">
         <header className="topbar">
           <div className="topbar-title">
-            <span className="date-chip">
-              {new Intl.DateTimeFormat("id-ID", { dateStyle: "long" }).format(new Date())}
-            </span>
-            <div>
-              <p>Admin Control Panel</p>
-              <h2>{tabTitle(visibleTab)}</h2>
-            </div>
+            <button className="navigation-toggle" type="button" aria-label="Buka navigasi" aria-expanded={navigationOpen} aria-controls="admin-navigation" onClick={() => setNavigationOpen(!navigationOpen)}><UiIcon name="menu" /></button>
+            <h1>{tabTitle(visibleTab)}</h1>
           </div>
-          <div className="admin-pill">
-            <span className="admin-avatar">
-              {currentAdmin?.name.slice(0, 2).toUpperCase() ?? "AD"}
-            </span>
-            <div>
-              <small>{currentAdmin?.role ?? "Admin"}</small>
-              <strong>{currentAdmin?.outletScope ?? "-"}</strong>
-            </div>
+          <div className="topbar-tools">
+            <span className="date-chip"><UiIcon name="calendar" size={16} />{new Intl.DateTimeFormat("id-ID", { dateStyle: "long" }).format(new Date())}</span>
+            <a className="employee-app-link" href="/absensi" title="Buka aplikasi karyawan"><UiIcon name="users" size={17} /><span>Aplikasi karyawan</span><UiIcon name="arrow-right" size={15} /></a>
+            <span className="admin-avatar" title={currentAdmin?.name}>{currentAdmin?.name.slice(0, 2).toUpperCase() ?? "AD"}</span>
           </div>
         </header>
         {uiError ? <p className="form-error" role="alert">{uiError}</p> : null}
@@ -1885,8 +1678,14 @@ export function AttendanceApp({
             employees={activeEmployees}
             metrics={metrics}
             outlets={outletSummary}
+            onNavigate={handleAdminTabChange}
           />
         ) : null}
+
+        {visibleTab === "kalender" ? <AttendanceCalendar /> : null}
+        {visibleTab === "roster" ? <RosterAdminPanel /> : null}
+        {visibleTab === "pengajuan" ? <RequestsAdminPanel /> : null}
+        {visibleTab === "payroll" ? <PayrollAdminPanel /> : null}
 
         {visibleTab === "laporan" ? (
           <AttendanceReport
@@ -1895,15 +1694,12 @@ export function AttendanceApp({
             employees={activeEmployees}
             onEditAttendanceDay={openAttendanceEditModal}
             outlets={activeOutlets}
-            regions={activeRegions}
             reportEmployeeDetailId={reportEmployeeDetailId}
             reportOutletId={activeReportOutletId}
-            reportSalaryEmployeeId={reportSalaryEmployeeId}
             reportSalaryPeriodStartKey={reportSalaryPeriodStartKey}
             reportSheet={reportSheet}
             setReportEmployeeDetailId={setReportEmployeeDetailId}
             setReportOutletId={setReportOutletId}
-            setReportSalaryEmployeeId={setReportSalaryEmployeeId}
             setReportSalaryPeriodStartKey={setReportSalaryPeriodStartKey}
             setReportSheet={setReportSheet}
           />
@@ -1915,10 +1711,10 @@ export function AttendanceApp({
             <DataPanel
               actions={
                 <button className="secondary-button" onClick={() => openEmployeeModal()} type="button">
-                  Tambah karyawan
+                  <UiIcon name="plus" size={16} />Tambah karyawan
                 </button>
               }
-              title="Daftar karyawan"
+              title={`${activeEmployees.length} karyawan`}
             >
               <div className="table-wrap">
                 <table>
@@ -1937,14 +1733,10 @@ export function AttendanceApp({
                       return (
                         <tr key={employee.id}>
                           <td>
-                            <strong>{employee.name}</strong>
-                            <small>
-                              Kode {employee.code} | Lahir {employee.birthDate} |{" "}
-                              {employee.position}
-                            </small>
+                            <div className="employee-identity"><span className="employee-initials">{employee.name.split(" ").slice(0, 2).map((part) => part[0]).join("")}</span><div><strong>{employee.name}</strong><small>{employee.code} · {employee.position}</small></div></div>
                           </td>
                           <td>{outlet?.name}</td>
-                          <td>Otomatis dari jam absen</td>
+                          <td><span className="employee-roster-label"><UiIcon name="calendar" size={14} />Mengikuti roster</span></td>
                           <td>
                             <span className={`badge ${statusTone(employee.status)}`}>
                               {employee.status}
@@ -1978,10 +1770,10 @@ export function AttendanceApp({
             <DataPanel
               actions={
                 <button className="secondary-button" onClick={() => openRegionModal()} type="button">
-                  Tambah wilayah
+                  <UiIcon name="plus" size={16} />Tambah wilayah
                 </button>
               }
-              title="Master wilayah"
+              title={`${activeRegions.length} wilayah`}
             >
               <div className="table-wrap">
                 <table>
@@ -2042,10 +1834,10 @@ export function AttendanceApp({
             <DataPanel
               actions={
                 <button className="secondary-button" onClick={() => openPositionModal()} type="button">
-                  Tambah posisi
+                  <UiIcon name="plus" size={16} />Tambah posisi
                 </button>
               }
-              title="Master posisi"
+              title={`${activePositions.length} posisi`}
             >
               <div className="table-wrap">
                 <table>
@@ -2104,19 +1896,16 @@ export function AttendanceApp({
             <DataPanel
               actions={
                 <button className="secondary-button" onClick={() => openOutletModal()} type="button">
-                  Tambah outlet
+                  <UiIcon name="plus" size={16} />Tambah outlet
                 </button>
               }
-              title="Outlet dan jam kerja"
+              title={`${activeOutlets.length} outlet`}
             >
               <div className="outlet-list">
                 {activeOutlets.map((outlet) => (
                   <article className="outlet-row" key={outlet.id}>
                     <div>
-                      <strong>{outlet.name}</strong>
-                      <span className={`badge ${statusTone(outlet.status)}`}>
-                        {outlet.status}
-                      </span>
+                      <div className="outlet-card-title"><span className="outlet-card-icon"><UiIcon name="store" size={22} /></span><strong>{outlet.name}</strong><span className={`badge ${statusTone(outlet.status)}`}>{outlet.status}</span></div>
                       <span>{outlet.address}</span>
                       <span>
                         Wilayah:{" "}
@@ -2159,10 +1948,10 @@ export function AttendanceApp({
             <DataPanel
               actions={
                 <button className="secondary-button" onClick={() => openAdminModal()} type="button">
-                  Tambah admin
+                  <UiIcon name="plus" size={16} />Tambah admin
                 </button>
               }
-              title="Daftar admin"
+              title={`${activeAdmins.length} admin`}
             >
               <div className="table-wrap">
                 <table>
@@ -2447,7 +2236,7 @@ export function AttendanceApp({
               <div className="outlet-location-heading">
                 <div>
                   <h3 id="outlet-location-heading">Titik lokasi outlet</h3>
-                  <p>Cari alamat, gunakan GPS perangkat, atau klik langsung pada peta.</p>
+                  <p>Klik peta untuk menentukan lokasi.</p>
                 </div>
                 <span>{outletDraft.radius} m radius absensi</span>
               </div>
@@ -2513,27 +2302,10 @@ export function AttendanceApp({
                   </svg>
                   <span>
                     <strong>Gunakan lokasi perangkat</strong>
-                    <small>Ambil titik GPS dengan akurasi tinggi</small>
                   </span>
                 </button>
-                <div
-                  aria-live="polite"
-                  className={`outlet-location-status ${outletLocationTone}`}
-                >
-                  <span className="location-status-dot" aria-hidden="true" />
-                  <span>
-                    <strong>
-                      {outletLocationTone === "success"
-                        ? "Titik lokasi siap"
-                        : outletLocationTone === "error"
-                          ? "Lokasi perlu diperiksa"
-                          : "Petunjuk lokasi"}
-                    </strong>
-                    <small>
-                      {outletLocationNote ||
-                        "Titik dapat diperhalus dengan mengeklik posisi yang tepat pada peta."}
-                    </small>
-                  </span>
+                <div aria-live="polite" className={`outlet-location-status ${outletLocationTone}`}>
+                  {outletLocationNote ? <span>{outletLocationNote}</span> : null}
                 </div>
               </div>
 
@@ -2920,7 +2692,7 @@ export function AttendanceApp({
       ) : null}
 
       {crudModal?.type === "attendance" ? (
-        <CrudModalShell title="Edit absensi & keterangan" onClose={closeCrudModal}>
+        <CrudModalShell title="Ajukan koreksi atau ketidakhadiran" onClose={closeCrudModal}>
           <form className="form-grid modal-form" onSubmit={saveAttendanceEdit}>
             <label>
               Jam masuk
@@ -2990,7 +2762,7 @@ export function AttendanceApp({
               Alasan perubahan
               <textarea
                 minLength={8}
-                placeholder="Jelaskan alasan koreksi untuk audit trail"
+                placeholder="Minimal 8 karakter"
                 required
                 value={attendanceEditDraft.reason}
                 onChange={(event) =>
@@ -3002,13 +2774,12 @@ export function AttendanceApp({
               />
             </label>
             <p className="hint span-two">
-              Jika memilih Izin/Cuti, jam masuk dan pulang hari tersebut akan
-              dikosongkan. Izin tidak dibayar, sedangkan Cuti tetap mendapat
-              gaji pokok harian.
+              Berlaku setelah disetujui admin lain. Cuti berbayar memerlukan saldo;
+              izin tidak berbayar.
             </p>
             <div className="button-row span-two">
               <button className="primary-button" type="submit">
-                Simpan absensi
+                Ajukan persetujuan
               </button>
               <button className="ghost-button" onClick={closeCrudModal} type="button">
                 Batal
@@ -3022,8 +2793,7 @@ export function AttendanceApp({
         <CrudModalShell title="Konfirmasi hapus data" onClose={closeCrudModal}>
           <div className="modal-confirm">
             <p>
-              Data <strong>{crudModal.label}</strong> akan dihapus dari daftar.
-              Histori absensi lama tetap disimpan agar laporan tidak rusak.
+              Hapus <strong>{crudModal.label}</strong>? Histori absensi tetap disimpan.
             </p>
             <div className="button-row">
               <button className="mini-button danger" onClick={confirmDelete} type="button">
@@ -3042,31 +2812,38 @@ export function AttendanceApp({
 
 function tabTitle(tab: string) {
   const titles: Record<string, string> = {
-    dashboard: "Monitoring absensi",
+    dashboard: "Dashboard",
+    kalender: "Kalender kehadiran",
+    roster: "Jadwal & kebutuhan staf",
+    pengajuan: "Cuti & persetujuan",
+    payroll: "Lembur & payroll",
     laporan: "Laporan absensi",
-    absensi: "Absensi wajah dan lokasi",
-    karyawan: "Data karyawan",
-    wilayah: "Master wilayah",
-    posisi: "Master posisi",
-    outlet: "Outlet dan dua shift",
-    admin: "Data admin",
+    karyawan: "Karyawan",
+    wilayah: "Wilayah",
+    posisi: "Posisi",
+    outlet: "Outlet & shift",
+    admin: "Admin",
   };
-  return titles[tab] ?? "Attendance Control";
+  return titles[tab] ?? "SORA Attendance";
 }
 
 function Dashboard({
-  metrics,
-  outlets,
-  attendance,
-  employees,
+  metrics, outlets, attendance, employees, onNavigate,
 }: {
   metrics: { present: number; late: number; rejected: number; deduction: number };
   outlets: Array<Outlet & { employees: number; late: number; rejected: number }>;
   attendance: AttendanceRecord[];
   employees: Employee[];
+  onNavigate: (tab: AdminTabId) => void;
 }) {
+  const today = localDateKeyFromDate(new Date());
+  const todayAttendance = attendance.filter((item) => (item.workDate ?? dateKey(item.time)) === today);
   return (
     <section className="dashboard-flow">
+      <div className="section-toolbar">
+        <span className="dashboard-summary">{outlets.length} outlet · {employees.length} karyawan</span>
+        <button type="button" className="secondary-button" onClick={() => onNavigate("kalender")}><UiIcon name="calendar" size={18} />Buka kalender</button>
+      </div>
       <div className="metric-grid">
         <Metric label="Masuk valid" value={metrics.present.toString()} tone="good" />
         <Metric label="Terlambat" value={metrics.late.toString()} tone="warn" />
@@ -3074,35 +2851,17 @@ function Dashboard({
         <Metric label="Total potongan" value={currency(metrics.deduction)} tone="neutral" />
       </div>
       <section className="content-grid two">
-        <DataPanel title="Monitoring per outlet">
+        <DataPanel title="Ringkasan outlet" actions={<span className="panel-meta">{outlets.length} outlet</span>}>
           <div className="outlet-monitor">
-            {outlets.map((outlet) => (
+            {outlets.length === 0 ? <p className="empty-state">Belum ada outlet.</p> : outlets.map((outlet) => (
               <article key={outlet.id}>
-                <div>
-                  <strong>{outlet.name}</strong>
-                  <span>{outlet.employees} karyawan aktif</span>
-                </div>
-                <div className="monitor-bars">
-                  <span style={{ width: `${Math.min(outlet.employees * 18, 100)}%` }} />
-                  <span className="warn" style={{ width: `${Math.min(outlet.late * 28, 100)}%` }} />
-                  <span
-                    className="danger"
-                    style={{ width: `${Math.min(outlet.rejected * 28, 100)}%` }}
-                  />
-                </div>
-                <small>
-                  Telat {outlet.late} | Ditolak {outlet.rejected} | Radius {outlet.radius} m
-                </small>
+                <div className="outlet-summary-title"><span className="outlet-symbol"><UiIcon name="store" size={19} /></span><div><strong>{outlet.name}</strong><span>{outlet.employees} karyawan aktif</span></div><span className="badge good">Aktif</span></div>
+                <div className="outlet-summary-facts"><span><b>{outlet.late}</b> terlambat</span><span><b>{outlet.rejected}</b> ditolak</span><span><UiIcon name="location" size={13} />{outlet.radius} m radius</span></div>
               </article>
             ))}
           </div>
         </DataPanel>
-        <AttendanceTable
-          attendance={attendance}
-          employees={employees}
-          outlets={outlets}
-          title="Aktivitas hari ini"
-        />
+        <AttendanceTable attendance={todayAttendance} employees={employees} outlets={outlets} title="Aktivitas hari ini" />
       </section>
     </section>
   );
@@ -3114,15 +2873,12 @@ function AttendanceReport({
   employees,
   onEditAttendanceDay,
   outlets,
-  regions,
   reportEmployeeDetailId,
   reportOutletId,
-  reportSalaryEmployeeId,
   reportSalaryPeriodStartKey,
   reportSheet,
   setReportEmployeeDetailId,
   setReportOutletId,
-  setReportSalaryEmployeeId,
   setReportSalaryPeriodStartKey,
   setReportSheet,
 }: {
@@ -3131,23 +2887,18 @@ function AttendanceReport({
   employees: Employee[];
   onEditAttendanceDay: (employeeId: string, workDate: string) => void;
   outlets: Outlet[];
-  regions: Region[];
   reportEmployeeDetailId: string | null;
   reportOutletId: string;
-  reportSalaryEmployeeId: string | null;
   reportSalaryPeriodStartKey: string;
   reportSheet: AdminReportSheet;
   setReportEmployeeDetailId: (value: string | null) => void;
   setReportOutletId: (value: string) => void;
-  setReportSalaryEmployeeId: (value: string | null) => void;
   setReportSalaryPeriodStartKey: (
     value: string | ((currentValue: string) => string),
   ) => void;
   setReportSheet: (value: AdminReportSheet) => void;
 }) {
-  const selectedSalaryEmployeeId = reportSalaryEmployeeId;
   const salaryPeriodStartKey = reportSalaryPeriodStartKey;
-  const setSelectedSalaryEmployeeId = setReportSalaryEmployeeId;
   const setSalaryPeriodStartKey = setReportSalaryPeriodStartKey;
   const selectedReportEmployee = employees.find(
     (employee) => employee.id === reportEmployeeDetailId,
@@ -3166,7 +2917,7 @@ function AttendanceReport({
     attendance
       .filter((record) => record.employeeId === reportEmployeeDetailId)
       .forEach((record) => {
-        const key = dateKey(record.time);
+        const key = record.workDate ?? dateKey(record.time);
         groups.set(key, [...(groups.get(key) ?? []), record]);
       });
 
@@ -3252,7 +3003,7 @@ function AttendanceReport({
     attendance
       .filter((record) => record.outletId === reportOutletId)
       .forEach((record) => {
-        const key = `${record.employeeId}-${dateKey(record.time)}`;
+        const key = `${record.employeeId}-${record.workDate ?? dateKey(record.time)}`;
         groups.set(key, [...(groups.get(key) ?? []), record]);
       });
 
@@ -3303,7 +3054,7 @@ function AttendanceReport({
 
         return {
           date: dateOnlyLabel(baseRecord.time),
-          dateSort: dateKey(baseRecord.time),
+          dateSort: baseRecord.workDate ?? dateKey(baseRecord.time),
           employeeName: employee?.name ?? "-",
           inRecord,
           inTime: noteRecord ? "-" : clockOnlyLabel(inRecord?.time),
@@ -3318,139 +3069,6 @@ function AttendanceReport({
       .sort((first, second) => second.dateSort.localeCompare(first.dateSort));
   }, [attendance, employees, outlets, reportOutletId]);
 
-  const salaryRows = useMemo(() => {
-    const periodDays = selectedSalaryPeriod.days;
-
-    return employees.map((employee) => {
-      const employeeOutlet =
-        outlets.find((outlet) => outlet.id === employee.outletId) ?? outlets[0];
-      const employeeRegion = regions.find(
-        (region) => region.id === employeeOutlet?.regionId,
-      );
-      const defaultDailySalary = employeeRegion?.dailyBaseSalary ?? 0;
-      const groups = new Map<string, AttendanceRecord[]>();
-
-      attendance
-        .filter((record) => record.employeeId === employee.id)
-        .forEach((record) => {
-          const key = dateKey(record.time);
-          groups.set(key, [...(groups.get(key) ?? []), record]);
-        });
-
-      const days = periodDays.map((day) => {
-        const records = groups.get(day.key) ?? [];
-        const sortedRecords = [...records].sort(
-          (first, second) =>
-            new Date(first.time).getTime() - new Date(second.time).getTime(),
-        );
-        const inRecord = sortedRecords.find((record) => record.type === "Masuk");
-        const noteRecord = sortedRecords.find(
-          (record) => record.type === "Izin" || record.type === "Cuti",
-        );
-        const baseRecord = inRecord ?? noteRecord ?? sortedRecords[0];
-        const attendanceOutlet =
-          outlets.find((outlet) => outlet.id === baseRecord?.outletId) ??
-          employeeOutlet;
-        const attendanceRegion = regions.find(
-          (region) => region.id === attendanceOutlet?.regionId,
-        );
-        const snapshotDailySalary = Number(baseRecord?.dailyBaseSalary);
-        const dailySalary = Number.isFinite(snapshotDailySalary) && snapshotDailySalary > 0
-          ? snapshotDailySalary
-          : attendanceRegion?.dailyBaseSalary ?? defaultDailySalary;
-        const rejectedRecord = sortedRecords.find(
-          (record) => record.status === "Ditolak",
-        );
-        const isLeave = noteRecord?.type === "Cuti";
-        const isPermission = noteRecord?.type === "Izin";
-        const hasValidCheckIn = Boolean(inRecord) && !rejectedRecord;
-        const lateMinutes = hasValidCheckIn
-          ? attendanceLateMinutes(inRecord, attendanceOutlet)
-          : 0;
-        const lateDeduction = hasValidCheckIn ? payrollLatePenalty(lateMinutes) : 0;
-        const salaryPaid = isLeave
-          ? dailySalary
-          : hasValidCheckIn
-          ? payrollPaidSalary(lateMinutes, dailySalary)
-          : 0;
-        const lostBaseSalary =
-          hasValidCheckIn && !isPermission
-            ? payrollLostBaseSalary(lateMinutes, dailySalary)
-            : 0;
-        const netSalary = payrollNetSalary(salaryPaid, lateDeduction);
-        const status = isLeave
-          ? "Cuti"
-          : isPermission
-            ? "Izin"
-            : payrollStatus(lateMinutes, hasValidCheckIn);
-
-        return {
-          date: day.label,
-          dateKey: day.key,
-          dailySalary,
-          isPresent: hasValidCheckIn,
-          isLeave,
-          isPermission,
-          lateDeduction,
-          lateMinutes,
-          lostBaseSalary,
-          netSalary,
-          outletName: attendanceOutlet?.name ?? "-",
-          regionName:
-            baseRecord?.regionName ||
-            attendanceRegion?.name ||
-            employeeRegion?.name ||
-            "-",
-          salaryPaid,
-          shiftKey: hasValidCheckIn ? inRecord?.shiftKey : null,
-          shiftName: hasValidCheckIn ? attendanceShiftLabel(inRecord?.shiftKey) : "-",
-          status,
-        };
-      });
-
-      const paidDays = days.filter((day) => day.salaryPaid > 0).length;
-      const paidSalaryDays = days.filter((day) => day.salaryPaid > 0);
-      const lateDays = days.filter((day) => day.lateDeduction > 0);
-      const permissionDays = days.filter((day) => day.isPermission);
-      const leaveDays = days.filter((day) => day.isLeave);
-      const absentDays = days.filter((day) => day.status === "Tidak masuk");
-      const latePenaltyDays = lateDays.length;
-      const grossSalary = days.reduce((sum, day) => sum + day.salaryPaid, 0);
-      const lateDeductions = days.reduce((sum, day) => sum + day.lateDeduction, 0);
-      const lostBaseSalary = days.reduce((sum, day) => sum + day.lostBaseSalary, 0);
-      const netSalary = days.reduce((sum, day) => sum + day.netSalary, 0);
-      const shiftMorningDays = days.filter(
-        (day) => day.shiftKey === "shift1" && day.isPresent,
-      ).length;
-      const shiftAfternoonDays = days.filter(
-        (day) => day.shiftKey === "shift2" && day.isPresent,
-      ).length;
-
-      return {
-        absentDays,
-        dailyBaseSalary: defaultDailySalary,
-        days,
-        employee,
-        grossSalary,
-        lateDays,
-        lateDeductions,
-        latePenaltyDays,
-        leaveDays,
-        lostBaseSalary,
-        netSalary,
-        outletName: employeeOutlet?.name ?? "-",
-        paidDays,
-        paidSalaryDays,
-        permissionDays,
-        regionName: employeeRegion?.name ?? "-",
-        shiftAfternoonDays,
-        shiftMorningDays,
-      };
-    });
-  }, [attendance, employees, outlets, regions, selectedSalaryPeriod.days]);
-
-  const selectedSalaryRow =
-    salaryRows.find((row) => row.employee.id === selectedSalaryEmployeeId) ?? null;
   const showOutletReport = false;
   const reportPeriodControls = (
     <div className="salary-period-controls">
@@ -3461,7 +3079,6 @@ function AttendanceReport({
           setSalaryPeriodStartKey((startKey) =>
             shiftSalaryPeriodStartKey(startKey, -1),
           );
-          setSelectedSalaryEmployeeId(null);
         }}
         type="button"
       >
@@ -3477,7 +3094,6 @@ function AttendanceReport({
                 selectedSalaryPeriod.payrollMonth,
               ),
             );
-            setSelectedSalaryEmployeeId(null);
           }}
           type="button"
         >
@@ -3493,7 +3109,6 @@ function AttendanceReport({
                 selectedSalaryPeriod.payrollMonth,
               ),
             );
-            setSelectedSalaryEmployeeId(null);
           }}
           type="button"
         >
@@ -3508,7 +3123,6 @@ function AttendanceReport({
           setSalaryPeriodStartKey((startKey) =>
             shiftSalaryPeriodStartKey(startKey, 1),
           );
-          setSelectedSalaryEmployeeId(null);
         }}
         type="button"
       >
@@ -3517,150 +3131,6 @@ function AttendanceReport({
     </div>
   );
 
-  if (reportSheet === "salary" && selectedSalaryRow) {
-    return (
-      <section className="content-grid salary-detail-page">
-        <DataPanel
-          actions={
-            <div className="salary-detail-actions">
-              <button
-                className="ghost-button"
-                onClick={() => setSelectedSalaryEmployeeId(null)}
-                type="button"
-              >
-                Kembali ke daftar gaji
-              </button>
-              <button
-                className="primary-button"
-                onClick={() => window.print()}
-                type="button"
-              >
-                Cetak slip gaji
-              </button>
-            </div>
-          }
-          title={`Detail gaji ${selectedSalaryRow.employee.name}`}
-        >
-          <div className="salary-slip">
-            <div className="salary-slip-header">
-              <div>
-                <p className="eyebrow">Periode</p>
-                <h3>{salaryPeriodLabel}</h3>
-                <span>
-                  {selectedSalaryRow.regionName} · {selectedSalaryRow.outletName}
-                </span>
-              </div>
-              <div>
-                <small>Total diterima</small>
-                <strong>{currency(selectedSalaryRow.netSalary)}</strong>
-              </div>
-            </div>
-            <div className="salary-print-slip" aria-label="Ringkasan slip gaji">
-              <div className="salary-print-slip-title">
-                <p>Slip gaji</p>
-                <h3>{selectedSalaryRow.employee.name}</h3>
-                <span>{salaryPeriodLabel}</span>
-              </div>
-              <div className="salary-print-lines">
-                <div>
-                  <span>Gaji dibayar</span>
-                  <strong>
-                    {selectedSalaryRow.paidDays} × {currency(selectedSalaryRow.dailyBaseSalary)}
-                  </strong>
-                  <b>{currency(selectedSalaryRow.grossSalary)}</b>
-                </div>
-                <div>
-                  <span>Potongan telat</span>
-                  <strong>{selectedSalaryRow.latePenaltyDays} hari terlambat</strong>
-                  <b>{currency(selectedSalaryRow.lateDeductions)}</b>
-                </div>
-                <div className="salary-print-total">
-                  <span>Total gaji</span>
-                  <strong>Diterima karyawan</strong>
-                  <b>{currency(selectedSalaryRow.netSalary)}</b>
-                </div>
-              </div>
-            </div>
-            <div className="salary-detail-grid">
-              <article className="salary-detail-card primary">
-                <span>Hari dibayar</span>
-                <strong>{selectedSalaryRow.paidDays} × {currency(selectedSalaryRow.dailyBaseSalary)}</strong>
-                <small>{currency(selectedSalaryRow.grossSalary)}</small>
-              </article>
-              <article className="salary-detail-card">
-                <span>Rekap shift</span>
-                <strong>
-                  Pagi {selectedSalaryRow.shiftMorningDays} · Siang{" "}
-                  {selectedSalaryRow.shiftAfternoonDays}
-                </strong>
-                <small>Berdasarkan absen masuk</small>
-              </article>
-              <article className="salary-detail-card">
-                <span>Terlambat</span>
-                <strong>{selectedSalaryRow.latePenaltyDays} hari</strong>
-                <small>Potongan {currency(selectedSalaryRow.lateDeductions)}</small>
-              </article>
-              <article className="salary-detail-card">
-                <span>Izin / Cuti / Tidak masuk</span>
-                <strong>
-                  Izin {selectedSalaryRow.permissionDays.length} · Cuti{" "}
-                  {selectedSalaryRow.leaveDays.length}
-                </strong>
-                <small>Tidak masuk {selectedSalaryRow.absentDays.length} hari</small>
-              </article>
-              <article className="salary-detail-card total">
-                <span>Total keseluruhan</span>
-                <strong>{currency(selectedSalaryRow.netSalary)}</strong>
-                <small>
-                  Gaji dibayar {currency(selectedSalaryRow.grossSalary)} · Potongan telat{" "}
-                  {currency(selectedSalaryRow.lateDeductions)}
-                </small>
-              </article>
-            </div>
-            <div className="table-wrap">
-              <table className="report-table">
-                <thead>
-                  <tr>
-                    <th>Tanggal</th>
-                    <th>Outlet</th>
-                    <th>Shift</th>
-                    <th>Gaji harian</th>
-                    <th>Telat</th>
-                    <th>Potongan</th>
-                    <th>Gaji dibayar</th>
-                    <th>Status</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {selectedSalaryRow.days.map((day) => (
-                    <tr key={`${selectedSalaryRow.employee.id}-${day.date}`}>
-                      <td>{day.date}</td>
-                      <td>{day.outletName}</td>
-                      <td>{day.shiftName}</td>
-                      <td>{currency(day.dailySalary)}</td>
-                      <td>{day.lateMinutes ? `${day.lateMinutes} menit` : "-"}</td>
-                      <td>{currency(day.lateDeduction)}</td>
-                      <td>{currency(day.netSalary)}</td>
-                      <td>
-                        <span className={`badge ${statusTone(day.status)}`}>
-                          {day.status}
-                        </span>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            <p className="hint">
-              Aturan: telat sampai 10 menit tetap dibayar penuh. Telat di atas 10
-              menit dipotong Rp10.000. Telat di atas 20 menit membuat gaji pokok
-              harian hari itu hangus.
-            </p>
-          </div>
-        </DataPanel>
-      </section>
-    );
-  }
 
   return (
     <section className="content-grid">
@@ -3671,7 +3141,6 @@ function AttendanceReport({
             onClick={() => {
               setReportSheet("employee");
               setReportEmployeeDetailId(null);
-              setSelectedSalaryEmployeeId(null);
             }}
             type="button"
           >
@@ -3688,6 +3157,7 @@ function AttendanceReport({
             Gaji
           </button>
         </div>
+        {reportSheet === "employee" ? <span className="hint">Absensi tercatat</span> : null}
       </section>
 
       {reportSheet === "employee" && !reportEmployeeDetailId ? (
@@ -3887,51 +3357,7 @@ function AttendanceReport({
         </>
       ) : null}
 
-      {reportSheet === "salary" ? (
-        <>
-          <DataPanel
-            actions={reportPeriodControls}
-            title={`Perhitungan gaji · ${salaryPeriodLabel}`}
-          >
-            <div className="table-wrap">
-              <table className="report-table">
-                <thead>
-                  <tr>
-                    <th>No</th>
-                    <th>Karyawan</th>
-                    <th>Total gaji</th>
-                    <th>Aksi</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {salaryRows.map((row, index) => (
-                    <tr key={row.employee.id}>
-                      <td>{index + 1}</td>
-                      <td>
-                        <strong>{row.employee.name}</strong>
-                        <small>{row.employee.code} | {row.employee.position}</small>
-                      </td>
-                      <td>
-                        <strong>{currency(row.netSalary)}</strong>
-                      </td>
-                      <td>
-                        <button
-                          className="mini-button"
-                          onClick={() => setSelectedSalaryEmployeeId(row.employee.id)}
-                          type="button"
-                        >
-                          Detail
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </DataPanel>
-
-        </>
-      ) : null}
+      {reportSheet === "salary" ? <PayrollAdminPanel /> : null}
     </section>
   );
 }
@@ -3970,7 +3396,7 @@ function Metric({
 }) {
   return (
     <article className={`metric ${tone}`}>
-      <span>{label}</span>
+      <div className="metric-heading"><span>{label}</span><span className="metric-icon"><UiIcon name={tone === "good" ? "check" : tone === "warn" ? "clock" : tone === "danger" ? "shield" : "wallet"} size={19} /></span></div>
       <strong>{value}</strong>
     </article>
   );
@@ -4009,12 +3435,9 @@ function CrudModalShell({
     <div className="modal-backdrop" role="presentation">
       <section className="crud-modal" aria-modal="true" role="dialog">
         <div className="modal-header">
-          <div>
-            <p className="eyebrow">Form data</p>
-            <h3>{title}</h3>
-          </div>
+          <h3>{title}</h3>
           <button aria-label="Tutup modal" className="modal-close" onClick={onClose} type="button">
-            ×
+            <UiIcon name="close" size={20} />
           </button>
         </div>
         {children}
@@ -4064,7 +3487,8 @@ function AttendanceTable({
 }) {
   return (
     <DataPanel title={title}>
-      <div className="table-wrap">
+      {attendance.length === 0 ? <p className="empty-state">Belum ada absensi hari ini.</p> : null}
+      <div className="table-wrap" hidden={attendance.length === 0}>
         <table>
           <thead>
             <tr>

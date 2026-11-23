@@ -353,18 +353,12 @@ export async function setAdminPassword(adminId: string, password: string) {
     .bind(Math.floor(Date.now() / 1000), adminId)
     .run();
 }
-export async function authenticateEmployeeCredentials(
-  code: string,
-  birthDate: string,
-  pin: string,
-) {
+export async function authenticateEmployeeCredentials(code: string, pin: string) {
   await ensureAuthSchema();
   const db = await getD1();
   const employee = await db
-    .prepare(
-      "SELECT * FROM employees WHERE code = ? AND birth_date = ? AND status = 'Aktif' LIMIT 1",
-    )
-    .bind(code, birthDate)
+    .prepare("SELECT * FROM employees WHERE code = ? AND status = 'Aktif' LIMIT 1")
+    .bind(code)
     .first<EmployeeRow>();
   if (!employee) return null;
   const credential = await db

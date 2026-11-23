@@ -1,0 +1,71 @@
+# Operasi roster
+
+Roster menyimpan satu jadwal per karyawan per tanggal kerja. `workDate` adalah tanggal mulai shift pada zona waktu outlet; jika `end <= start`, shift berakhir pada hari berikutnya. Jam `start`/`end` merupakan snapshot konfigurasi outlet agar perubahan master tidak mengubah histori. `kind=off` berarti libur terjadwal. Penugasan ke `outletId` berbeda dari outlet induk karyawan merupakan otorisasi lintas outlet pada tanggal tersebut dan wajib memiliki alasan.
+
+Minimum staf bersifat opsional. Roster pertama dapat dibuat tanpa `staffing_requirements`. Cakupan menghitung jadwal `work`, mengurangi ketidakhadiran yang telah disetujui pada `workforce_absences`, serta melaporkan kekurangan untuk aturan per outlet/shift/posisi (`*` berarti semua posisi).
+
+Mutasi jadwal ditolak pada periode payroll terkunci, hari yang sudah memiliki absensi mobile, ketidakhadiran disetujui, interval shift absolut yang bertumpang tindih (termasuk lintas malam dan lintas zona waktu), serta jadwal yang memiliki pertukaran aktif. `start_at`/`end_at` internal menyimpan instant UTC hasil snapshot zona outlet. Trigger database menutup race terhadap penguncian payroll, check-in mobile, overlap, dan pengajuan swap ganda. Pertukaran memerlukan penerimaan rekan lalu persetujuan admin; versi kedua jadwal diperiksa dan dipindahkan dalam batch atomik untuk mencegah persetujuan stale.
+
+## Admin
+
+Semua endpoint memerlukan cookie sesi admin. Mutasi memerlukan origin yang sama. Outlet Manager hanya melihat dan mengubah outlet cakupannya; Super Admin dan HR Admin dapat melakukan penugasan lintas outlet.
+
+### `GET /api/operations/roster`
+
+Query: `from=YYYY-MM-DD`, `to=YYYY-MM-DD`, dan `outletId` opsional. Response sukses:
+
+```json
+{
+  "ok": true,
+  "assignments": [],
+  "requirements": [],
+  "coverage": [],
+  "swaps": [],
+  "pendingSwapCount": 0,
+  "history": [],
+  "options": { "employees": [], "outlets": [] }
+}
+```
+
+`coverage` berisi `workDate`, `minimum`, `scheduled`, `approvedAbsences`, `available`, dan `deficit`. `options` sudah dibatasi sesuai role dan dipakai form nyata `RosterAdminPanel`.
+
+### `POST /api/operations/roster`
+Body adalah object JSON dengan salah satu aksi:
+
+- `assignment.save`: `{action,id?,employeeId,outletId,workDate,shiftKey,kind,start,end,reason}`. `id` kosong membuat jadwal baru.
+- `assignment.delete`: `{action,id,reason}`.
+- `requirement.save`: `{action,id?,outletId,shiftKey,position,minimum}`.
+- `requirement.delete`: `{action,id}`.
+- `swap.approve`: `{action,swapId,reason?}`.
+- `swap.reject`: `{action,swapId,reason?}`.
+
+## Mobile karyawan
+
+Cookie mobile maupun bearer token diterima. Mutasi berbasis cookie memerlukan origin yang sama. Data selalu dibatasi ke identitas sesi dan tidak memuat kredensial atau tanggal lahir.
+
+### `GET /api/v1/mobile/roster`
+
+Query: `from`, `to`. Response berisi `viewerEmployeeId`, jadwal sendiri pada `assignments`, permintaan yang melibatkan pengguna pada `swaps`, pilihan jadwal rekan yang role/outlet-scoped pada `counterparts`, serta ringkasan aman perubahan jadwal sendiri pada `changes`. Panel memuat ulang setiap 30 detik saat terlihat dan ketika aplikasi kembali aktif untuk menampilkan notifikasi tanpa menggandakan item.
+
+### `POST /api/v1/mobile/roster`
+
+- `swap.create`: `{action,assignmentId,counterpartEmployeeId,counterpartAssignmentId,reason}`.
+- `swap.accept`: `{action,swapId}` hanya karyawan tujuan dan status `pending_counterpart`.
+- `swap.reject`: `{action,swapId}` hanya karyawan tujuan dan status `pending_counterpart`.
+- `swap.cancel`: `{action,swapId}` hanya pemohon selama belum diputus admin.
+
+Status swap: `pending_counterpart`, `accepted`, `approved`, `rejected`, `cancelled`.
+
+## Kode konflik utama
+
+- `APPROVED_ABSENCE`: jadwal kerja bertepatan dengan ketidakhadiran disetujui.
+- `SHIFT_OVERLAP`: interval shift tumpang tindih.
+- `PAYROLL_LOCKED`: payroll tanggal terkait telah dikunci.
+- `ATTENDANCE_EXISTS`: check-in mobile sudah tercatat; gunakan alur koreksi.
+- `SWAP_STALE`: jadwal/permintaan berubah selama proses.
+- `STAFFING_MINIMUM`: persetujuan ketidakhadiran menurunkan staf di bawah minimum.
+- `ROSTER_CHANGED`: snapshot roster berubah sebelum insert check-in selesai.
+
+## Ekspor integrasi
+
+`db/roster-store.ts` mengekspor `ensureRosterSchema`, `listRosterAssignments`, `getRosterAssignment`, `listStaffingCoverage`, dan `assertStaffingAllowsAbsence`. Panel publik adalah `RosterAdminPanel` dan `RosterEmployeePanel`, keduanya tanpa props wajib.

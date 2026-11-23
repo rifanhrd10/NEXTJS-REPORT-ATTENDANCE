@@ -1,6 +1,6 @@
-# Attendance Control
+# SORA Attendance
 
-Attendance Control is a Cloudflare Worker application for administrator reporting and employee attendance. It uses vinext, React, D1, and private R2 evidence storage.
+SORA Attendance is a Cloudflare Worker application for retail employee attendance, dated rosters, leave approvals, operational reporting, and locked payroll. It uses vinext, React, D1, and private R2 evidence storage.
 
 ## Requirements
 
@@ -25,6 +25,39 @@ ADMIN_BOOTSTRAP_PASSWORD=<random password, minimum 12 characters>
 ```
 
 No default password or signing secret exists. Create each employee PIN through the Super Admin/HR Admin employee form before mobile login.
+
+## Interface and branding
+
+- The admin sign-in uses the two-panel SORA layout on desktop and a single-column form on mobile. Employee sign-in remains at `/absensi`.
+- The admin workspace uses a navy/blue SORA theme with a persistent desktop sidebar and a collapsible phone drawer. Dashboard, calendar, rosters, approvals, payroll, reports, and master-data pages share the same cards, forms, tables, and icon system.
+- Each admin page has one page title followed by controls and content. UI copy uses short functional labels, not slogans or repeated introductions. Shared `--ui-*` tokens set card spacing, corner radius, and control sizing across admin and employee screens.
+- Admin and employee app text uses 14–15 px for labels and content at the default browser text size. Form fields use 16 px on narrow or touch screens.
+- Calculation rules, tariff guidance, and attendance requirements are available in expandable help. Validation errors, unsent attendance status, and warnings about pay or irreversible actions remain visible.
+- `/absensi` is the phone-first employee portal, with fixed bottom navigation for home, attendance, history, and self-service. Camera and location requirements remain unchanged.
+- `public/sora-logo.png` and `public/sora-mark.png` are cropped transparent derivatives of the supplied SORA Software logo. The same cloud mark supplies the browser favicon, Apple touch icon, and 192/512px PWA icons.
+- Browser titles and the installable application name use SORA Attendance. The `sora-attendance-pwa-v2` service-worker cache replaces the previous branding assets; cached attendance requests and authentication contracts are unchanged.
+- Visual changes do not populate business data. Calendar totals reflect real assignments and attendance; a period without assigned rosters remains empty.
+
+
+## Retail operations
+
+- **Kalender Kehadiran** is the default admin landing page: month/week views, day details, outlet/employee/status filters, exceptions, outlet summaries, and CSV export. Visible pages refresh every 30 seconds; this is polling, not instantaneous push.
+- **Jadwal & Kebutuhan Staf** manages dated work/off assignments, position-specific minimum staffing, cross-outlet assignments, employee-agreed swaps, and change history.
+- **Cuti & Persetujuan** handles leave/permission/sick requests, dated balances, private attachments, approver delegation, and attendance corrections. A requester cannot approve their own request. Paid entitlement usage excludes roster off days.
+- **Lembur & Payroll** separates approved, actual, and payable overtime; tracks breaks; calculates versioned daily pay; locks immutable slips; and records signed post-lock adjustments. HR must configure and review the applicable pay policies.
+- Employees use **Layanan** under `/absensi` for schedules, swaps, requests, corrections, overtime, breaks, and private printable slips.
+
+Detailed contracts: [roster](docs/roster-operations.md), [requests and approvals](docs/workforce-requests.md), [payroll](docs/payroll-operations.md).
+
+### Rollout requirements
+
+Apply migrations `0006`–`0008` after the existing migration chain before deploying this version. Provision dated rosters before reopening employee attendance: check-in no longer guesses the nearest outlet/shift and rejects employees without a working assignment. Existing attendance evidence is retained.
+
+Grant real leave entitlements and configure staffing requirements; no automatic annual entitlement is invented. Review payroll daily rates, overtime rates, grace/deduction/forfeiture policy before locking the first period. Lock only finished periods with resolved requests and paired attendance.
+
+Direct `POST /api/attendance` corrections are removed. All callers must create a correction through `/api/operations/requests` and obtain approval. Approved corrections append immutable snapshots; subsequent corrections append new approvals rather than editing history. Locked payroll sources cannot be corrected; use an audited payroll adjustment.
+
+`GET /api/operations/monitor?from=YYYY-MM-DD&to=YYYY-MM-DD` serves the calendar within the authenticated admin's outlet scope. Optional `outletId` and `employeeId` narrow results. Ranges are limited to 63 days; oversized evidence sets fail explicitly instead of producing a partial report. No roster means no inferred absence; absence is marked only after the scheduled shift ends. Status lateness uses the existing 10-minute operational threshold, while payroll follows its configured policy.
 
 ## Production configuration
 

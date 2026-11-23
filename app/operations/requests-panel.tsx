@@ -1,0 +1,201 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import type { FormEvent } from "react";
+import { shiftDate, zonedInstant } from "./time";
+import { UiIcon } from "../ui-icon";
+import "./requests-panel.css";
+
+type RequestItem = {
+  id:string; employeeId:string; employeeName:string; outletId:string;
+  kind:"leave"|"permission"|"sick"|"correction"; startDate:string; endDate:string;
+  reason:string; paid:boolean; status:"pending"|"approved"|"rejected"|"cancelled";
+  hasAttachment:boolean; attachmentName:string|null; decisionNote:string|null;
+  capacityOverrideReason:string|null; chargedDays:number; createdAt:string;
+};
+type Balance = { id:string; kind:"leave"|"permission"|"sick"; grantedDays:number; remainingDays:number; validFrom:string; expiresOn:string; note:string };
+type Delegation = { id:string; principalAdminId:string; delegateAdminId:string; outletId:string; validFrom:string; validTo:string; reason:string };
+type Master = { employees:Array<{id:string;name:string;outletId:string}>; admins:Array<{id:string;name:string;role:string;outletScope:string}>; outlets:Array<{id:string;name:string;timezone?:string;shifts?:Record<"shift1"|"shift2",{name:string;start:string;end:string}>}> };
+type ApiError = { error?:string|{message?:string} };
+type CorrectionOption = { employeeId:string; outletId:string; workDate:string; shiftKey:"shift1"|"shift2"; kind:"work"; start:string; end:string; timezone:string };
+const LABEL:Record<string,string> = { leave:"Cuti",permission:"Izin",sick:"Sakit",correction:"Koreksi absensi",pending:"Menunggu",approved:"Disetujui",rejected:"Ditolak",cancelled:"Dibatalkan" };
+
+async function jsonRequest(url:string, init?:RequestInit, mobile=false) {
+  let response = await fetch(url,{...init,credentials:"include"});
+  if (mobile && response.status === 401) {
+    const refreshed = await fetch("/api/v1/mobile/auth/refresh",{method:"POST",credentials:"include",headers:{"Content-Type":"application/json"},body:"{}"});
+    if (refreshed.ok) response = await fetch(url,{...init,credentials:"include"});
+  }
+  const data = await response.json().catch(() => ({})) as ApiError & Record<string,unknown>;
+  if (!response.ok) throw new Error(typeof data.error==="string"?data.error:data.error?.message??"Permintaan gagal diproses.");
+  return data;
+}
+
+function today() { return new Date().toISOString().slice(0,10); }
+function inDays(days:number) { const value=new Date(); value.setUTCDate(value.getUTCDate()+days); return value.toISOString().slice(0,10); }
+
+export function RequestsAdminPanel() {
+  const [requests,setRequests]=useState<RequestItem[]>([]);
+  const [master,setMaster]=useState<Master>({employees:[],admins:[],outlets:[]});
+  const [error,setError]=useState("");
+  const [rangeOffset,setRangeOffset]=useState(0);
+  const [message,setMessage]=useState("");
+  const [loading,setLoading]=useState(true);
+  const [decisionNotes,setDecisionNotes]=useState<Record<string,string>>({});
+  const [overrides,setOverrides]=useState<Record<string,string>>({});
+  const [paid,setPaid]=useState<Record<string,boolean>>({});
+  const [delegations,setDelegations]=useState<Delegation[]>([]);
+  const [adminBalances,setAdminBalances]=useState<Balance[]>([]);
+  const [adminFiles,setAdminFiles]=useState<Record<string,File|null>>({});
+  const [create,setCreate]=useState({employeeId:"",kind:"leave",startDate:today(),endDate:today(),reason:"",paid:false});
+  const [correction,setCorrection]=useState({employeeId:"",outletId:"",shiftKey:"shift1" as "shift1"|"shift2",workDate:today(),checkIn:"",checkOut:"",reason:""});
+  const [grant,setGrant]=useState({employeeId:"",kind:"leave",days:"",validFrom:today(),expiresOn:inDays(365),note:""});
+  const [delegation,setDelegation]=useState({principalAdminId:"",delegateAdminId:"",outletId:"",validFrom:today(),validTo:inDays(30),reason:"Pengganti approver sementara"});
+
+  const load=useCallback(()=>Promise.all([
+    jsonRequest(`/api/operations/requests?from=${inDays(-90+rangeOffset)}&to=${inDays(275+rangeOffset)}`),
+    jsonRequest("/api/master"),
+    jsonRequest("/api/operations/requests/delegations"),
+  ]).then(([requestData,masterData,delegationData])=>{
+    setRequests((requestData.requests as RequestItem[]) ?? []);
+    setMaster({employees:(masterData.employees as Master["employees"])??[],admins:(masterData.admins as Master["admins"])??[],outlets:(masterData.outlets as Master["outlets"])??[]});
+    setDelegations((delegationData.delegations as Delegation[])??[]);
+    setError("");
+  }).catch((value)=>setError(value instanceof Error?value.message:"Gagal memuat permohonan.")).finally(()=>setLoading(false)),[rangeOffset]);
+  useEffect(()=>{ void load(); },[load]);
+
+  async function mutate(body:Record<string,unknown>) {
+    setError(""); setMessage("");
+    try { await jsonRequest("/api/operations/requests",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)}); setMessage("Perubahan tersimpan."); await load(); }
+    catch(value) { setError(value instanceof Error?value.message:"Perubahan gagal."); }
+  }
+  async function createRequest(event:FormEvent) { event.preventDefault(); await mutate({action:"create",...create}); }
+  async function createCorrection(event:FormEvent) {
+    event.preventDefault();
+    const outlet=master.outlets.find(item=>item.id===correction.outletId);
+    const shift=outlet?.shifts?.[correction.shiftKey];
+    if(!outlet||!shift){setError("Pilih outlet dan shift yang valid.");return;}
+    const timezone=outlet.timezone??"Asia/Jakarta";
+    const records:Array<Record<string,unknown>>=[];
+    if(correction.checkIn) records.push({outletId:outlet.id,shiftKey:correction.shiftKey,type:"Masuk",time:new Date(zonedInstant(correction.workDate,correction.checkIn,timezone)).toISOString()});
+    if(correction.checkOut){const date=shift.end<=shift.start?shiftDate(correction.workDate,1):correction.workDate;records.push({outletId:outlet.id,shiftKey:correction.shiftKey,type:"Pulang",time:new Date(zonedInstant(date,correction.checkOut,timezone)).toISOString()});}
+    if(!records.length){setError("Isi jam masuk atau jam pulang koreksi.");return;}
+    await mutate({action:"create",employeeId:correction.employeeId,kind:"correction",startDate:correction.workDate,endDate:correction.workDate,reason:correction.reason,paid:false,records});
+  }
+  async function decide(item:RequestItem,decision:"approve"|"reject") {
+    await mutate({action:"decide",requestId:item.id,decision,decisionNote:decisionNotes[item.id]??"Ditinjau dan diputuskan admin",capacityOverrideReason:overrides[item.id]||undefined,paid:paid[item.id]??item.paid});
+  }
+  async function grantBalance(event:FormEvent) {
+    event.preventDefault(); setError("");
+    try { await jsonRequest("/api/operations/requests/balances",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({...grant,days:Number(grant.days)})}); setMessage("Saldo bertanggal ditambahkan."); }
+    catch(value) { setError(value instanceof Error?value.message:"Gagal menambah saldo."); }
+  }
+  async function addDelegation(event:FormEvent) {
+    event.preventDefault(); setError("");
+    try { await jsonRequest("/api/operations/requests/delegations",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"create",...delegation})}); setMessage("Delegasi approver ditambahkan."); }
+    catch(value) { setError(value instanceof Error?value.message:"Gagal menambah delegasi."); }
+  }
+  async function loadAdminBalances(employeeId:string) {
+    setGrant({...grant,employeeId});
+    if(!employeeId){setAdminBalances([]);return;}
+    try{const data=await jsonRequest(`/api/operations/requests/balances?employeeId=${encodeURIComponent(employeeId)}&asOf=${today()}`);setAdminBalances((data.balances as Balance[])??[]);}catch(value){setError(value instanceof Error?value.message:"Gagal memuat saldo.");}
+  }
+  async function deleteDelegation(delegationId:string) {
+    try{await jsonRequest("/api/operations/requests/delegations",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"delete",delegationId})});await load();}catch(value){setError(value instanceof Error?value.message:"Gagal menghapus delegasi.");}
+  }
+  async function uploadAdminAttachment(requestIdValue:string) {
+    const file=adminFiles[requestIdValue];if(!file)return;
+    try{const response=await fetch(`/api/operations/requests/${requestIdValue}/attachment`,{method:"PUT",credentials:"include",headers:{"Content-Type":file.type,"X-File-Name":file.name},body:file});if(!response.ok){const data=await response.json() as ApiError;throw new Error(typeof data.error==="string"?data.error:data.error?.message??"Unggah gagal.");}await load();}catch(value){setError(value instanceof Error?value.message:"Unggah gagal.");}
+  }
+  async function deleteAdminAttachment(requestIdValue:string) {
+    try{const response=await fetch(`/api/operations/requests/${requestIdValue}/attachment`,{method:"DELETE",credentials:"include"});if(!response.ok){const data=await response.json() as ApiError;throw new Error(typeof data.error==="string"?data.error:data.error?.message??"Hapus lampiran gagal.");}await load();}catch(value){setError(value instanceof Error?value.message:"Hapus lampiran gagal.");}
+  }
+  const pending=requests.filter((item)=>item.status==="pending");
+  return <section className="requests-panel" aria-label="Permohonan tenaga kerja">
+    <div className="requests-panel__metrics"><div className="requests-panel__metric requests-panel__metric--pending"><span><UiIcon name="clock" size={18}/></span><div>Menunggu<strong>{pending.length}</strong></div></div><div className="requests-panel__metric"><span><UiIcon name="check" size={18}/></span><div>Disetujui<strong>{requests.filter(x=>x.status==="approved").length}</strong></div></div><div className="requests-panel__metric"><span><UiIcon name="file" size={18}/></span><div>Total<strong>{requests.length}</strong></div></div></div>
+    {error?<p className="requests-panel__error" role="alert">{error}</p>:null}{message?<p className="requests-panel__success">{message}</p>:null}
+    <div className="requests-panel__actions"><button className="ghost-button" onClick={()=>setRangeOffset(value=>value-365)} type="button">Periode sebelumnya</button><span>{inDays(-90+rangeOffset)} – {inDays(275+rangeOffset)}</span><button className="ghost-button" onClick={()=>setRangeOffset(value=>value+365)} type="button">Periode berikutnya</button></div>
+    <div className="requests-panel__grid">
+      <section className="requests-panel__card"><h3>Buat permohonan admin</h3><form className="requests-panel__form" onSubmit={createRequest}>
+        <label>Karyawan<select required value={create.employeeId} onChange={e=>setCreate({...create,employeeId:e.target.value})}><option value="">Pilih karyawan</option>{master.employees.map(x=><option key={x.id} value={x.id}>{x.name}</option>)}</select></label>
+        <label>Jenis<select value={create.kind} onChange={e=>setCreate({...create,kind:e.target.value})}><option value="leave">Cuti</option><option value="permission">Izin</option><option value="sick">Sakit</option></select></label>
+        <label>Tanggal awal<input type="date" required value={create.startDate} onChange={e=>setCreate({...create,startDate:e.target.value})}/></label><label>Tanggal akhir<input type="date" required value={create.endDate} onChange={e=>setCreate({...create,endDate:e.target.value})}/></label>
+        <label>Alasan<textarea required minLength={8} value={create.reason} onChange={e=>setCreate({...create,reason:e.target.value})}/></label><label><input type="checkbox" checked={create.paid} onChange={e=>setCreate({...create,paid:e.target.checked})}/> Ajukan sebagai berbayar</label><button className="primary-button" type="submit">Buat permohonan</button>
+      </form></section>
+      <section className="requests-panel__card"><h3>Ajukan koreksi absensi</h3><form className="requests-panel__form" onSubmit={createCorrection}>
+        <label>Karyawan<select required value={correction.employeeId} onChange={e=>setCorrection({...correction,employeeId:e.target.value})}><option value="">Pilih karyawan</option>{master.employees.map(x=><option key={x.id} value={x.id}>{x.name}</option>)}</select></label>
+        <label>Outlet<select required value={correction.outletId} onChange={e=>setCorrection({...correction,outletId:e.target.value})}><option value="">Pilih outlet roster</option>{master.outlets.map(x=><option key={x.id} value={x.id}>{x.name}</option>)}</select></label>
+        <label>Shift<select value={correction.shiftKey} onChange={e=>setCorrection({...correction,shiftKey:e.target.value as "shift1"|"shift2"})}><option value="shift1">Shift 1</option><option value="shift2">Shift 2</option></select></label>
+        <label>Tanggal kerja<input type="date" required value={correction.workDate} onChange={e=>setCorrection({...correction,workDate:e.target.value})}/></label><label>Jam masuk<input type="time" value={correction.checkIn} onChange={e=>setCorrection({...correction,checkIn:e.target.value})}/></label><label>Jam pulang<input type="time" value={correction.checkOut} onChange={e=>setCorrection({...correction,checkOut:e.target.value})}/></label><label>Alasan<textarea required minLength={8} value={correction.reason} onChange={e=>setCorrection({...correction,reason:e.target.value})}/></label><button className="primary-button" type="submit">Kirim koreksi untuk persetujuan</button>
+      </form></section>
+      <section className="requests-panel__card"><h3>Tambah saldo bertanggal</h3><form className="requests-panel__form" onSubmit={grantBalance}>
+        <label>Karyawan<select required value={grant.employeeId} onChange={e=>void loadAdminBalances(e.target.value)}><option value="">Pilih karyawan</option>{master.employees.map(x=><option key={x.id} value={x.id}>{x.name}</option>)}</select></label><label>Jenis<select value={grant.kind} onChange={e=>setGrant({...grant,kind:e.target.value})}><option value="leave">Cuti</option><option value="permission">Izin</option><option value="sick">Sakit</option></select></label><label>Hari<input type="number" min="1" required value={grant.days} onChange={e=>setGrant({...grant,days:e.target.value})}/></label><label>Berlaku mulai<input type="date" required value={grant.validFrom} onChange={e=>setGrant({...grant,validFrom:e.target.value})}/></label><label>Kedaluwarsa<input type="date" required value={grant.expiresOn} onChange={e=>setGrant({...grant,expiresOn:e.target.value})}/></label><label>Catatan<input required minLength={4} value={grant.note} onChange={e=>setGrant({...grant,note:e.target.value})}/></label><div className="requests-panel__balance">{adminBalances.map(item=><div key={item.id}><strong>{LABEL[item.kind]} {item.remainingDays}/{item.grantedDays}</strong><small>{item.validFrom} – {item.expiresOn}</small></div>)}</div><button className="primary-button" type="submit">Tambah saldo</button>
+      </form></section>
+      <section className="requests-panel__card"><h3>Delegasi approver</h3><form className="requests-panel__form" onSubmit={addDelegation}>
+        <label>Admin utama<select required value={delegation.principalAdminId} onChange={e=>setDelegation({...delegation,principalAdminId:e.target.value})}><option value="">Pilih admin</option>{master.admins.map(x=><option key={x.id} value={x.id}>{x.name}</option>)}</select></label><label>Admin pengganti<select required value={delegation.delegateAdminId} onChange={e=>setDelegation({...delegation,delegateAdminId:e.target.value})}><option value="">Pilih admin</option>{master.admins.map(x=><option key={x.id} value={x.id}>{x.name}</option>)}</select></label><label>Outlet<select required value={delegation.outletId} onChange={e=>setDelegation({...delegation,outletId:e.target.value})}><option value="">Pilih outlet</option>{master.outlets.map(x=><option key={x.id} value={x.id}>{x.name}</option>)}</select></label><label>Mulai<input type="date" value={delegation.validFrom} onChange={e=>setDelegation({...delegation,validFrom:e.target.value})}/></label><label>Selesai<input type="date" value={delegation.validTo} onChange={e=>setDelegation({...delegation,validTo:e.target.value})}/></label><label>Alasan<input required minLength={8} value={delegation.reason} onChange={e=>setDelegation({...delegation,reason:e.target.value})}/></label><button className="primary-button" type="submit">Simpan delegasi</button>
+      </form></section>
+      <div className="requests-panel__list">{delegations.map(item=><article className="requests-panel__item" key={item.id}><p>{item.outletId} · {item.validFrom} – {item.validTo}</p><p className="requests-panel__muted">{item.reason}</p><button className="ghost-button" onClick={()=>void deleteDelegation(item.id)} type="button">Hapus delegasi</button></article>)}</div>
+    </div>
+    <section className="requests-panel__card"><h3>Antrean keputusan</h3>{loading?<p>Memuat…</p>:pending.length===0?<p className="requests-panel__muted">Tidak ada permohonan menunggu.</p>:<div className="requests-panel__list">{pending.map(item=><article className="requests-panel__item" key={item.id}><header><strong>{item.employeeName} · {LABEL[item.kind]}</strong><span className="requests-panel__badge requests-panel__badge--pending">Menunggu</span></header><p>{item.startDate} – {item.endDate} · {item.outletId}</p><p>{item.reason}</p>{item.hasAttachment?<a href={`/api/operations/requests/${item.id}/attachment`}>Unduh {item.attachmentName??"lampiran"}</a>:null}<div className="requests-panel__form"><label>Catatan keputusan<textarea value={decisionNotes[item.id]??""} onChange={e=>setDecisionNotes({...decisionNotes,[item.id]:e.target.value})} placeholder="Minimal 4 karakter"/></label><label>Alasan persetujuan saat staf kurang (wajib bila ada peringatan)<textarea value={overrides[item.id]??""} onChange={e=>setOverrides({...overrides,[item.id]:e.target.value})}/></label>{item.kind!=="correction"?<label><input type="checkbox" checked={paid[item.id]??item.paid} onChange={e=>setPaid({...paid,[item.id]:e.target.checked})}/> Setujui berbayar (memotong saldo)</label>:null}</div><div className="requests-panel__actions"><button className="primary-button" onClick={()=>void decide(item,"approve")} type="button">Setujui</button><button className="mini-button danger" onClick={()=>void decide(item,"reject")} type="button">Tolak</button><button className="ghost-button" onClick={()=>void mutate({action:"cancel",requestId:item.id})} type="button">Batalkan</button></div></article>)}</div>}</section>
+    <section className="requests-panel__card"><h3>Lampiran permohonan admin</h3>{pending.filter(item=>!item.hasAttachment).length===0?<p className="requests-panel__muted">Semua permohonan menunggu sudah memiliki lampiran.</p>:pending.filter(item=>!item.hasAttachment).map(item=><div className="requests-panel__actions" key={`admin-upload-${item.id}`}><span>{item.employeeName} · {LABEL[item.kind]} {item.startDate}</span><input accept="application/pdf,image/jpeg,image/png" type="file" onChange={event=>setAdminFiles({...adminFiles,[item.id]:event.target.files?.[0]??null})}/><button className="secondary-button" disabled={!adminFiles[item.id]} onClick={()=>void uploadAdminAttachment(item.id)} type="button">Unggah</button></div>)}<RequestList requests={pending.filter(item=>item.hasAttachment)} attachmentBase="/api/operations/requests" onDeleteAttachment={id=>void deleteAdminAttachment(id)}/></section>
+    <section className="requests-panel__card"><h3>Riwayat</h3><RequestList requests={requests.filter(x=>x.status!=="pending")} attachmentBase="/api/operations/requests" onDeleteAttachment={id=>void deleteAdminAttachment(id)}/></section>
+  </section>;
+}
+
+function RequestList({requests,attachmentBase,onCancel,onDeleteAttachment}:{requests:RequestItem[];attachmentBase:string;onCancel?:(id:string)=>void;onDeleteAttachment?:(id:string)=>void}) {
+  if (!requests.length) return <p className="requests-panel__muted">Belum ada permohonan.</p>;
+  return <div className="requests-panel__list">{requests.map(item=><article className="requests-panel__item" key={item.id}><header><strong>{LABEL[item.kind]} · {item.startDate}{item.endDate!==item.startDate?` – ${item.endDate}`:""}</strong><span className={`requests-panel__badge requests-panel__badge--${item.status}`}>{LABEL[item.status]}</span></header><p>{item.reason}</p><p className="requests-panel__muted">{item.paid?`Berbayar · ${item.chargedDays} hari kerja dibebankan`:"Tidak berbayar"}{item.decisionNote?` · ${item.decisionNote}`:""}</p><div className="requests-panel__actions">{item.hasAttachment?<a href={`${attachmentBase}/${item.id}/attachment`}>Unduh lampiran</a>:null}{item.hasAttachment&&item.status==="pending"&&onDeleteAttachment?<button className="ghost-button" onClick={()=>onDeleteAttachment(item.id)} type="button">Hapus lampiran</button>:null}{item.status==="pending"&&onCancel?<button className="ghost-button" onClick={()=>onCancel(item.id)} type="button">Batalkan</button>:null}</div></article>)}</div>;
+}
+
+export function RequestsEmployeePanel() {
+  const [requests,setRequests]=useState<RequestItem[]>([]);
+  const [balances,setBalances]=useState<Balance[]>([]);
+  const [correctionOptions,setCorrectionOptions]=useState<CorrectionOption[]>([]);
+  const [error,setError]=useState("");
+  const [rangeOffset,setRangeOffset]=useState(0);
+  const [loading,setLoading]=useState(true);
+  const [form,setForm]=useState({kind:"leave",startDate:today(),endDate:today(),reason:""});
+  const [correction,setCorrection]=useState({workDate:"",checkIn:"",checkOut:"",reason:""});
+  const [files,setFiles]=useState<Record<string,File|null>>({});
+  const load=useCallback(()=>jsonRequest(`/api/v1/mobile/requests?from=${inDays(-180+rangeOffset)}&to=${inDays(185+rangeOffset)}`,undefined,true).then((data)=>{
+    setRequests((data.requests as RequestItem[])??[]);
+    setBalances((data.balances as Balance[])??[]);
+    const options=(data.correctionOptions as CorrectionOption[])??[];
+    setCorrectionOptions(options);
+    setCorrection((current)=>({...current,workDate:options.some((item)=>item.workDate===current.workDate)?current.workDate:options[0]?.workDate??""}));
+    setError("");
+  }).catch((value)=>setError(value instanceof Error?value.message:"Gagal memuat permohonan.")).finally(()=>setLoading(false)),[rangeOffset]);
+  useEffect(()=>{void load();},[load]);
+  async function createRequest(event:FormEvent){
+    event.preventDefault();setError("");
+    try{await jsonRequest("/api/v1/mobile/requests",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"create",...form})},true);setForm({...form,reason:""});await load();}
+    catch(value){setError(value instanceof Error?value.message:"Gagal membuat permohonan.");}
+  }
+  async function createCorrection(event:FormEvent){
+    event.preventDefault();setError("");
+    const assignment=correctionOptions.find((item)=>item.workDate===correction.workDate);
+    if(!assignment){setError("Pilih tanggal roster kerja yang tersedia.");return;}
+    const records:Array<Record<string,unknown>>=[];
+    if(correction.checkIn) records.push({outletId:assignment.outletId,shiftKey:assignment.shiftKey,type:"Masuk",time:new Date(zonedInstant(assignment.workDate,correction.checkIn,assignment.timezone)).toISOString()});
+    if(correction.checkOut){const date=assignment.end<=assignment.start?shiftDate(assignment.workDate,1):assignment.workDate;records.push({outletId:assignment.outletId,shiftKey:assignment.shiftKey,type:"Pulang",time:new Date(zonedInstant(date,correction.checkOut,assignment.timezone)).toISOString()});}
+    if(!records.length){setError("Isi jam masuk atau jam pulang koreksi.");return;}
+    try{await jsonRequest("/api/v1/mobile/requests",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"create",kind:"correction",startDate:assignment.workDate,endDate:assignment.workDate,reason:correction.reason,records})},true);setCorrection({...correction,checkIn:"",checkOut:"",reason:""});await load();}
+    catch(value){setError(value instanceof Error?value.message:"Gagal membuat koreksi.");}
+  }
+  async function cancel(id:string){try{await jsonRequest("/api/v1/mobile/requests",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"cancel",requestId:id})},true);await load();}catch(value){setError(value instanceof Error?value.message:"Gagal membatalkan.");}}
+  async function upload(id:string){const file=files[id];if(!file)return;try{const init:RequestInit={method:"PUT",credentials:"include",headers:{"Content-Type":file.type,"X-File-Name":file.name},body:file};let response=await fetch(`/api/v1/mobile/requests/${id}/attachment`,init);if(response.status===401){const refreshed=await fetch("/api/v1/mobile/auth/refresh",{method:"POST",credentials:"include",headers:{"Content-Type":"application/json"},body:"{}"});if(refreshed.ok)response=await fetch(`/api/v1/mobile/requests/${id}/attachment`,init);}if(!response.ok){const data=await response.json() as ApiError;throw new Error(typeof data.error==="string"?data.error:data.error?.message??"Unggah gagal.");}await load();}catch(value){setError(value instanceof Error?value.message:"Unggah gagal.");}}
+  async function deleteAttachment(id:string){try{let response=await fetch(`/api/v1/mobile/requests/${id}/attachment`,{method:"DELETE",credentials:"include"});if(response.status===401){const refreshed=await fetch("/api/v1/mobile/auth/refresh",{method:"POST",credentials:"include",headers:{"Content-Type":"application/json"},body:"{}"});if(refreshed.ok)response=await fetch(`/api/v1/mobile/requests/${id}/attachment`,{method:"DELETE",credentials:"include"});}if(!response.ok){const data=await response.json() as ApiError;throw new Error(typeof data.error==="string"?data.error:data.error?.message??"Hapus lampiran gagal.");}await load();}catch(value){setError(value instanceof Error?value.message:"Hapus lampiran gagal.");}}
+  return <section className="requests-panel" aria-label="Permohonan saya">
+    <div className="section-toolbar"><h2 className="section-heading">Permohonan</h2><button className="secondary-button requests-panel__icon-button" type="button" onClick={()=>void load()} disabled={loading}><UiIcon name="refresh" size={16}/>Perbarui</button></div>
+    <div className="requests-panel__metrics"><div className="requests-panel__metric requests-panel__metric--pending"><span><UiIcon name="clock" size={18}/></span><div>Menunggu<strong>{requests.filter(x=>x.status==="pending").length}</strong></div></div><div className="requests-panel__metric"><span><UiIcon name="check" size={18}/></span><div>Disetujui<strong>{requests.filter(x=>x.status==="approved").length}</strong></div></div><div className="requests-panel__metric"><span><UiIcon name="wallet" size={18}/></span><div>Saldo aktif<strong>{balances.length}</strong></div></div></div>
+    {loading&&!requests.length?<p className="requests-panel__state" role="status">Memuat permohonan…</p>:null}
+    {error?<p className="requests-panel__error" role="alert">{error}</p>:null}
+    <div className="requests-panel__actions"><button className="ghost-button" onClick={()=>setRangeOffset(value=>value-365)} type="button">Periode sebelumnya</button><span>{inDays(-180+rangeOffset)} – {inDays(185+rangeOffset)}</span><button className="ghost-button" onClick={()=>setRangeOffset(value=>value+365)} type="button">Periode berikutnya</button></div>
+    <div className="requests-panel__grid">
+      <section className="requests-panel__card"><h3>Ajukan ketidakhadiran</h3><form className="requests-panel__form" onSubmit={createRequest}><label>Jenis<select value={form.kind} onChange={e=>setForm({...form,kind:e.target.value})}><option value="leave">Cuti</option><option value="permission">Izin</option><option value="sick">Sakit</option></select></label><label>Mulai<input type="date" required value={form.startDate} onChange={e=>setForm({...form,startDate:e.target.value})}/></label><label>Selesai<input type="date" required value={form.endDate} onChange={e=>setForm({...form,endDate:e.target.value})}/></label><label>Alasan<textarea required minLength={8} value={form.reason} onChange={e=>setForm({...form,reason:e.target.value})}/></label><button className="primary-button" type="submit">Kirim permohonan</button></form></section>
+      <section className="requests-panel__card"><h3>Koreksi absensi</h3><form className="requests-panel__form" onSubmit={createCorrection}><label>Tanggal roster<select required value={correction.workDate} onChange={e=>setCorrection({...correction,workDate:e.target.value})}><option value="">Pilih tanggal kerja</option>{correctionOptions.map(item=><option key={item.workDate} value={item.workDate}>{item.workDate} · {item.start}–{item.end}</option>)}</select></label><label>Jam masuk<input type="time" value={correction.checkIn} onChange={e=>setCorrection({...correction,checkIn:e.target.value})}/></label><label>Jam pulang<input type="time" value={correction.checkOut} onChange={e=>setCorrection({...correction,checkOut:e.target.value})}/></label><label>Alasan<textarea required minLength={8} value={correction.reason} onChange={e=>setCorrection({...correction,reason:e.target.value})}/></label><button className="primary-button" type="submit">Kirim koreksi</button></form></section>
+      <section className="requests-panel__card"><h3>Saldo</h3>{balances.length?<div className="requests-panel__balance">{balances.map(item=><div key={item.id}><strong>{LABEL[item.kind]}: {item.remainingDays}/{item.grantedDays} hari</strong><p className="requests-panel__muted">{item.validFrom} – {item.expiresOn}</p><small>{item.note}</small></div>)}</div>:<p className="requests-panel__muted">Belum ada saldo yang diberikan.</p>}</section>
+    </div>
+    <section className="requests-panel__card"><h3>Permohonan saya</h3>{loading?<p>Memuat…</p>:<><RequestList requests={requests} attachmentBase="/api/v1/mobile/requests" onCancel={id=>void cancel(id)} onDeleteAttachment={id=>void deleteAttachment(id)}/>{requests.filter(x=>x.status==="pending"&&!x.hasAttachment).map(item=><div className="requests-panel__actions" key={`upload-${item.id}`}><span>Lampiran {LABEL[item.kind]} {item.startDate}</span><input accept="application/pdf,image/jpeg,image/png" type="file" onChange={e=>setFiles({...files,[item.id]:e.target.files?.[0]??null})}/><button className="secondary-button" disabled={!files[item.id]} onClick={()=>void upload(item.id)} type="button">Unggah</button></div>)}</>}</section>
+  </section>;
+}

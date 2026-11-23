@@ -2,8 +2,11 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
+import { UiIcon } from "../ui-icon";
+import { EmployeeOperations } from "../operations/employee-operations";
+import "./mobile-attendance.css";
 
-type MobileStep = "attendance" | "history" | "home" | "login" | "success";
+type MobileStep = "attendance" | "history" | "home" | "login" | "success" | "services";
 type AttendanceMode = "Masuk" | "Pulang";
 type PermissionStateLabel = "denied" | "granted" | "prompt" | "unsupported";
 
@@ -57,6 +60,9 @@ type MobileRecord = {
 };
 
 type TodayState = {
+  outlet: {id: string; name: string; timezone: string} | null;
+  assignment: {kind: "work" | "off"; start: string; end: string} | null;
+  absence: {kind: "leave" | "permission" | "sick"; paid: boolean} | null;
   checkIn: MobileRecord | null;
   checkOut: MobileRecord | null;
   date: string;
@@ -68,6 +74,7 @@ type TodayState = {
 type HistoryState = {
   period: SalaryPeriod;
   rows: Array<{
+    absence: {kind: "leave" | "permission" | "sick"; paid: boolean} | null;
     checkIn: MobileRecord | null;
     checkOut: MobileRecord | null;
     date: string;
@@ -240,12 +247,6 @@ function clockLabel(value: string | undefined, timeZone: string) {
   }).format(new Date(value));
 }
 
-function birthDateValue(value: string) {
-  const digits = value.replace(/\D/g, "").slice(0, 8);
-  if (digits.length <= 2) return digits;
-  if (digits.length <= 4) return `${digits.slice(0, 2)}/${digits.slice(2)}`;
-  return `${digits.slice(0, 2)}/${digits.slice(2, 4)}/${digits.slice(4)}`;
-}
 
 function getCurrentPosition() {
   return new Promise<GeolocationPosition>((resolve, reject) => {
@@ -268,20 +269,27 @@ function FooterNavigation({
   active: MobileStep;
   onNavigate: (step: MobileStep) => void;
 }) {
+  const items = [
+    { icon: "grid", label: "Beranda", step: "home" },
+    { icon: "clock", label: "Absensi", step: "attendance" },
+    { icon: "calendar", label: "Riwayat", step: "history" },
+    { icon: "briefcase", label: "Layanan", step: "services" },
+  ] as const;
+
   return (
     <nav className="mobile-footer-nav" aria-label="Navigasi absensi">
-      <button className={active === "home" ? "active" : ""} onClick={() => onNavigate("home")} type="button">
-        <span className="mobile-nav-icon home" aria-hidden="true" />
-        Beranda
-      </button>
-      <button className={active === "attendance" ? "active" : ""} onClick={() => onNavigate("attendance")} type="button">
-        <span className="mobile-nav-icon attendance" aria-hidden="true" />
-        Absensi
-      </button>
-      <button className={active === "history" ? "active" : ""} onClick={() => onNavigate("history")} type="button">
-        <span className="mobile-nav-icon history" aria-hidden="true" />
-        Riwayat
-      </button>
+      {items.map((item) => (
+        <button
+          aria-current={active === item.step ? "page" : undefined}
+          className={active === item.step ? "active" : ""}
+          key={item.step}
+          onClick={() => onNavigate(item.step)}
+          type="button"
+        >
+          <UiIcon name={item.icon} size={20} />
+          <span>{item.label}</span>
+        </button>
+      ))}
     </nav>
   );
 }
@@ -290,7 +298,6 @@ export function MobileAttendance() {
   const [step, setStep] = useState<MobileStep>("login");
   const [ready, setReady] = useState(false);
   const [employeeCode, setEmployeeCode] = useState("");
-  const [birthDate, setBirthDate] = useState("");
   const [pin, setPin] = useState("");
   const [profile, setProfile] = useState<MobileProfile | null>(null);
   const [today, setToday] = useState<TodayState | null>(null);
@@ -437,7 +444,6 @@ export function MobileAttendance() {
         "/api/v1/mobile/auth/login",
         {
           body: JSON.stringify({
-            birthDate,
             code: employeeCode,
             pin,
             device: { id: getDeviceId(), platform: "web" },
@@ -451,7 +457,6 @@ export function MobileAttendance() {
       await loadAttendance(payload);
       await flushOutbox(payload);
       setEmployeeCode("");
-      setBirthDate("");
       setPin("");
       setStep("home");
     } catch (loginError) {
@@ -555,7 +560,7 @@ export function MobileAttendance() {
       await putOutboxItem(item);
       setPendingCount((count) => count + 1);
       if (!navigator.onLine) {
-        setMessage("Absensi tersimpan sebagai tertunda, belum diterima server. Sambungkan internet dalam lima menit.");
+        setMessage("Absensi tertunda dan belum diterima server. Sambungkan internet dalam lima menit.");
         setStep("home");
         return;
       }
@@ -614,7 +619,13 @@ export function MobileAttendance() {
   if (!ready) {
     return (
       <main className="mobile-attendance-page">
-        <section className="phone-frame"><div className="mobile-login-screen"><p>Memeriksa sesi aman…</p></div></section>
+        <section className="phone-frame">
+          <div className="mobile-login-screen mobile-session-screen" aria-live="polite">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img className="mobile-brand-wordmark" src="/sora-logo.png" alt="SORA Software" width="800" height="187" />
+            <p>Memeriksa sesi…</p>
+          </div>
+        </section>
       </main>
     );
   }
@@ -624,36 +635,38 @@ export function MobileAttendance() {
       <main className="mobile-attendance-page">
         <section className="phone-frame">
           <div className="mobile-login-screen">
-            <div className="mobile-brand"><span className="mobile-logo">AC</span><span>Attendance Control</span></div>
+            <div className="mobile-brand">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img className="mobile-brand-wordmark" src="/sora-logo.png" alt="SORA Software" width="800" height="187" />
+            </div>
             <div className="mobile-login-copy">
-              <h1>Absensi karyawan</h1>
-              <p>Masuk dengan kode karyawan, tanggal lahir, dan PIN pribadi.</p>
+              <h1>Masuk</h1>
             </div>
             <form className="mobile-login-form" onSubmit={login}>
               <label>
-                Kode karyawan
-                <input autoComplete="username" inputMode="numeric" maxLength={4} minLength={4} pattern="\d{4}" required value={employeeCode} onChange={(event) => setEmployeeCode(event.target.value.replace(/\D/g, "").slice(0, 4))} />
+                <span>Kode karyawan</span>
+                <input autoComplete="username" inputMode="numeric" maxLength={4} minLength={4} pattern="\d{4}" placeholder="4 digit kode" required value={employeeCode} onChange={(event) => setEmployeeCode(event.target.value.replace(/\D/g, "").slice(0, 4))} />
               </label>
               <label>
-                Tanggal lahir
-                <input autoComplete="bday" inputMode="numeric" maxLength={10} pattern="\d{2}/\d{2}/\d{4}" placeholder="dd/mm/yyyy" required value={birthDate} onChange={(event) => setBirthDate(birthDateValue(event.target.value))} />
-              </label>
-              <label>
-                PIN absensi
+                <span>PIN absensi</span>
                 <input
                   autoComplete="current-password"
                   inputMode="numeric"
                   maxLength={12}
                   minLength={6}
                   pattern="\d{6,12}"
+                  placeholder="6–12 digit PIN"
                   required
                   type="password"
                   value={pin}
                   onChange={(event) => setPin(event.target.value.replace(/\D/g, "").slice(0, 12))}
                 />
               </label>
-              {error ? <p className="mobile-error" role="alert">{error}</p> : null}
-              <button className="mobile-primary" type="submit">Masuk</button>
+              {error ? <p className="mobile-error" role="alert"><UiIcon name="shield" size={18} />{error}</p> : null}
+              <button className="mobile-primary" type="submit">
+                <span>Masuk</span>
+                <UiIcon name="arrow-right" size={19} />
+              </button>
             </form>
           </div>
         </section>
@@ -661,7 +674,7 @@ export function MobileAttendance() {
     );
   }
 
-  const timezone = profile.homeOutlet.timezone;
+  const timezone = today?.outlet?.timezone ?? profile.homeOutlet.timezone;
   const currentTime = new Intl.DateTimeFormat("id-ID", {
     hour: "2-digit",
     minute: "2-digit",
@@ -678,10 +691,20 @@ export function MobileAttendance() {
       <main className="mobile-attendance-page">
         <section className="phone-frame">
           <div className="mobile-success-screen">
-            <span className="mobile-logo">✓</span>
-            <h1>Absensi diterima server</h1>
-            <p>{lastSuccess.type} tercatat pukul {clockLabel(lastSuccess.time, timezone)}. Status biometrik: {lastSuccess.biometricStatus === "verified" ? "terverifikasi" : "menunggu verifikasi"}.</p>
-            <button className="mobile-primary" onClick={() => navigate("home")} type="button">Kembali ke beranda</button>
+            <span className="mobile-success-mark"><UiIcon name="check" size={32} /></span>
+            <div className="mobile-success-copy">
+              <h1>Absensi tersimpan</h1>
+            </div>
+            <dl className="mobile-success-summary">
+              <div><dt>Aktivitas</dt><dd>{lastSuccess.type}</dd></div>
+              <div><dt>Waktu outlet</dt><dd>{clockLabel(lastSuccess.time, timezone)}</dd></div>
+              <div><dt>Biometrik</dt><dd>{lastSuccess.biometricStatus === "verified" ? "Terverifikasi" : "Menunggu verifikasi"}</dd></div>
+              <div><dt>Status</dt><dd>{lastSuccess.status}</dd></div>
+            </dl>
+            <button className="mobile-primary" onClick={() => navigate("home")} type="button">
+              <span>Kembali ke beranda</span>
+              <UiIcon name="arrow-right" size={19} />
+            </button>
           </div>
         </section>
       </main>
@@ -691,63 +714,140 @@ export function MobileAttendance() {
   return (
     <main className="mobile-attendance-page">
       <section className="phone-frame">
-        <div className="mobile-home-screen compact">
+        <div className="mobile-home-screen">
           <header className="mobile-app-header">
-            <div>
-              <span>{profile.employee.code} · {profile.employee.position}</span>
-              <h1>{profile.employee.name}</h1>
-              <p>{profile.homeOutlet.name} · {profile.homeOutlet.address}</p>
+            <div className="mobile-header-identity">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src="/sora-mark.png" alt="" width="420" height="315" />
+              <div>
+                <span>{profile.employee.code} · {profile.employee.position}</span>
+                <h1>{profile.employee.name}</h1>
+                <p>{profile.homeOutlet.name} · {profile.homeOutlet.address}</p>
+              </div>
             </div>
-            <button className="mobile-header-badge" aria-label="Keluar" onClick={logout} type="button"><span className="mobile-nav-icon logout" /></button>
+            <button className="mobile-header-badge" aria-label="Keluar dari akun" onClick={logout} type="button">
+              <UiIcon name="logout" size={21} />
+            </button>
           </header>
 
-          {pendingCount > 0 ? <p className="mobile-note" role="status">{pendingCount} absensi tertunda belum diterima server.</p> : null}
-          {message ? <p className="mobile-note" role="status">{message}</p> : null}
-          {error ? <p className="mobile-error" role="alert">{error}</p> : null}
+          <div className="mobile-alert-stack" aria-live="polite">
+            {pendingCount > 0 ? (
+              <p className="mobile-alert mobile-alert--pending" role="status">
+                <UiIcon name="clock" size={18} />
+                <span><strong>{pendingCount} absensi tertunda</strong>Belum diterima server. Tetap buka aplikasi hingga jaringan pulih.</span>
+              </p>
+            ) : null}
+            {message ? <p className="mobile-alert mobile-alert--info" role="status"><UiIcon name="bell" size={18} /><span>{message}</span></p> : null}
+            {error ? <p className="mobile-error" role="alert"><UiIcon name="shield" size={18} /><span>{error}</span></p> : null}
+          </div>
 
           {step === "home" ? (
             <>
               <article className="mobile-home-card">
-                <span>Waktu server outlet</span>
-                <h2>{profile.homeOutlet.name}</h2>
+                <h2>Waktu outlet</h2>
                 <p>{currentDate}</p>
-                <div className="mobile-current-time"><small>{timezone}</small><strong>{currentTime}</strong></div>
+                <div className="mobile-current-time">
+                  <small>{timezone}</small>
+                  <strong>{currentTime}</strong>
+                </div>
               </article>
               <section className="mobile-history-card">
-                <div className="mobile-history-heading"><div><span>Status hari kerja</span><h2>{today?.date ?? "-"}</h2></div><small>{today?.phase.replaceAll("_", " ") ?? "memuat"}</small></div>
-                <div className="mobile-check-grid">
-                  <article className={today?.checkIn ? "ok" : ""}><span>Masuk</span><strong>{clockLabel(today?.checkIn?.time, timezone)}</strong></article>
-                  <article className={today?.checkOut ? "ok" : ""}><span>Pulang</span><strong>{clockLabel(today?.checkOut?.time, timezone)}</strong></article>
+                <div className="mobile-history-heading">
+                  <div>
+                    <span>Status hari kerja</span>
+                    <h2>{today?.date ?? "Memuat tanggal…"}</h2>
+                  </div>
+                  <small className="mobile-status-pill">{today?.phase.replaceAll("_", " ") ?? "memuat"}</small>
                 </div>
-                <button className="mobile-presence-menu" disabled={today?.phase === "sudah_pulang"} onClick={() => { setMode(today?.phase === "belum_masuk" ? "Masuk" : "Pulang"); navigate("attendance"); }} type="button">{today?.phase === "sudah_pulang" ? "Absensi hari ini lengkap" : "Mulai absensi"}</button>
+                <p className="mobile-note">{today?.absence
+                  ? `${({leave: "Cuti", permission: "Izin", sick: "Sakit"})[today.absence.kind]} disetujui · ${today.absence.paid ? "Berbayar" : "Tidak berbayar"}`
+                  : today?.assignment?.kind === "off" ? "Jadwal hari ini: libur"
+                    : today?.assignment ? `Jadwal: ${today.assignment.start} – ${today.assignment.end}`
+                      : "Jadwal belum tersedia. Periksa menu Layanan atau hubungi kepala toko."}</p>
+                <div className="mobile-check-grid">
+                  <article className={today?.checkIn ? "ok" : ""}>
+                    <div><UiIcon name={today?.checkIn ? "check" : "clock"} size={18} /><span>Masuk</span></div>
+                    <strong>{clockLabel(today?.checkIn?.time, timezone)}</strong>
+                  </article>
+                  <article className={today?.checkOut ? "ok" : ""}>
+                    <div><UiIcon name={today?.checkOut ? "check" : "clock"} size={18} /><span>Pulang</span></div>
+                    <strong>{clockLabel(today?.checkOut?.time, timezone)}</strong>
+                  </article>
+                </div>
+                <button className="mobile-presence-menu" disabled={today?.phase === "sudah_pulang"} onClick={() => { setMode(today?.phase === "belum_masuk" ? "Masuk" : "Pulang"); navigate("attendance"); }} type="button">
+                  <span>{today?.phase === "sudah_pulang" ? "Absensi hari ini lengkap" : "Mulai absensi"}</span>
+                  <UiIcon name={today?.phase === "sudah_pulang" ? "check" : "arrow-right"} size={19} />
+                </button>
               </section>
             </>
           ) : null}
 
           {step === "attendance" ? (
-            <>
+            <section className="mobile-attendance-flow" aria-labelledby="mobile-attendance-title">
+              <div className="mobile-screen-heading">
+                <h2 className="section-heading" id="mobile-attendance-title">Absensi</h2>
+              </div>
               <div className="mobile-segment">
                 <button className={mode === "Masuk" ? "active" : ""} disabled={today?.phase !== "belum_masuk"} onClick={() => setMode("Masuk")} type="button">Masuk</button>
                 <button className={mode === "Pulang" ? "active" : ""} disabled={today?.phase !== "sudah_masuk"} onClick={() => setMode("Pulang")} type="button">Pulang</button>
               </div>
               <div className="mobile-scan-time"><span>{currentDate}</span><strong>{currentTime}</strong></div>
-              <div className="mobile-camera"><video ref={videoRef} autoPlay muted playsInline />{!cameraReady ? <span>Pratinjau kamera belum aktif</span> : null}</div>
-              <div className="mobile-actions one"><button className={cameraReady ? "active" : ""} onClick={startCamera} type="button">{cameraReady ? "Mulai ulang kamera" : "Izinkan kamera"}</button></div>
-              <div className="mobile-check-grid">
-                <article className={cameraPermission === "granted" ? "ok" : ""}><span>Kamera</span><strong>{cameraPermission === "denied" ? "Izin ditolak" : cameraPermission === "granted" ? "Siap mengambil bukti" : "Memerlukan izin"}</strong></article>
-                <article className={locationPermission === "granted" ? "ok" : ""}><span>GPS</span><strong>{locationPermission === "denied" ? "Izin ditolak" : locationPermission === "granted" ? "Izin tersedia" : "Diambil saat kirim"}</strong></article>
+              <div className="mobile-camera">
+                <video ref={videoRef} autoPlay muted playsInline />
+                <div className="mobile-camera-frame" aria-hidden="true" />
+                {!cameraReady ? <span><UiIcon name="shield" size={18} /> Pratinjau kamera belum aktif</span> : null}
               </div>
-              <p className="mobile-note">Server menentukan waktu, outlet terdekat, radius, shift, duplikasi, dan hasil verifikasi biometrik. Foto lokal bukan bukti verifikasi.</p>
-              <button className="mobile-submit" disabled={!cameraReady || submitting} onClick={submitAttendance} type="button">{submitting ? "Mengirim…" : `Kirim absensi ${mode}`}</button>
-            </>
+              <div className="mobile-actions one">
+                <button className={cameraReady ? "active" : ""} onClick={startCamera} type="button">
+                  <UiIcon name={cameraReady ? "refresh" : "shield"} size={18} />
+                  {cameraReady ? "Mulai ulang kamera" : "Izinkan kamera"}
+                </button>
+              </div>
+              <div className="mobile-check-grid">
+                <article className={cameraPermission === "granted" ? "ok" : cameraPermission === "denied" ? "denied" : ""}>
+                  <div><UiIcon name="shield" size={18} /><span>Kamera</span></div>
+                  <strong>{cameraPermission === "denied" ? "Izin ditolak" : cameraPermission === "granted" ? "Siap mengambil bukti" : cameraPermission === "unsupported" ? "Tidak didukung" : "Memerlukan izin"}</strong>
+                </article>
+                <article className={locationPermission === "granted" ? "ok" : locationPermission === "denied" ? "denied" : ""}>
+                  <div><UiIcon name="location" size={18} /><span>GPS</span></div>
+                  <strong>{locationPermission === "denied" ? "Izin ditolak" : locationPermission === "granted" ? "Izin tersedia" : locationPermission === "unsupported" ? "Diminta saat kirim" : "Diambil saat kirim"}</strong>
+                </article>
+              </div>
+              <details className="mobile-requirements">
+                <summary>Syarat absensi</summary>
+                <p>Server memeriksa jadwal, outlet penugasan, radius, waktu, duplikasi, dan verifikasi biometrik. Foto lokal bukan bukti verifikasi.</p>
+              </details>
+              <button className="mobile-submit" disabled={!cameraReady || submitting} onClick={submitAttendance} type="button">
+                <span>{submitting ? "Mengirim ke server…" : `Kirim absensi ${mode}`}</span>
+                <UiIcon name={submitting ? "refresh" : "arrow-right"} size={19} />
+              </button>
+            </section>
           ) : null}
 
           {step === "history" ? (
-            <section className="mobile-history-card">
-              <div className="mobile-history-heading"><div><span>Riwayat penggajian</span><h2>{history?.period.startDate} – {history?.period.endDate}</h2></div></div>
-              <table className="mobile-attendance-table"><thead><tr><th>Tanggal</th><th>Masuk</th><th>Pulang</th><th>Status</th></tr></thead><tbody>{history?.rows.map((row) => <tr key={row.date}><td>{row.label}</td><td>{clockLabel(row.checkIn?.time, timezone)}</td><td>{clockLabel(row.checkOut?.time, timezone)}</td><td>{row.note?.type ?? row.checkIn?.status ?? "-"}</td></tr>)}</tbody></table>
+            <section className="mobile-history-section" aria-labelledby="mobile-history-title">
+              <div className="mobile-screen-heading">
+                <h2 className="section-heading" id="mobile-history-title">Riwayat</h2>
+              </div>
+              <div className="mobile-history-card">
+                <div className="mobile-history-heading">
+                  <div><span>Periode penggajian</span><h2>{history ? `${history.period.startDate} – ${history.period.endDate}` : "Memuat periode…"}</h2></div>
+                  <UiIcon name="calendar" size={20} />
+                </div>
+                {!history ? <p className="mobile-empty-state">Memuat riwayat kehadiran…</p> : history.rows.length === 0 ? (
+                  <p className="mobile-empty-state">Belum ada catatan kehadiran pada periode ini.</p>
+                ) : (
+                  <div className="mobile-table-scroll">
+                    <table className="mobile-attendance-table">
+                      <thead><tr><th>Tanggal</th><th>Masuk</th><th>Pulang</th><th>Status</th></tr></thead>
+                      <tbody>{history.rows.map((row) => <tr key={row.date}><td>{row.label}</td><td>{clockLabel(row.checkIn?.time, timezone)}</td><td>{clockLabel(row.checkOut?.time, timezone)}</td><td>{row.absence ? ({leave: "Cuti", permission: "Izin", sick: "Sakit"})[row.absence.kind] : row.note?.type ?? row.checkIn?.status ?? "-"}</td></tr>)}</tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
             </section>
           ) : null}
+          {step === "services" ? <EmployeeOperations /> : null}
         </div>
         <FooterNavigation active={step} onNavigate={navigate} />
       </section>

@@ -2,6 +2,10 @@ openapi: 3.1.0
 info:
   title: Attendance Control API
   version: 1.0.0
+  description: >
+    Attendance and retail operations. Action payloads and authorization rules for
+    roster, workforce requests, and payroll are documented in roster-operations.md,
+    workforce-requests.md, and payroll-operations.md alongside this specification.
 servers:
   - url: /
 security:
@@ -88,10 +92,6 @@ paths:
         - { name: employeeId, in: query, schema: { type: string } }
       responses:
         "200": { description: Scoped attendance rows }
-    post:
-      responses:
-        "200": { description: Immutable adjustment snapshot appended }
-        "422": { $ref: "#/components/responses/Error" }
   /api/attendance/evidence/{recordId}:
     get:
       parameters:
@@ -162,6 +162,7 @@ paths:
         "200": { description: Authenticated employee salary-period history }
   /api/v1/mobile/attendance/submit:
     post:
+      description: Requires a dated working roster; assigned outlet and shift are authoritative. Approved absence, open break on checkout, and locked payroll conflicts return 409.
       security:
         - mobileBearer: []
         - mobileCookie: []
@@ -174,6 +175,138 @@ paths:
         "200": { description: Server-authoritative attendance accepted or replayed }
         "409": { $ref: "#/components/responses/Error" }
         "422": { $ref: "#/components/responses/Error" }
+  /api/operations/monitor:
+    get:
+      description: Outlet-scoped calendar rows, safe filter options, and generation time. Maximum 63 days.
+      parameters:
+        - { name: from, in: query, required: true, schema: { type: string, format: date } }
+        - { name: to, in: query, required: true, schema: { type: string, format: date } }
+        - { name: outletId, in: query, schema: { type: string } }
+        - { name: employeeId, in: query, schema: { type: string } }
+      responses:
+        "200": { description: Calendar monitoring data }
+        "403": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+  /api/operations/roster:
+    get:
+      description: Dated assignments, staffing coverage, swaps, history and scoped options.
+      responses:
+        "200": { description: Roster data }
+    post:
+      description: Assignment save/delete, requirement save/delete, and swap approve/reject; see roster-operations.md.
+      responses:
+        "200": { description: Mutation saved }
+        "409": { $ref: "#/components/responses/Error" }
+  /api/operations/requests:
+    get:
+      responses:
+        "200": { description: Scoped workforce requests and pending count }
+    post:
+      description: Create, decide, or cancel requests; no self approval. See workforce-requests.md.
+      responses:
+        "201": { description: Request created }
+        "200": { description: Decision or cancellation recorded }
+        "409": { $ref: "#/components/responses/Error" }
+  /api/operations/requests/balances:
+    get:
+      responses:
+        "200": { description: Employee dated entitlements and remaining balances }
+    post:
+      responses:
+        "201": { description: Audited entitlement grant created }
+  /api/operations/requests/delegations:
+    get:
+      responses:
+        "200": { description: Authorized approver delegations }
+    post:
+      responses:
+        "201": { description: Dated outlet delegation created }
+        "200": { description: Delegation deleted }
+  /api/operations/requests/{requestId}/attachment:
+    parameters:
+      - { name: requestId, in: path, required: true, schema: { type: string } }
+    get:
+      responses:
+        "200": { description: Private scoped attachment stream }
+    put:
+      description: Raw PDF/JPEG/PNG up to 10 MiB, Content-Type and X-File-Name required. Pending requests only.
+      responses:
+        "201": { description: Attachment stored }
+    delete:
+      responses:
+        "200": { description: Pending attachment removed }
+  /api/operations/payroll:
+    get:
+      responses:
+        "200": { description: Scoped periods, overtime, rates, slips, employees and outlets }
+    post:
+      description: create-rate, create-preview, refresh-preview, lock, decide-overtime, or add-adjustment. See payroll-operations.md.
+      responses:
+        "200": { description: Payroll action completed }
+        "201": { description: Rate, preview, or adjustment created }
+        "409": { $ref: "#/components/responses/Error" }
+  /api/operations/payroll/export:
+    get:
+      parameters:
+        - { name: periodId, in: query, required: true, schema: { type: string } }
+      responses:
+        "200": { description: Scoped payroll CSV }
+  /api/v1/mobile/roster:
+    get:
+      security: [{ mobileBearer: [] }, { mobileCookie: [] }]
+      responses:
+        "200": { description: Own roster, safe counterparts, swaps and changes }
+    post:
+      security: [{ mobileBearer: [] }, { mobileCookie: [] }]
+      description: swap.create, swap.accept, swap.reject, or swap.cancel.
+      responses:
+        "201": { description: Swap requested }
+        "200": { description: Swap response recorded }
+  /api/v1/mobile/requests:
+    get:
+      security: [{ mobileBearer: [] }, { mobileCookie: [] }]
+      responses:
+        "200": { description: Own requests, balances and correction options }
+    post:
+      security: [{ mobileBearer: [] }, { mobileCookie: [] }]
+      responses:
+        "201": { description: Own request created }
+        "200": { description: Own pending request cancelled }
+  /api/v1/mobile/requests/{requestId}/attachment:
+    parameters:
+      - { name: requestId, in: path, required: true, schema: { type: string } }
+    get:
+      security: [{ mobileBearer: [] }, { mobileCookie: [] }]
+      responses:
+        "200": { description: Own private attachment stream }
+    put:
+      security: [{ mobileBearer: [] }, { mobileCookie: [] }]
+      description: Raw PDF/JPEG/PNG up to 10 MiB, Content-Type and X-File-Name required. Own pending requests only.
+      responses:
+        "201": { description: Attachment stored }
+    delete:
+      security: [{ mobileBearer: [] }, { mobileCookie: [] }]
+      responses:
+        "200": { description: Own pending attachment removed }
+  /api/v1/mobile/payroll:
+    get:
+      security: [{ mobileBearer: [] }, { mobileCookie: [] }]
+      responses:
+        "200": { description: Own overtime, breaks, open break and locked slips }
+    post:
+      security: [{ mobileBearer: [] }, { mobileCookie: [] }]
+      description: request-overtime, cancel-overtime, start-break, or end-break.
+      responses:
+        "201": { description: Overtime or break created }
+        "200": { description: Cancellation or break end recorded }
+        "409": { $ref: "#/components/responses/Error" }
+  /api/v1/mobile/payroll/slips/{slipId}/print:
+    get:
+      security: [{ mobileBearer: [] }, { mobileCookie: [] }]
+      parameters:
+        - { name: slipId, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: Own private printable payroll slip }
 components:
   securitySchemes:
     adminCookie: { type: apiKey, in: cookie, name: attendance_admin }
@@ -198,10 +331,9 @@ components:
     MobileLogin:
       type: object
       additionalProperties: false
-      required: [code, birthDate, pin, device]
+      required: [code, pin, device]
       properties:
         code: { type: string, pattern: "^[0-9]{4}$" }
-        birthDate: { type: string, pattern: "^[0-9]{2}/[0-9]{2}/[0-9]{4}$" }
         pin: { type: string, pattern: "^[0-9]{6,12}$" }
         device:
           type: object

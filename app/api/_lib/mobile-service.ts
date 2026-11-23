@@ -7,6 +7,7 @@ import {
 import type { StoredEvidence } from "../../../db/evidence-store";
 import {
   findActiveRegionById,
+  findOutletById,
   findMobileAttendanceByClientEvent,
   insertMobileAttendanceRecord,
   listActiveOutlets,
@@ -18,10 +19,15 @@ import type {
   ApiOutlet,
   ApiRegion,
   ApiShiftKey,
+  MobileAttendanceInsertResult,
 } from "../../../db/attendance-store";
 import type { MobilePrincipal } from "../../../db/auth-store";
 import { ApiProblem } from "./http";
 import { faceVerificationRequired, verifyFaceEvidence } from "./verification";
+import { getRosterAssignment } from "../../../db/roster-store";
+import { getEmployeeAbsence, listApprovedAbsences } from "../../../db/workforce-store";
+import { assertNoOpenBreak, assertPayrollUnlocked } from "../../../db/payroll-store";
+import { shiftInterval } from "../../operations/time";
 
 export type ValidatedMobileSubmit = {
   accuracy: number;
@@ -90,72 +96,6 @@ function shiftDateKey(dateKey: string, days: number) {
   const [year, month, day] = dateKey.split("-").map(Number);
   const shifted = new Date(Date.UTC(year!, month! - 1, day! + days));
   return `${shifted.getUTCFullYear()}-${String(shifted.getUTCMonth() + 1).padStart(2, "0")}-${String(shifted.getUTCDate()).padStart(2, "0")}`;
-}
-
-function minutesFromTime(time: string) {
-  const [hour, minute] = time.split(":").map(Number);
-  return hour! * 60 + minute!;
-}
-
-function minutesAt(value: Date, timeZone: string) {
-  const parts = timeZoneParts(value, timeZone);
-  return parts.hour * 60 + parts.minute;
-}
-
-function minuteDistance(first: number, second: number) {
-  const direct = Math.abs(first - second);
-  return Math.min(direct, 24 * 60 - direct);
-}
-
-function detectShift(
-  employee: ApiEmployee,
-  outlet: ApiOutlet,
-  attendanceTime: Date,
-) {
-  if (!outlet.shifts) return null;
-  const attendanceMinutes = minutesAt(
-    attendanceTime,
-    outlet.timezone ?? "Asia/Jakarta",
-  );
-  const windowMinutes = outlet.shiftDetectionWindowMinutes ?? 180;
-  const candidates = (["shift1", "shift2"] as ApiShiftKey[])
-    .map((shiftKey) => ({
-      distance: minuteDistance(
-        attendanceMinutes,
-        minutesFromTime(outlet.shifts![shiftKey].start),
-      ),
-      shiftKey,
-    }))
-    .filter((candidate) => candidate.distance <= windowMinutes)
-    .sort((first, second) => first.distance - second.distance);
-  if (
-    employee.fallbackShiftKey &&
-    candidates.some((candidate) => candidate.shiftKey === employee.fallbackShiftKey)
-  ) {
-    return employee.fallbackShiftKey;
-  }
-  return candidates[0]?.shiftKey ?? null;
-}
-
-function workDateForShift(value: Date, outlet: ApiOutlet, shiftKey: ApiShiftKey) {
-  const timeZone = outlet.timezone ?? "Asia/Jakarta";
-  const dateKey = workDateKey(value, timeZone);
-  const shift = outlet.shifts?.[shiftKey];
-  if (!shift) return dateKey;
-  const start = minutesFromTime(shift.start);
-  const end = minutesFromTime(shift.end);
-  const current = minutesAt(value, timeZone);
-  return end <= start && current <= end ? shiftDateKey(dateKey, -1) : dateKey;
-}
-
-function lateMinutes(value: Date, outlet: ApiOutlet, shiftKey: ApiShiftKey) {
-  const shift = outlet.shifts?.[shiftKey];
-  if (!shift) return 0;
-  const start = minutesFromTime(shift.start);
-  const end = minutesFromTime(shift.end);
-  let current = minutesAt(value, outlet.timezone ?? "Asia/Jakarta");
-  if (end <= start && current <= end) current += 24 * 60;
-  return Math.max(0, current - start);
 }
 
 function latePenalty(minutes: number) {
@@ -319,7 +259,12 @@ export async function todayResponse(employee: ApiEmployee, date: string) {
   const note = chronological.find(
     (record) => record.type === "Izin" || record.type === "Cuti",
   ) ?? null;
+  const [assignment, absence] = await Promise.all([getRosterAssignment(employee.id, date), getEmployeeAbsence(employee.id, date)]);
+  const outlet = await findOutletById(checkIn?.outletId ?? assignment?.outletId ?? employee.outletId);
   return {
+    outlet: outlet ? {id: outlet.id, name: outlet.name, timezone: outlet.timezone ?? "Asia/Jakarta"} : null,
+    assignment,
+    absence,
     checkIn: publicRecord(checkIn),
     checkOut: publicRecord(checkOut),
     date,
@@ -337,6 +282,8 @@ export async function historyResponse(employee: ApiEmployee, periodStart: string
     limit: 100,
     toWorkDate: period.endDate,
   });
+  const absences = (await listApprovedAbsences(period.startDate, period.endDate)).filter((value) => value.employeeId === employee.id);
+  const absenceByDate = new Map(absences.map((value) => [value.workDate, value]));
   const byDate = new Map<string, ApiAttendanceRecord[]>();
   for (const record of records) {
     const key = record.workDate ?? "";
@@ -349,6 +296,7 @@ export async function historyResponse(employee: ApiEmployee, periodStart: string
         (first, second) => new Date(first.time).getTime() - new Date(second.time).getTime(),
       );
       return {
+        absence: absenceByDate.get(day.key) ?? null,
         checkIn: publicRecord(dayRecords.find((record) => record.type === "Masuk") ?? null),
         checkOut: publicRecord(
           [...dayRecords].reverse().find((record) => record.type === "Pulang") ?? null,
@@ -367,9 +315,9 @@ async function recentEmployeeRecords(employee: ApiEmployee, now: Date, timeZone:
   const currentDate = workDateKey(now, timeZone);
   return listAttendanceRecords({
     employeeId: employee.id,
-    fromWorkDate: shiftDateKey(currentDate, -1),
-    limit: 20,
-    toWorkDate: currentDate,
+    fromWorkDate: shiftDateKey(currentDate, -2),
+    limit: 40,
+    toWorkDate: shiftDateKey(currentDate, 1),
   });
 }
 
@@ -429,13 +377,43 @@ export async function submitMobileAttendance(
   let date: string;
 
   if (payload.type === "Masuk") {
-    target = nearestOutlet(payload.latitude, payload.longitude, context.outlets);
-    if (!target) throw new ApiProblem(422, "NO_ACTIVE_OUTLET", "Tidak ada outlet aktif dengan koordinat valid.");
-    shiftKey = detectShift(principal.employee, target.outlet, now);
-    if (!shiftKey) {
-      throw new ApiProblem(422, "SHIFT_NOT_MATCHED", "Waktu server tidak cocok dengan shift yang diizinkan.");
+    const currentDate = workDateKey(now, homeTimeZone);
+    const assignments = await Promise.all([-1, 0, 1].map((offset) =>
+      getRosterAssignment(principal.employee.id, shiftDateKey(currentDate, offset)),
+    ));
+    const candidates = assignments.flatMap((assignment) => {
+      if (!assignment || assignment.kind !== "work") return [];
+      const outlet = context.outlets.find((item) => item.id === assignment.outletId);
+      if (!outlet) return [];
+      const interval = shiftInterval(assignment.workDate, assignment.start, assignment.end, outlet.timezone ?? "Asia/Jakarta");
+      const window = (outlet.shiftDetectionWindowMinutes ?? 180) * 60000;
+      return now.getTime() >= interval.start - window && now.getTime() <= interval.end
+        ? [{assignment, outlet, interval}] : [];
+    }).sort((first, second) => Math.abs(now.getTime() - first.interval.start) - Math.abs(now.getTime() - second.interval.start));
+    const scheduled = candidates[0];
+    if (!scheduled) {
+      const current = assignments[1];
+      throw new ApiProblem(422, current?.kind === "off" ? "SCHEDULED_OFF" : current ? "SHIFT_NOT_MATCHED" : "ROSTER_REQUIRED",
+        current?.kind === "off" ? "Hari ini dijadwalkan libur." : current ? "Waktu server di luar jadwal kerja." : "Jadwal kerja belum tersedia. Hubungi kepala toko.");
     }
-    date = workDateForShift(now, target.outlet, shiftKey);
+    const {assignment, outlet} = scheduled;
+    if (await getEmployeeAbsence(principal.employee.id, assignment.workDate)) {
+      throw new ApiProblem(409, "APPROVED_ABSENCE", "Tanggal ini memiliki cuti, izin, atau sakit yang telah disetujui.");
+    }
+    const openCheckIn = recent.find((record) => record.type === "Masuk" &&
+      !recent.some((other) => other.type === "Pulang" && other.workDate === record.workDate));
+    if (openCheckIn) throw new ApiProblem(409, "CHECK_IN_EXISTS", "Selesaikan absen pulang pada hari kerja yang masih terbuka.");
+    const scheduledOutlet = {
+      ...outlet,
+      shifts: {...outlet.shifts!, [assignment.shiftKey]: {
+        name: outlet.shifts?.[assignment.shiftKey]?.name ?? assignment.shiftKey,
+        start: assignment.start, end: assignment.end,
+      }},
+    };
+    target = nearestOutlet(payload.latitude, payload.longitude, [scheduledOutlet]);
+    if (!target) throw new ApiProblem(422, "NO_ACTIVE_OUTLET", "Outlet jadwal tidak memiliki koordinat valid.");
+    shiftKey = assignment.shiftKey;
+    date = assignment.workDate;
   } else {
     const checkIns = recent
       .filter((record) => record.type === "Masuk")
@@ -481,7 +459,14 @@ export async function submitMobileAttendance(
     };
     shiftKey = openCheckIn.shiftKey;
     date = openCheckIn.workDate!;
+    target.outlet = {...outlet, shifts: {...outlet.shifts!, [shiftKey]: {
+      name: outlet.shifts?.[shiftKey]?.name ?? shiftKey,
+      start: openCheckIn.shiftStart ?? outlet.shifts![shiftKey].start,
+      end: openCheckIn.shiftEnd ?? outlet.shifts![shiftKey].end,
+    }}};
+    await assertNoOpenBreak(principal.employee.id);
   }
+  await assertPayrollUnlocked(principal.employee.id, date);
 
   if (
     payload.accuracy > 150 ||
@@ -542,7 +527,9 @@ export async function submitMobileAttendance(
   const region = target.outlet.regionId
     ? await findActiveRegionById(target.outlet.regionId)
     : null;
-  const delay = payload.type === "Masuk" ? lateMinutes(now, target.outlet, shiftKey) : 0;
+  const scheduledShift = target.outlet.shifts![shiftKey];
+  const scheduledStart = shiftInterval(date, scheduledShift.start, scheduledShift.end, target.outlet.timezone ?? "Asia/Jakarta").start;
+  const delay = payload.type === "Masuk" ? Math.max(0, Math.floor((now.getTime() - scheduledStart) / 60000)) : 0;
   const receivedAt = now.toISOString();
   const record: ApiAttendanceRecord & {
     clientEventId: string;
@@ -582,7 +569,13 @@ export async function submitMobileAttendance(
     type: payload.type,
     workDate: date,
   };
-  const stored = await insertMobileAttendanceRecord(record);
+  let stored: MobileAttendanceInsertResult;
+  try {
+    stored = await insertMobileAttendanceRecord(record);
+  } catch (error) {
+    await deleteFaceEvidence(evidence.key);
+    throw error;
+  }
   if (stored.kind === "duplicate") {
     await deleteFaceEvidence(evidence.key);
     throw new ApiProblem(

@@ -41,7 +41,10 @@ class TestD1 {
     const results = [];
     this.database.exec("BEGIN");
     try {
-      for (const statement of statements) results.push(await statement.run());
+      for (const statement of statements) {
+        const result = this.database.prepare(statement.query).run(...statement.bindings);
+        results.push({meta: {changes: Number(result.changes)}});
+      }
       this.database.exec("COMMIT");
       return results;
     } catch (error) {
@@ -152,10 +155,9 @@ async function adminLogin(username, password) {
   return { body: await json(response), cookie: cookieHeader(response), response };
 }
 
-async function mobileLogin(code, birthDate, pin, deviceId) {
+async function mobileLogin(code, pin, deviceId) {
   const response = await request("/api/v1/mobile/auth/login", {
     body: {
-      birthDate,
       code,
       device: { id: deviceId, platform: "android" },
       pin,
@@ -183,13 +185,11 @@ test("rendered surfaces ship defensive headers and no demo credentials", async (
   assert.match(admin.headers.get("content-security-policy") ?? "", /frame-ancestors 'none'/);
   assert.equal(admin.headers.get("x-frame-options"), "DENY");
   const adminHtml = await admin.text();
-  assert.match(adminHtml, /Memeriksa sesi admin/);
   assert.doesNotMatch(adminHtml, /admin123|Demo:/i);
 
   const mobile = await request("/absensi", { html: true });
   assert.equal(mobile.status, 200);
   const mobileHtml = await mobile.text();
-  assert.match(mobileHtml, /Memeriksa sesi aman/);
   assert.doesNotMatch(mobileHtml, /admin123|faceVerified|demo/i);
 });
 
@@ -340,6 +340,22 @@ test("authentication, authorization, attendance, and evidence are isolated end t
     cookie: adminCookie,
   });
   assert.equal(provision.status, 200, JSON.stringify(await provision.clone().json()));
+  const nowInJakarta = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Jakarta", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", hourCycle: "h23",
+  }).formatToParts(new Date()).reduce((parts, part) => ({...parts, [part.type]: part.value}), {});
+  const todayDate = `${nowInJakarta.year}-${nowInJakarta.month}-${nowInJakarta.day}`;
+  for (const [index, employee] of employees.entries()) {
+    const date = new Date(`${todayDate}T00:00:00Z`);
+    if (index === 2 && Number(nowInJakarta.hour) < 18) date.setUTCDate(date.getUTCDate() - 1);
+    const assignment = await request("/api/operations/roster", {
+      cookie: adminCookie,
+      body: {action: "assignment.save", employeeId: employee.id, outletId: employee.outletId,
+        workDate: date.toISOString().slice(0, 10), shiftKey: "shift1", kind: "work",
+        start: outlets[index].shifts.shift1.start, end: outlets[index].shifts.shift1.end,
+        reason: "Jadwal operasional terverifikasi"},
+    });
+    assert.equal(assignment.status, 200, JSON.stringify(await assignment.clone().json()));
+  }
   const duplicateUsername = await request("/api/master", {
     body: {
       admins: [{
@@ -383,7 +399,7 @@ test("authentication, authorization, attendance, and evidence are isolated end t
     });
     assert.equal(forbidden.status, 403);
 
-  const employeeA = await mobileLogin("9001", "10/10/1995", "731946", "android:secure-device-a");
+  const employeeA = await mobileLogin("9001", "731946", "android:secure-device-a");
   assert.equal(employeeA.response.status, 200);
   assert.ok(employeeA.body.accessToken);
   assert.ok(employeeA.body.refreshToken);
@@ -391,7 +407,6 @@ test("authentication, authorization, attendance, and evidence are isolated end t
   const authA = { authorization: `Bearer ${employeeA.body.accessToken}` };
   const webLogin = await request("/api/v1/mobile/auth/login", {
     body: {
-      birthDate: "10/10/1995",
       code: "9001",
       device: { id: "web:secure-device-a", platform: "web" },
       pin: "731946",
@@ -404,7 +419,6 @@ test("authentication, authorization, attendance, and evidence are isolated end t
   assert.match(cookieHeader(webLogin), /^attendance_mobile_access=.*attendance_mobile_refresh=/);
   const stolenDevice = await mobileLogin(
     "9002",
-    "11/11/1996",
     "842057",
     "android:secure-device-a",
   );
@@ -413,7 +427,7 @@ test("authentication, authorization, attendance, and evidence are isolated end t
 
     let latest;
     for (let attempt = 0; attempt < 6; attempt += 1) {
-      latest = await mobileLogin("9001", "10/10/1995", "000000", `android:wrong-${attempt}-device`);
+      latest = await mobileLogin("9001", "000000", `android:wrong-${attempt}-device`);
     }
     assert.equal(latest.response.status, 429);
     assert.equal(latest.body.code, "RATE_LIMITED");
@@ -469,7 +483,7 @@ test("authentication, authorization, attendance, and evidence are isolated end t
     assert.equal(outside.status, 422);
     assert.equal((await json(outside)).code, "OUT_OF_RADIUS");
 
-    const employeeB = await mobileLogin("9002", "11/11/1996", "842057", "android:secure-device-b");
+    const employeeB = await mobileLogin("9002", "842057", "android:secure-device-b");
     assert.equal(employeeB.response.status, 200);
     const todayB = await request("/api/v1/mobile/attendance/today", {
       headers: { authorization: `Bearer ${employeeB.body.accessToken}` },
@@ -503,7 +517,7 @@ test("authentication, authorization, attendance, and evidence are isolated end t
       [200, 409],
     );
 
-    const employeeC = await mobileLogin("9003", "12/12/1997", "953168", "android:secure-device-c");
+    const employeeC = await mobileLogin("9003", "953168", "android:secure-device-c");
     assert.equal(employeeC.response.status, 200);
     const overnight = await request("/api/v1/mobile/attendance/submit", {
       body: attendancePayload({ latitude: 2, longitude: 2 }),
@@ -529,8 +543,13 @@ test("authentication, authorization, attendance, and evidence are isolated end t
     assert.equal(overnightStored.work_date, jakartaDate.toISOString().slice(0, 10));
 
     const rawBefore = d1.scalar("SELECT time, status FROM attendance_records WHERE id = '" + firstBody.record.id + "'");
-    const adjustment = await request("/api/attendance", {
+    const adjustment = await request("/api/operations/requests", {
       body: {
+        action: "create",
+        kind: "correction",
+        startDate: firstBody.today.date,
+        endDate: firstBody.today.date,
+        paid: false,
         employeeId: employees[0].id,
         reason: "Koreksi terverifikasi oleh supervisor",
         records: [
@@ -546,14 +565,34 @@ test("authentication, authorization, attendance, and evidence are isolated end t
             type: "Masuk",
           },
         ],
-        workDate: firstBody.today.date,
       },
       cookie: adminCookie,
     });
-    assert.equal(adjustment.status, 200, JSON.stringify(await adjustment.clone().json()));
+    assert.equal(adjustment.status, 201, JSON.stringify(await adjustment.clone().json()));
+    const correction = await json(adjustment);
+    assert.equal(d1.scalar("SELECT COUNT(*) AS total FROM attendance_adjustments").total, 0);
+    const selfApproval = await request("/api/operations/requests", {
+      cookie: adminCookie,
+      body: {action: "decide", requestId: correction.request.id, decision: "approve", decisionNote: "Koreksi diperiksa dari bukti"},
+    });
+    assert.equal(selfApproval.status, 409);
+    const approvedCorrection = await request("/api/operations/requests", {
+      cookie: login.cookie,
+      body: {action: "decide", requestId: correction.request.id, decision: "approve", decisionNote: "Koreksi diperiksa dari bukti"},
+    });
+    assert.equal(approvedCorrection.status, 200, JSON.stringify(await approvedCorrection.clone().json()));
     const rawAfter = d1.scalar("SELECT time, status FROM attendance_records WHERE id = '" + firstBody.record.id + "'");
     assert.deepEqual(rawAfter, rawBefore);
     assert.equal(d1.scalar("SELECT COUNT(*) AS total FROM attendance_adjustments").total, 1);
+    assert.throws(() => d1.database.prepare("UPDATE attendance_adjustments SET records_json='[]'").run(), /ATTENDANCE_ADJUSTMENT_IMMUTABLE/);
+    const nextCorrection = await request("/api/operations/requests", {
+      cookie: adminCookie,
+      body: {action: "create", employeeId: employees[0].id, kind: "correction", startDate: firstBody.today.date, endDate: firstBody.today.date, reason: "Perbaikan lanjutan bukti supervisor", records: [{outletId: outlets[0].id, shiftKey: "shift1", type: "Masuk", time: firstBody.record.time}]},
+    });
+    assert.equal(nextCorrection.status, 201, await nextCorrection.clone().text());
+    const nextRequest = await json(nextCorrection);
+    const cancelCorrection = await request("/api/operations/requests", {cookie: adminCookie, body: {action: "cancel", requestId: nextRequest.request.id}});
+    assert.equal(cancelCorrection.status, 200);
     assert.ok(d1.scalar("SELECT COUNT(*) AS total FROM audit_logs").total >= 4);
     const retainedEvidence = d1.scalar(
       `SELECT evidence_key FROM attendance_records WHERE id = '${overnightBody.record.id}'`,

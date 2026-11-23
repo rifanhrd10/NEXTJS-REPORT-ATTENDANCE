@@ -2,6 +2,10 @@ export const ADMIN_ACTIVE_TAB_STORAGE_KEY = "attendance-admin-active-tab";
 export const ADMIN_REPORT_STATE_STORAGE_KEY = "attendance-admin-report-state";
 export const ADMIN_TAB_ITEMS = [
   ["dashboard", "Dashboard"],
+  ["kalender", "Kalender Kehadiran"],
+  ["roster", "Jadwal & Kebutuhan Staf"],
+  ["pengajuan", "Cuti & Persetujuan"],
+  ["payroll", "Lembur & Payroll"],
   ["laporan", "Laporan Absensi"],
   ["wilayah", "Wilayah"],
   ["outlet", "Outlet & Shift"],
@@ -17,7 +21,6 @@ export type AdminReportState = {
   sheet: AdminReportSheet;
   employeeDetailId: string | null;
   outletId: string;
-  salaryEmployeeId?: string | null;
   salaryPeriodStartKey?: string | null;
 };
 
@@ -46,10 +49,6 @@ export function parseAdminReportState(value: string | null): AdminReportState | 
           ? parsedState.employeeDetailId
           : null,
       outletId: parsedState.outletId,
-      salaryEmployeeId:
-        typeof parsedState.salaryEmployeeId === "string"
-          ? parsedState.salaryEmployeeId
-          : null,
       salaryPeriodStartKey:
         typeof parsedState.salaryPeriodStartKey === "string"
           ? parsedState.salaryPeriodStartKey

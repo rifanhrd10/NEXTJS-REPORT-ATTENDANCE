@@ -65,6 +65,21 @@ export function handleApiError(error: unknown, requestIdValue: string) {
       error.details,
     );
   }
+  // D1 triggers enforce the same lock inside concurrent writes.
+  if (error instanceof Error && /PAYROLL_LOCKED/.test(error.message)) {
+    return apiError(requestIdValue, 409, "PAYROLL_LOCKED", "Periode payroll sudah dikunci. Gunakan penyesuaian payroll dengan alasan.");
+  }
+  if (error instanceof Error) {
+    const conflicts: Record<string, string> = {
+      ROSTER_CHANGED: "Jadwal berubah saat absensi diproses. Muat ulang jadwal dan ambil bukti baru.",
+      ATTENDANCE_EXISTS: "Jadwal sudah memiliki absensi. Gunakan pengajuan koreksi.",
+      ABSENCE_CONFLICT: "Absensi bertentangan dengan ketidakhadiran yang disetujui.",
+      OPEN_BREAK: "Akhiri istirahat sebelum absen pulang.",
+    };
+    for (const [code, message] of Object.entries(conflicts)) {
+      if (error.message.includes(code)) return apiError(requestIdValue, 409, code, message);
+    }
+  }
 
   console.error(JSON.stringify({
     error: error instanceof Error ? error.message : String(error),

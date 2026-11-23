@@ -1,0 +1,116 @@
+import type { AdminPrincipal } from "../../../../db/auth-store";
+import { listAdminMasterData } from "../../../../db/attendance-store";
+import {
+  addPayrollAdjustment,
+  createPayrollPreview,
+  createPayrollRate,
+  getOvertimeEntryById,
+  decideOvertimeRequest,
+  listOvertimeEntries,
+  listPayrollPeriods,
+  listPayrollRates,
+  listPayrollSlips,
+  lockPayrollPeriod,
+  previewPayrollPeriod,
+} from "../../../../db/payroll-store";
+import { requireAdmin } from "../../_lib/admin-auth";
+import { ApiProblem, apiJson, handleApiError, readJsonBody, requestId, requireSameOrigin } from "../../_lib/http";
+import { dateKeyField, enumField, numberField, stringField, timeField } from "../../_lib/validation";
+
+async function scopedOutletIds(admin: AdminPrincipal) {
+  if (admin.role !== "Outlet Manager") return undefined;
+  const outlet = (await listAdminMasterData()).outlets.find(
+    (item) => item.id === admin.outletScope || item.name === admin.outletScope,
+  );
+  return outlet ? [outlet.id] : [];
+}
+
+async function requireOutletScope(admin: AdminPrincipal, outletId: string) {
+  const outletIds = await scopedOutletIds(admin);
+  if (outletIds && !outletIds.includes(outletId)) {
+    throw new ApiProblem(403, "FORBIDDEN", "Outlet berada di luar scope admin.");
+  }
+}
+
+async function requireEmployeeScope(admin: AdminPrincipal, employeeId: string) {
+  const employee = (await listAdminMasterData()).employees.find((item) => item.id === employeeId);
+  if (!employee) throw new ApiProblem(404, "EMPLOYEE_NOT_FOUND", "Karyawan tidak ditemukan.");
+  await requireOutletScope(admin, employee.outletId);
+  return employee;
+}
+
+export async function GET(request: Request) {
+  const id = requestId(request);
+  try {
+    const admin = await requireAdmin(request);
+    const url = new URL(request.url);
+    const from = dateKeyField(url.searchParams.get("from") ?? `${new Date().getUTCFullYear()}-01-01`, "from");
+    const to = dateKeyField(url.searchParams.get("to") ?? new Date().toISOString().slice(0, 10), "to");
+    const periodId = url.searchParams.get("periodId")?.trim() || undefined;
+    const master = await listAdminMasterData();
+    const outletIds = await scopedOutletIds(admin);
+    const [periods, overtime, rates, slips] = await Promise.all([
+      listPayrollPeriods({ from, to, outletIds }),
+      listOvertimeEntries({ from, to, outletIds }),
+      listPayrollRates(),
+      periodId ? listPayrollSlips({ periodId, outletIds }) : Promise.resolve([]),
+    ]);
+    const employees = master.employees
+      .filter((employee) => !outletIds || outletIds.includes(employee.outletId))
+      .map(({ id: employeeId, code, name, outletId, position, status }) => ({ employeeId, code, name, outletId, position, status }));
+    const scopedEmployeeIds = new Set(employees.map((employee) => employee.employeeId));
+    return apiJson({ ok: true, from, to, periods, overtime, rates: rates.filter((rate) => scopedEmployeeIds.has(rate.employeeId)), slips, employees, outlets: master.outlets.filter((outlet) => !outletIds || outletIds.includes(outlet.id)) }, { requestId: id });
+  } catch (error) { return handleApiError(error, id); }
+}
+
+export async function POST(request: Request) {
+  const id = requestId(request);
+  try {
+    requireSameOrigin(request);
+    const admin = await requireAdmin(request, ["Super Admin", "HR Admin", "Outlet Manager"]);
+    const body = await readJsonBody(request, 64 * 1024);
+    const action = enumField(body, "action", ["create-rate", "create-preview", "refresh-preview", "lock", "decide-overtime", "add-adjustment"] as const);
+    if (action === "create-rate") {
+      if (admin.role === "Outlet Manager") throw new ApiProblem(403, "FORBIDDEN", "Manager outlet tidak dapat mengatur tarif payroll.");
+      const employeeId = stringField(body, "employeeId", { min: 1, max: 128 });
+      await requireEmployeeScope(admin, employeeId);
+      const rateId = await createPayrollRate({ employeeId, regularDailyRate: numberField(body, "regularDailyRate", { min: 0, max: 1_000_000_000, optional: true }), overtimeHourlyRate: numberField(body, "overtimeHourlyRate", { min: 0, max: 1_000_000_000 }), lateGraceMinutes: numberField(body, "lateGraceMinutes", { min: 0, max: 1440, optional: true }) ?? 10, lateDeduction: numberField(body, "lateDeduction", { min: 0, max: 1_000_000_000, optional: true }) ?? 10_000, forfeitAfterMinutes: body.forfeitAfterMinutes === null ? null : numberField(body, "forfeitAfterMinutes", { min: 0, max: 1440, optional: true }) ?? 20, currency: stringField(body, "currency", { min: 3, max: 3 }).toUpperCase(), effectiveFrom: dateKeyField(stringField(body, "effectiveFrom"), "effectiveFrom"), effectiveTo: body.effectiveTo ? dateKeyField(stringField(body, "effectiveTo"), "effectiveTo") : null, actorAdminId: admin.id, requestId: id });
+      return apiJson({ ok: true, rateId }, { requestId: id, status: 201 });
+    }
+    if (action === "create-preview") {
+      const outletId = stringField(body, "outletId", { min: 1, max: 128 });
+      await requireOutletScope(admin, outletId);
+      const preview = await createPayrollPreview({ outletId, dateFrom: dateKeyField(stringField(body, "dateFrom"), "dateFrom"), dateTo: dateKeyField(stringField(body, "dateTo"), "dateTo"), actorAdminId: admin.id, requestId: id });
+      return apiJson({ ok: true, preview }, { requestId: id, status: 201 });
+    }
+    if (action === "refresh-preview") {
+      const preview = await previewPayrollPeriod(stringField(body, "periodId", { min: 1, max: 128 }));
+      await requireOutletScope(admin, preview.period.outletId);
+      return apiJson({ ok: true, preview }, { requestId: id });
+    }
+    if (action === "lock") {
+      if (admin.role === "Outlet Manager") throw new ApiProblem(403, "FORBIDDEN", "Manager outlet tidak dapat mengunci payroll.");
+      const periodId = stringField(body, "periodId", { min: 1, max: 128 });
+      const period = (await listPayrollPeriods({})).find((item) => item.id === periodId);
+      if (!period) throw new ApiProblem(404, "PAYROLL_PERIOD_NOT_FOUND", "Periode payroll tidak ditemukan.");
+      await requireOutletScope(admin, period.outletId);
+      await lockPayrollPeriod({ periodId, actorAdminId: admin.id, requestId: id });
+      return apiJson({ ok: true }, { requestId: id });
+    }
+    if (action === "decide-overtime") {
+      const overtimeId = stringField(body, "overtimeId", { min: 1, max: 128 });
+      const overtime = await getOvertimeEntryById(overtimeId);
+      if (!overtime) throw new ApiProblem(404, "OVERTIME_NOT_FOUND", "Pengajuan lembur tidak ditemukan.");
+      await requireOutletScope(admin, overtime.outlet_id);
+      const decision = enumField(body, "decision", ["approved", "rejected"] as const);
+      await decideOvertimeRequest({ id: overtimeId, decision, approvedStart: decision === "approved" ? timeField(stringField(body, "approvedStart"), "approvedStart") : undefined, approvedEnd: decision === "approved" ? timeField(stringField(body, "approvedEnd"), "approvedEnd") : undefined, reason: stringField(body, "reason", { min: 3, max: 500 }), actor: { id: admin.id, role: admin.role, type: "admin" }, requestId: id });
+      return apiJson({ ok: true }, { requestId: id });
+    }
+    if (admin.role === "Outlet Manager") throw new ApiProblem(403, "FORBIDDEN", "Manager outlet tidak dapat membuat penyesuaian payroll.");
+    const slipId = stringField(body, "slipId", { min: 1, max: 128 });
+    const slip = (await listPayrollSlips({ slipId, outletIds: await scopedOutletIds(admin) }))[0];
+    if (!slip) throw new ApiProblem(404, "PAYROLL_SLIP_NOT_FOUND", "Slip payroll tidak ditemukan dalam scope admin.");
+    const adjustmentId = await addPayrollAdjustment({ slipId, amount: numberField(body, "amount", { min: -1_000_000_000, max: 1_000_000_000 }), reason: stringField(body, "reason", { min: 3, max: 500 }), actorAdminId: admin.id, requestId: id });
+    return apiJson({ ok: true, adjustmentId }, { requestId: id, status: 201 });
+  } catch (error) { return handleApiError(error, id); }
+}

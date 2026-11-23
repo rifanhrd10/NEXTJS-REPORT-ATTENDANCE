@@ -2,26 +2,26 @@ import type { Metadata } from "next";
 import { MobileAttendance } from "./mobile-attendance";
 
 export const metadata: Metadata = {
-  applicationName: "Absensi Control",
+  applicationName: "SORA Attendance",
   appleWebApp: {
     capable: true,
     statusBarStyle: "black-translucent",
-    title: "Absensi",
+    title: "SORA",
   },
-  title: "Absensi Karyawan",
+  title: "Absensi Karyawan · SORA",
   description:
     "Halaman absensi mobile web untuk karyawan dengan verifikasi wajah dan lokasi outlet.",
   icons: {
-    apple: "/attendance-icon.svg",
-    icon: "/attendance-icon.svg",
-    shortcut: "/attendance-icon.svg",
+    apple: "/apple-touch-icon.png",
+    icon: "/favicon-32.png",
+    shortcut: "/favicon.ico",
   },
   manifest: "/attendance-manifest.webmanifest",
   other: {
     "mobile-web-app-capable": "yes",
-    "msapplication-TileColor": "#0ea5e9",
+    "msapplication-TileColor": "#10284f",
   },
-  themeColor: "#0ea5e9",
+  themeColor: "#10284f",
 };
 
 export default function AbsensiPage() {

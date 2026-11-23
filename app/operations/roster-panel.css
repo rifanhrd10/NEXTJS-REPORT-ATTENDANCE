@@ -1,0 +1,305 @@
+.roster-panel {
+  display: grid;
+  gap: var(--ui-section-gap, 20px);
+  min-width: 0;
+  color: var(--foreground);
+}
+
+.roster-toolbar > span {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.roster-icon-button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+}
+
+.roster-loading {
+  min-height: 160px;
+  place-content: center;
+  justify-items: center;
+  color: var(--muted);
+}
+
+.roster-loading p { margin: 0; }
+
+.roster-filters {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  padding: var(--ui-card-padding, 20px);
+  border: 1px solid var(--line);
+  border-radius: var(--ui-card-radius, 12px);
+  background: var(--panel);
+}
+
+.roster-filters label,
+.roster-card label {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  color: var(--muted);
+  font-size: var(--ui-label-size);
+  font-weight: 600;
+}
+
+.roster-filters input,
+.roster-filters select,
+.roster-card input,
+.roster-card select,
+.roster-card textarea {
+  width: 100%;
+  min-width: 0;
+  min-height: var(--ui-control-height, 40px);
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--background);
+  color: var(--foreground);
+  font: inherit;
+  font-size: var(--ui-field-size);
+  letter-spacing: normal;
+}
+
+.roster-card textarea {
+  min-height: 88px;
+  resize: vertical;
+}
+
+.roster-panel :is(input, select, textarea):focus-visible {
+  outline: 3px solid color-mix(in srgb, var(--primary) 18%, transparent);
+  border-color: var(--primary);
+}
+
+.roster-metrics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.roster-metrics article {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--ui-card-radius, 12px);
+  background: var(--panel);
+}
+
+.roster-metrics article > span {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  color: var(--muted);
+}
+
+.roster-metrics article > div {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.roster-metrics small {
+  color: var(--muted);
+  font-size: var(--ui-label-size);
+  font-weight: 400;
+}
+
+.roster-metrics strong {
+  font-size: 26px;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+
+.roster-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  min-width: 0;
+}
+
+.roster-card {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+  padding: var(--ui-card-padding, 20px);
+  border: 1px solid var(--line);
+  border-radius: var(--ui-card-radius, 12px);
+  background: var(--panel);
+}
+
+.roster-card > h3 {
+  margin: 0;
+  color: var(--foreground);
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.roster-card > p,
+.roster-help {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--ui-label-size);
+  line-height: 1.5;
+}
+
+.form-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-content: start;
+}
+
+.form-grid h3,
+.roster-span,
+.form-grid > button.roster-span,
+.form-grid > p.roster-span { grid-column: 1 / -1; }
+
+.button-row,
+.roster-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.roster-actions button {
+  min-height: 34px;
+  padding: 6px 9px;
+  font-size: var(--ui-label-size);
+}
+
+.roster-card .table-wrap {
+  overflow-x: auto;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.roster-card table {
+  width: 100%;
+  min-width: 720px;
+  border-collapse: collapse;
+}
+
+.roster-card th,
+.roster-card td {
+  padding: 12px;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+}
+
+.roster-card th {
+  background: var(--background);
+  color: var(--muted);
+  font-size: var(--ui-label-size);
+  font-weight: 600;
+}
+
+.roster-card td { font-size: var(--ui-text-size); }
+.roster-card tr:last-child td { border-bottom: 0; }
+
+.roster-list,
+.roster-schedule {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.roster-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--background);
+}
+
+.roster-list li > div,
+.roster-list li > span,
+.roster-list li > strong { min-width: 0; }
+
+.roster-list strong,
+.roster-list span {
+  display: block;
+  font-size: var(--ui-label-size);
+}
+
+.roster-list li > span,
+.roster-list li div > span {
+  margin-top: 3px;
+  color: var(--muted);
+  line-height: 1.45;
+}
+
+.roster-list .roster-alert {
+  border-color: color-mix(in srgb, var(--danger) 32%, var(--line));
+  background: var(--danger-soft);
+}
+
+.roster-list .roster-alert strong { color: var(--danger); }
+
+.roster-notices { background: color-mix(in srgb, var(--primary-soft) 30%, var(--panel)); }
+
+.roster-schedule { grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); }
+
+.roster-schedule li {
+  display: grid;
+  gap: 4px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--background);
+}
+
+.roster-schedule time {
+  color: var(--primary-dark);
+  font-size: var(--ui-label-size);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.roster-schedule strong { font-size: 15px; }
+.roster-schedule span { color: var(--muted); font-size: var(--ui-label-size); }
+
+.roster-panel .form-error {
+  margin: 0;
+  padding: 12px 14px;
+  border: 1px solid color-mix(in srgb, var(--danger) 22%, var(--line));
+  border-radius: 8px;
+  background: var(--danger-soft);
+  color: var(--danger);
+  font-size: var(--ui-label-size);
+}
+
+@media (max-width: 860px) {
+  .roster-grid { grid-template-columns: 1fr; }
+}
+
+@media (max-width: 620px) {
+  .roster-filters { grid-template-columns: 1fr; }
+  .roster-metrics { gap: 8px; }
+  .form-grid { grid-template-columns: 1fr; }
+  .form-grid > * { grid-column: 1 !important; }
+  .roster-list li { align-items: flex-start; flex-direction: column; }
+  .roster-list li > button,
+  .roster-list li > .roster-actions { width: 100%; }
+  .roster-actions button { flex: 1; }
+}
+
+@media (max-width: 440px) {
+  .roster-metrics article { display: grid; gap: 7px; padding: 12px; }
+  .roster-metrics strong { font-size: 23px; }
+  .roster-employee .roster-schedule { grid-template-columns: 1fr; }
+  .roster-panel .button-row > button { width: 100%; }
+}

@@ -9,7 +9,7 @@ import {
 import { AttendanceApp } from "./attendance-app";
 
 export const metadata: Metadata = {
-  title: "Attendance Control",
+  title: "SORA Attendance · Admin",
   description:
     "Aplikasi absensi online dengan verifikasi wajah, lokasi outlet, shift, laporan absensi, dan penggajian.",
 };
@@ -17,7 +17,7 @@ export const metadata: Metadata = {
 export default async function Home() {
   const cookieStore = await cookies();
   const storedTab = cookieStore.get(ADMIN_ACTIVE_TAB_STORAGE_KEY)?.value ?? null;
-  const initialActiveTab = isAdminTabId(storedTab) ? storedTab : "dashboard";
+  const initialActiveTab = isAdminTabId(storedTab) ? storedTab : "kalender";
   const initialReportState = parseAdminReportState(
     cookieStore.get(ADMIN_REPORT_STATE_STORAGE_KEY)?.value ?? null,
   );
@@ -27,7 +27,6 @@ export default async function Home() {
       initialActiveTab={initialActiveTab}
       initialReportEmployeeDetailId={initialReportState?.employeeDetailId ?? null}
       initialReportOutletId={initialReportState?.outletId ?? "outlet-1"}
-      initialReportSalaryEmployeeId={initialReportState?.salaryEmployeeId ?? null}
       initialReportSalaryPeriodStartKey={initialReportState?.salaryPeriodStartKey ?? null}
       initialReportSheet={initialReportState?.sheet ?? "employee"}
     />

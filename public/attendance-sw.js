@@ -1,9 +1,13 @@
-const CACHE_NAME = "attendance-control-pwa-v1";
+const CACHE_NAME = "sora-attendance-pwa-v2";
 const APP_SHELL = [
   "/absensi",
   "/attendance-manifest.webmanifest",
-  "/attendance-icon.svg",
-  "/favicon.svg"
+  "/attendance-icon-192.png",
+  "/attendance-icon-512.png",
+  "/sora-logo.png",
+  "/sora-mark.png",
+  "/favicon-32.png",
+  "/favicon.ico"
 ];
 
 self.addEventListener("install", (event) => {

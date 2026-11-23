@@ -1,0 +1,109 @@
+import { adminCanAccessOutlet, requireAdmin } from "../../_lib/admin-auth";
+import { apiJson, ApiProblem, handleApiError, readJsonBody, requestId, requireSameOrigin } from "../../_lib/http";
+import {
+  decideShiftSwap,
+  deleteRosterAssignment,
+  deleteStaffingRequirement,
+  listRosterAssignmentDetails,
+  listRosterHistory,
+  listRosterOptions,
+  listShiftSwaps,
+  listStaffingCoverage,
+  listStaffingRequirements,
+  saveRosterAssignment,
+  saveStaffingRequirement,
+} from "../../../../db/roster-store";
+
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
+function date(value: string | null, fallback: string) {
+  const answer = value ?? fallback;
+  if (!DATE.test(answer)) throw new ApiProblem(422, "INVALID_DATE", "Tanggal tidak valid.");
+  return answer;
+}
+function text(body: Record<string, unknown>, key: string, required = true) {
+  const value = typeof body[key] === "string" ? body[key].trim() : "";
+  if (required && !value) throw new ApiProblem(422, "INVALID_FIELD", `${key} wajib diisi.`);
+  if (value.length > 500) throw new ApiProblem(422, "INVALID_FIELD", `${key} terlalu panjang.`);
+  return value;
+}
+function shift(value: unknown) {
+  if (value !== "shift1" && value !== "shift2") throw new ApiProblem(422, "INVALID_FIELD", "shiftKey tidak valid.");
+  return value;
+}
+function defaultRange() {
+  const now = new Date();
+  const from = now.toISOString().slice(0, 10);
+  now.setUTCDate(now.getUTCDate() + 13);
+  return { from, to: now.toISOString().slice(0, 10) };
+}
+
+export async function GET(request: Request) {
+  const id = requestId(request);
+  try {
+    const admin = await requireAdmin(request);
+    const defaults = defaultRange();
+    const url = new URL(request.url);
+    const from = date(url.searchParams.get("from"), defaults.from);
+    const to = date(url.searchParams.get("to"), defaults.to);
+    const requestedOutlet = url.searchParams.get("outletId")?.trim() || undefined;
+    if (requestedOutlet && !adminCanAccessOutlet(admin, requestedOutlet)) {
+      throw new ApiProblem(403, "OUTLET_FORBIDDEN", "Outlet di luar cakupan admin.");
+    }
+    const outletId = admin.role === "Outlet Manager" ? admin.outletScope : requestedOutlet;
+    const [assignments, requirements, coverage, swaps, history, options] = await Promise.all([
+      listRosterAssignmentDetails(from, to, outletId),
+      listStaffingRequirements(outletId),
+      listStaffingCoverage(from, to, outletId),
+      listShiftSwaps({ outletId }),
+      listRosterHistory(from, to, outletId),
+      listRosterOptions(outletId),
+    ]);
+    const pendingSwapCount = swaps.filter((item) => item.status === "accepted").length;
+    return apiJson({ ok: true, assignments, requirements, coverage, swaps, pendingSwapCount, history, options }, { requestId: id });
+  } catch (error) {
+    return handleApiError(error, id);
+  }
+}
+
+export async function POST(request: Request) {
+  const id = requestId(request);
+  try {
+    requireSameOrigin(request);
+    const admin = await requireAdmin(request, ["Super Admin", "HR Admin", "Outlet Manager"]);
+    const body = await readJsonBody(request);
+    const action = text(body, "action");
+    if (action === "assignment.save") {
+      const kind = body.kind;
+      if (kind !== "work" && kind !== "off") throw new ApiProblem(422, "INVALID_FIELD", "kind tidak valid.");
+      const assignment = await saveRosterAssignment(admin, {
+        ...(body.id ? { id: text(body, "id") } : {}),
+        employeeId: text(body, "employeeId"), outletId: text(body, "outletId"), workDate: text(body, "workDate"),
+        shiftKey: shift(body.shiftKey), kind, start: text(body, "start"), end: text(body, "end"), reason: text(body, "reason"),
+      });
+      return apiJson({ ok: true, assignment }, { requestId: id });
+    }
+    if (action === "assignment.delete") {
+      await deleteRosterAssignment(admin, text(body, "id"), text(body, "reason"));
+      return apiJson({ ok: true }, { requestId: id });
+    }
+    if (action === "requirement.save") {
+      const minimum = Number(body.minimum);
+      const requirement = await saveStaffingRequirement(admin, {
+        ...(body.id ? { id: text(body, "id") } : {}), outletId: text(body, "outletId"),
+        shiftKey: shift(body.shiftKey), position: text(body, "position", false) || "*", minimum,
+      });
+      return apiJson({ ok: true, requirement }, { requestId: id });
+    }
+    if (action === "requirement.delete") {
+      await deleteStaffingRequirement(admin, text(body, "id"));
+      return apiJson({ ok: true }, { requestId: id });
+    }
+    if (action === "swap.approve" || action === "swap.reject") {
+      await decideShiftSwap(admin, text(body, "swapId"), action === "swap.approve", text(body, "reason", false));
+      return apiJson({ ok: true }, { requestId: id });
+    }
+    throw new ApiProblem(422, "INVALID_ACTION", "Aksi roster tidak dikenal.");
+  } catch (error) {
+    return handleApiError(error, id);
+  }
+}

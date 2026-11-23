@@ -86,6 +86,7 @@ export const admins = sqliteTable("admins", {
   id: text("id").primaryKey(),
   name: text("name").notNull(),
   email: text("email").notNull().unique(),
+  username: text("username").notNull().default("").unique(),
   role: text("role", { enum: ["Super Admin", "HR Admin", "Outlet Manager"] })
     .notNull()
     .default("HR Admin"),

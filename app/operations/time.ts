@@ -1,0 +1,32 @@
+export function shiftDate(date: string, days: number) {
+  const value = new Date(`${date}T00:00:00Z`);
+  value.setUTCDate(value.getUTCDate() + days);
+  return value.toISOString().slice(0, 10);
+}
+
+export function dateInZone(value: Date, timeZone: string) {
+  return new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(value);
+}
+
+export function zonedInstant(date: string, time: string, timeZone: string) {
+  const target = Date.parse(`${date}T${time}:00Z`);
+  let instant = target;
+  const formatter = new Intl.DateTimeFormat("en-CA", {
+    timeZone, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23",
+  });
+  for (let index = 0; index < 3; index++) {
+    const parts = Object.fromEntries(formatter.formatToParts(new Date(instant)).map((part) => [part.type, part.value]));
+    const local = Date.parse(`${parts.year}-${parts.month}-${parts.day}T${parts.hour}:${parts.minute}:${parts.second}Z`);
+    const correction = target - local;
+    instant += correction;
+    if (correction === 0) break;
+  }
+  return instant;
+}
+
+export function shiftInterval(date: string, start: string, end: string, timeZone: string) {
+  return {
+    start: zonedInstant(date, start, timeZone),
+    end: zonedInstant(end <= start ? shiftDate(date, 1) : date, end, timeZone),
+  };
+}

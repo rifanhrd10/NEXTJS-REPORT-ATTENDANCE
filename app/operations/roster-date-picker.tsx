@@ -14,11 +14,12 @@ export function RosterDatePicker({ today, days, options, onPick, edit, disabled 
   days: RosterPlanDay[];
   options: RosterShiftOptions;
   onPick: (workDate: string, slot: RosterSlot | null) => void;
-  edit?: { month: string; onMonthChange: (month: string) => void; saved: ReadonlyMap<string, SavedRosterDay> };
+  edit?: { month: string; onMonthChange: (month: string) => void; saved: ReadonlyMap<string, SavedRosterDay>; deleteMode: boolean };
   disabled?: boolean;
 }) {
   const [createMonth, setCreateMonth] = useState(`${today.slice(0, 7)}-01`);
   const month = edit?.month ?? createMonth;
+  const deleteMode = edit?.deleteMode;
   const [slot, setSlot] = useState<RosterSlot>("shift1");
   const byDate = new Map(days.map((day) => [day.workDate, day.slot]));
   const atLimit = days.length >= MAX_ROSTER_PLAN_DAYS;
@@ -37,17 +38,19 @@ export function RosterDatePicker({ today, days, options, onPick, edit, disabled 
   return (
     <fieldset className="roster-span roster-date-picker" disabled={disabled}>
       <legend>{edit ? "Jadwal tersimpan" : "Tanggal kerja"}</legend>
-      <div className="roster-plan-palette" role="group" aria-label="Pilihan shift atau libur">
+      {!deleteMode && <div className="roster-plan-palette" role="group" aria-label="Pilihan shift atau libur">
         {rosterSlots.map((option) => (
           <button type="button" className="roster-plan-choice" key={option} data-slot={option} aria-pressed={slot === option} onClick={() => setSlot(option)}>
             <strong>{options[option].label}</strong>
             {options[option].hours && <small>{options[option].hours}</small>}
           </button>
         ))}
-      </div>
-      <p className="roster-help">{edit
-        ? "Pilih shift atau libur, lalu klik tanggal yang sudah punya jadwal. Memilih jadwal awal membatalkan perubahan tanggal itu."
-        : "Pilih shift atau libur, lalu klik tanggal. Memilih jenis lain pada tanggal yang sama mengganti pilihan sebelumnya."}</p>
+      </div>}
+      <p className="roster-help">{deleteMode
+        ? "Pilih tanggal yang akan dihapus. Klik lagi untuk membatalkan pilihan."
+        : edit
+          ? "Pilih shift atau libur, lalu klik tanggal yang sudah punya jadwal. Memilih jadwal awal membatalkan perubahan tanggal itu."
+          : "Pilih shift atau libur, lalu klik tanggal. Memilih jenis lain pada tanggal yang sama mengganti pilihan sebelumnya."}</p>
       <div className="roster-date-navigation">
         <button type="button" className="period-step" onClick={() => moveMonth(-1)} aria-label="Bulan sebelumnya">‹</button>
         <strong aria-live="polite">{monthLabel.format(first)}</strong>
@@ -62,18 +65,21 @@ export function RosterDatePicker({ today, days, options, onPick, edit, disabled 
           const draftSlot = byDate.get(date);
           const currentSlot = draftSlot ?? savedDay?.slot;
           const label = formatDisplayDate(date);
-          return <button key={date} type="button" data-date={date} data-slot={currentSlot} data-changed={edit && draftSlot ? true : undefined}
+          return <button key={date} type="button" data-date={date} data-slot={currentSlot}
+            data-changed={edit && !deleteMode && draftSlot ? true : undefined}
+            data-delete={deleteMode && draftSlot ? true : undefined}
             data-blocked={savedDay?.blockedReason ? true : undefined}
             aria-current={date === today ? "date" : undefined}
-            aria-label={[label, currentSlot && options[currentSlot].label, draftSlot && edit && "Belum disimpan", savedDay?.blockedReason].filter(Boolean).join(", ")}
+            aria-pressed={deleteMode && savedDay ? Boolean(draftSlot) : undefined}
+            aria-label={[label, currentSlot && options[currentSlot].label, draftSlot && edit && (deleteMode ? "Dipilih untuk dihapus" : "Belum disimpan"), savedDay?.blockedReason].filter(Boolean).join(", ")}
             disabled={Boolean(edit && (!savedDay || savedDay.blockedReason)) || (atLimit && !draftSlot)}
-            onClick={() => onPick(date, slot)}>
+            onClick={() => onPick(date, deleteMode ? (draftSlot ? null : savedDay?.slot ?? null) : slot)}>
             {index + 1}
-            {currentSlot && <small aria-hidden="true">{slotMarks[currentSlot]}{savedDay?.blockedReason && " ×"}</small>}
+            {currentSlot && <small aria-hidden="true">{slotMarks[currentSlot]}{(savedDay?.blockedReason || (deleteMode && draftSlot)) && " ×"}</small>}
           </button>;
         })}
       </div>
-      <p className="roster-help" aria-live="polite">{days.length} tanggal {edit ? "diubah" : "dipilih"}{atLimit ? ` · Maksimal ${MAX_ROSTER_PLAN_DAYS} tanggal per simpan` : ""}</p>
+      <p className="roster-help" aria-live="polite">{days.length} tanggal {deleteMode ? "dipilih untuk dihapus" : edit ? "diubah" : "dipilih"}{atLimit ? ` · Maksimal ${MAX_ROSTER_PLAN_DAYS} tanggal` : ""}</p>
       {!edit && days.length > 0 && <ul className="roster-date-selection" aria-label="Tanggal terpilih">
         {days.map(({workDate, slot: chosenSlot}) => <li key={workDate}>
           <button className="mini-button" type="button" data-slot={chosenSlot}

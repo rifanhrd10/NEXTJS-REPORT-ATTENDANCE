@@ -1,5 +1,5 @@
 import { ApiProblem } from "../app/api/_lib/http";
-import { MAX_ROSTER_PLAN_DAYS, type RosterDayUpdate, type RosterPlanDay, type RosterSlot, type SavedRosterDay } from "../app/operations/roster-plan";
+import { MAX_ROSTER_PLAN_DAYS, type RosterDayUpdate, type RosterDayVersion, type RosterPlanDay, type RosterSlot, type SavedRosterDay } from "../app/operations/roster-plan";
 import { shiftInterval } from "../app/operations/time";
 import type { AdminPrincipal } from "./auth-store";
 import { getD1, type D1DatabaseLike, type D1PreparedStatementLike } from "./runtime";
@@ -512,23 +512,32 @@ export async function createRosterAssignments(admin: AdminPrincipal, input: Assi
   return assignments;
 }
 
-export async function updateRosterAssignments(admin: AdminPrincipal, input: AssignmentContext & { updates: RosterDayUpdate[] }) {
-  const { updates } = input;
-  if (updates.length < 1 || updates.length > MAX_ROSTER_PLAN_DAYS || new Set(updates.map(({ id }) => id)).size !== updates.length) {
+function staleRosterPlan() {
+  return new ApiProblem(409, "ROSTER_STALE", "Jadwal telah berubah. Tutup formulir dan buka kembali untuk memuat jadwal terbaru.");
+}
+
+async function loadRosterPlanRows<T extends RosterDayVersion>(db: D1DatabaseLike, input: AssignmentContext, selection: T[]) {
+  if (selection.length < 1 || selection.length > MAX_ROSTER_PLAN_DAYS || new Set(selection.map(({ id }) => id)).size !== selection.length) {
     throw new ApiProblem(422, "INVALID_DATES", `Pilih 1–${MAX_ROSTER_PLAN_DAYS} jadwal berbeda.`);
   }
+  const { results = [] } = await db.prepare(`SELECT r.*, ${await rosterEditBlock(db)} AS blocked
+    FROM roster_assignments r JOIN json_each(?) p ON r.id=p.value->>'$.id'
+    WHERE r.employee_id=? AND r.outlet_id=?`).bind(JSON.stringify(selection), input.employeeId, input.outletId).all<EditableAssignmentRow>();
+  const byId = new Map(results.map((row) => [row.id, row]));
+  return selection.map((item) => {
+    const row = byId.get(item.id);
+    if (!row || row.version !== item.version) throw staleRosterPlan();
+    if (row.blocked) throw new ApiProblem(409, row.blocked, `${row.work_date}: ${rosterEditBlockMessages[row.blocked]}.`);
+    return { item, row };
+  });
+}
+
+export async function updateRosterAssignments(admin: AdminPrincipal, input: AssignmentContext & { updates: RosterDayUpdate[] }) {
   const { db, outlet, reason } = await loadAssignmentTarget(admin, input);
   await ensureRosterPayrollGuards(db);
   await ensureRosterIntegrityGuards(db);
-  const { results: current = [] } = await db.prepare(`SELECT r.*, ${await rosterEditBlock(db)} AS blocked
-    FROM roster_assignments r JOIN json_each(?) p ON r.id=p.value->>'$.id'
-    WHERE r.employee_id=? AND r.outlet_id=?`).bind(JSON.stringify(updates), input.employeeId, input.outletId).all<EditableAssignmentRow>();
-  const byId = new Map(current.map((row) => [row.id, row]));
-  const stale = () => new ApiProblem(409, "ROSTER_STALE", "Jadwal telah berubah. Tutup formulir dan buka kembali untuk memuat jadwal terbaru.");
-  const plan = JSON.stringify(updates.map(({ id, version, slot }) => {
-    const row = byId.get(id);
-    if (!row || row.version !== version) throw stale();
-    if (row.blocked) throw new ApiProblem(409, row.blocked, `${row.work_date}: ${rosterEditBlockMessages[row.blocked]}.`);
+  const rows = await loadRosterPlanRows(db, input, input.updates);
+  const plan = JSON.stringify(rows.map(({ item: { id, version, slot }, row }) => {
     if (assignmentSlot(row) === slot) throw new ApiProblem(422, "ROSTER_UNCHANGED", "Pilih shift atau status libur yang berbeda dari jadwal tersimpan.");
     const selection = shiftSelection(slot);
     const { start, end } = outletHours(outlet, selection);
@@ -539,7 +548,7 @@ export async function updateRosterAssignments(admin: AdminPrincipal, input: Assi
       interval: shiftInterval(row.work_date, start, end, outlet.timezone),
     };
   }));
-  const count = updates.length;
+  const count = rows.length;
   // Clear old work intervals only if every version still matches and none acquired an active swap.
   // Final intervals are then checked against each other and untouched rows by the existing overlap trigger.
   const [staged] = await rosterMutationBatch(db, [
@@ -559,7 +568,7 @@ export async function updateRosterAssignments(admin: AdminPrincipal, input: Assi
       SELECT value->>'$.historyId',value->>'$.id',?,value->>'$.after.workDate','updated',value->'$.before',value->'$.after',?,'admin',?
       FROM json_each(?) WHERE changes()=?`).bind(input.employeeId, reason, admin.id, plan, count),
   ]);
-  if (changed(staged) !== count) throw stale();
+  if (changed(staged) !== count) throw staleRosterPlan();
   return count;
 }
 
@@ -620,6 +629,35 @@ export async function deleteRosterAssignment(admin: AdminPrincipal, id: string, 
       SELECT ?,?,?,?,?,?,?,?,?,? WHERE changes()=1`).bind(crypto.randomUUID(),id,row.employee_id,row.work_date,"deleted",JSON.stringify(assignment(row)),null,reason.trim(),"admin",admin.id),
   ]);
   if (!changed(results[0])) throw new ApiProblem(409,"ROSTER_STALE","Jadwal telah berubah. Muat ulang data.");
+}
+
+export async function deleteRosterAssignments(admin: AdminPrincipal, input: AssignmentContext & { selection: RosterDayVersion[] }) {
+  const reason = input.reason.trim();
+  if (!reason) throw new ApiProblem(422, "REASON_REQUIRED", "Alasan penghapusan wajib diisi.");
+  if (!canAccess(admin, input.outletId)) throw new ApiProblem(403, "OUTLET_FORBIDDEN", "Outlet di luar cakupan admin.");
+  await ensureRosterSchema();
+  const db = await getD1();
+  await ensureRosterPayrollGuards(db);
+  const rows = await loadRosterPlanRows(db, input, input.selection);
+  const plan = JSON.stringify(rows.map(({ row }) => ({
+    id: row.id, version: row.version, historyId: crypto.randomUUID(), workDate: row.work_date, before: assignment(row),
+  })));
+  const count = rows.length;
+  // Snapshot the complete eligible set before deleting any row; existing DELETE triggers guard concurrent protection changes.
+  const [deleted] = await rosterMutationBatch(db, [
+    db.prepare(`WITH eligible AS MATERIALIZED (
+      SELECT r.id FROM roster_assignments r JOIN json_each(?) p
+        ON r.id=p.value->>'$.id' AND r.version=p.value->>'$.version'
+      WHERE r.employee_id=? AND r.outlet_id=?
+    )
+    DELETE FROM roster_assignments WHERE id IN (SELECT id FROM eligible) AND (SELECT COUNT(*) FROM eligible)=?`)
+      .bind(plan, input.employeeId, input.outletId, count),
+    db.prepare(`INSERT INTO roster_change_history(id,assignment_id,employee_id,work_date,action,before_json,after_json,reason,actor_type,actor_id)
+      SELECT value->>'$.historyId',value->>'$.id',?,value->>'$.workDate','deleted',value->'$.before',NULL,?,'admin',?
+      FROM json_each(?) WHERE changes()=?`).bind(input.employeeId, reason, admin.id, plan, count),
+  ]);
+  if (changed(deleted) !== count) throw staleRosterPlan();
+  return count;
 }
 
 export async function listStaffingRequirements(outletId?: string) {

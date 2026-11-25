@@ -135,6 +135,41 @@ test("roster assignment, staffing requirement, and shift swap CRUD", async (t) =
     ]);
   });
 
+  await t.test("deletes selected saved dates together, keeps attendance and records each deletion", async () => {
+    const path = "/api/operations/roster";
+    const range = `${path}?from=2040-10-30&to=2040-11-04`;
+    const first = await createAssignment({ workDate: "2040-10-30" });
+    const second = await createAssignment({ workDate: "2040-11-01", kind: "off", start: "00:00", end: "00:00" });
+    const attended = await createAssignment({ workDate: "2040-11-02" });
+    const untouched = await createAssignment({ workDate: "2040-11-04" });
+    harness.db.prepare(`INSERT INTO attendance_records
+      (id,employee_id,outlet_id,shift_key,type,time,work_date,shift_start,shift_end,source) VALUES (?,?,?,?,?,?,?,?,?,?)`)
+      .run("bulk-delete-punch", attended.employeeId, attended.outletId, attended.shiftKey, "Masuk", "08:00", attended.workDate, attended.start, attended.end, "mobile");
+    const { employeeId, outletId } = first;
+    const reason = "Penugasan dibatalkan";
+    const send = (rows, cookie = managerCookies[0]) => ({
+      cookie, body: { action: "assignment.delete-many", employeeId, outletId, reason, selection: rows.map(({ id, version }) => ({ id, version })) },
+    });
+    await expectProblem(path, send([first, second], managerCookies[1]), 403, "OUTLET_FORBIDDEN");
+    await expectProblem(path, send([first, first]), 422, "INVALID_DATES");
+    await expectProblem(path, send([first, attended]), 409, "ATTENDANCE_EXISTS");
+    const changed = await createAssignment({ id: second.id, workDate: second.workDate, shiftKey: "shift2", start: "16:00", end: "23:00" });
+    await expectProblem(path, send([first, second]), 409, "ROSTER_STALE");
+    const before = await api(range, { cookie: adminCookie });
+    assert.deepEqual(before.assignments.map(({ id }) => id), [first.id, second.id, attended.id, untouched.id]);
+    assert.equal(before.history.some(({ action }) => action === "deleted"), false);
+
+    assert.equal((await api(path, send([first, changed]))).deleted, 2);
+    const after = await api(range, { cookie: adminCookie });
+    assert.deepEqual(after.assignments.map(({ id }) => id), [attended.id, untouched.id]);
+    const deletions = after.history.filter(({ action }) => action === "deleted").sort((a, b) => a.work_date.localeCompare(b.work_date));
+    assert.deepEqual(deletions.map((row) => [JSON.parse(row.before_json).id, row.after_json, row.reason]), [
+      [first.id, null, reason], [second.id, null, reason],
+    ]);
+    const mobileView = await api(`/api/v1/mobile/roster?from=2040-10-30&to=2040-11-04`, { headers: employeeAHeaders });
+    assert.deepEqual(mobileView.assignments.map(({ id }) => id), [attended.id, untouched.id]);
+  });
+
   await t.test("editing without hour overrides preserves the old snapshot until the shift changes", async () => {
     const old = await createAssignment({ workDate: "2040-02-16", start: "08:30", end: "16:30" });
     const path = "/api/operations/roster";
@@ -282,6 +317,10 @@ test("roster assignment, staffing requirement, and shift swap CRUD", async (t) =
     await expectProblem("/api/operations/roster", {
       cookie: adminCookie,
       body: { action: "assignment.update-many", employeeId, outletId, updates: [{ id, version, slot: "off" }], reason: "Uji perlindungan edit massal" },
+    }, 409, "SWAP_PENDING");
+    await expectProblem("/api/operations/roster", {
+      cookie: adminCookie,
+      body: { action: "assignment.delete-many", employeeId, outletId, selection: [{ id, version }], reason: "Uji perlindungan hapus massal" },
     }, 409, "SWAP_PENDING");
     await expectProblem("/api/operations/roster", {
       cookie: adminCookie,

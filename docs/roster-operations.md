@@ -14,6 +14,8 @@ Di **Jadwal & Kebutuhan Staf → Tambah jadwal**, pilih satu karyawan dan outlet
 
 Untuk jadwal yang sudah tersimpan, klik **Ubah beberapa tanggal** pada baris karyawan dan outlet yang ingin diatur. Pilih shift atau libur, terapkan pada tanggal yang sudah memiliki jadwal, lalu cek **Ringkasan perubahan** sebelum menyimpan. Pilihan tetap ada saat berpindah bulan dan bisa diurungkan per tanggal. Tanggal kosong tidak dapat dipilih; gunakan **Tambah jadwal**. Tanggal dengan absensi mobile, payroll terkunci, atau pertukaran aktif ditandai dan tidak dapat diubah.
 
+Untuk menghapus jadwal beberapa tanggal sekaligus, klik **Hapus beberapa tanggal** pada baris karyawan dan outlet yang sesuai. Pilih tanggal di kalender, cek daftar jadwal yang akan dihapus, isi alasan, lalu klik **Hapus N jadwal**. Pilihan tetap ada saat berpindah bulan; jadwal yang dilindungi tidak bisa dipilih. Setiap penghapusan tercatat di **Riwayat**.
+
 ### `GET /api/operations/roster`
 
 Query: `from=YYYY-MM-DD`, `to=YYYY-MM-DD`, dan `outletId` opsional. Response sukses:
@@ -33,7 +35,7 @@ Query: `from=YYYY-MM-DD`, `to=YYYY-MM-DD`, dan `outletId` opsional. Response suk
 
 `coverage` berisi `workDate`, `minimum`, `scheduled`, `approvedAbsences`, `available`, dan `deficit`. `options` sudah dibatasi sesuai role dan dipakai form nyata `RosterAdminPanel`.
 
-Dengan `employeeId` dan `outletId`, endpoint mengembalikan `{ok,days}` untuk kalender edit. Setiap hari memuat `id`, `version`, `workDate`, `slot`, `start`, `end`, dan `blockedReason` (null jika tidak diblokir).
+Dengan `employeeId` dan `outletId`, endpoint mengembalikan `{ok,days}` untuk kalender ubah atau hapus. Setiap hari memuat `id`, `version`, `workDate`, `slot`, `start`, `end`, dan `blockedReason` (null jika tidak diblokir).
 
 ### `POST /api/operations/roster`
 Body adalah object JSON dengan salah satu aksi:
@@ -42,6 +44,7 @@ Body adalah object JSON dengan salah satu aksi:
 - `assignment.create-many`: `{action,employeeId,outletId,days:[{workDate,slot}],reason}`. Kirim 1–31 tanggal berbeda; `slot` adalah `shift1`, `shift2`, atau `off`. Server mengambil jam shift per tanggal dari outlet dan menyimpan semua jadwal beserta riwayatnya dalam satu transaksi. Jika satu tanggal bentrok atau dilindungi, tidak ada jadwal dari kelompok itu yang disimpan.
 - `assignment.update-many`: `{action,employeeId,outletId,updates:[{id,version,slot}],reason}`. Kirim 1–31 perubahan dari satu karyawan dan outlet. ID, tanggal, dan outlet jadwal tetap sama; hanya tanggal yang dipilih diperbarui beserta riwayatnya. Slot baru mengambil jam dari outlet. Versi usang, tanggal terlindungi, atau bentrok membatalkan seluruh simpan.
 - `assignment.delete`: `{action,id,reason}`.
+- `assignment.delete-many`: `{action,employeeId,outletId,selection:[{id,version}],reason}`. Hapus 1–31 jadwal berbeda untuk satu karyawan dan outlet. Jika satu jadwal sudah berubah, hilang, atau dilindungi, tidak ada jadwal yang dihapus. Setiap penghapusan dan catatan riwayatnya disimpan dalam satu transaksi.
 - `requirement.save`: `{action,id?,outletId,shiftKey,position,minimum}`. `id` kosong membuat aturan baru; `id` yang ada memperbarui aturan yang sama. Kombinasi outlet, shift, dan posisi harus unik.
 - `requirement.delete`: `{action,id}`.
 - `swap.approve`: `{action,swapId,reason?}`.

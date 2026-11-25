@@ -9,7 +9,8 @@ export type SavedRosterDay = RosterPlanDay & {
   end: string;
   blockedReason: string | null;
 };
-export type RosterDayUpdate = Pick<SavedRosterDay, "id" | "version" | "slot">;
+export type RosterDayVersion = Pick<SavedRosterDay, "id" | "version">;
+export type RosterDayUpdate = RosterDayVersion & Pick<SavedRosterDay, "slot">;
 
 export function isRosterSlot(value: unknown): value is RosterSlot {
   return value === "shift1" || value === "shift2" || value === "off";

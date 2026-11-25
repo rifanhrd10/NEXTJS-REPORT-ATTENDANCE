@@ -5,6 +5,7 @@ import {
   createRosterAssignments,
   decideShiftSwap,
   deleteRosterAssignment,
+  deleteRosterAssignments,
   deleteStaffingRequirement,
   listRosterAssignmentDetails,
   listRosterHistory,
@@ -118,6 +119,21 @@ export async function POST(request: Request) {
         ...(body.start !== undefined || body.end !== undefined ? { start: text(body, "start"), end: text(body, "end") } : {}),
       });
       return apiJson({ ok: true, assignment }, { requestId: id });
+    }
+    if (action === "assignment.delete-many") {
+      if (!Array.isArray(body.selection) || !body.selection.length || body.selection.length > MAX_ROSTER_PLAN_DAYS) {
+        throw new ApiProblem(422, "INVALID_DATES", `Pilih 1–${MAX_ROSTER_PLAN_DAYS} jadwal.`);
+      }
+      const selection = body.selection.map((item) => {
+        if (!item || typeof item !== "object" || !Number.isSafeInteger(item.version) || item.version < 1) {
+          throw new ApiProblem(422, "INVALID_DATES", "Setiap jadwal yang dipilih harus memiliki ID dan versi.");
+        }
+        return { id: text(item, "id"), version: item.version };
+      });
+      const deleted = await deleteRosterAssignments(admin, {
+        employeeId: text(body, "employeeId"), outletId: text(body, "outletId"), reason: text(body, "reason"), selection,
+      });
+      return apiJson({ ok: true, deleted }, { requestId: id });
     }
     if (action === "assignment.delete") {
       await deleteRosterAssignment(admin, text(body, "id"), text(body, "reason"));

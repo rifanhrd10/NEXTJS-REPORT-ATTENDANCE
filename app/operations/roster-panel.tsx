@@ -58,7 +58,7 @@ export function RosterAdminPanel({ today }: { today: string }) {
   const [assignmentDays,setAssignmentDays]=useState<RosterPlanDay[]>([]);
   const [editingWorkDate,setEditingWorkDate]=useState("");
   const [editingAssignment,setEditingAssignment]=useState<Assignment|null>(null);
-  const [batchAssignment, setBatchAssignment] = useState<Assignment | null>(null);
+  const [batchAssignment, setBatchAssignment] = useState<{ target: Assignment; mode: "update" | "delete" } | null>(null);
   const [assignmentError,setAssignmentError]=useState("");
   const [assignmentMessage,setAssignmentMessage]=useState("");
   const [requirementForm,setRequirementForm]=useState({id:"",outletId:"",shiftKey:"shift1" as "shift1"|"shift2",position:"*",minimum:"1"});
@@ -116,10 +116,12 @@ export function RosterAdminPanel({ today }: { today: string }) {
   }
   async function saveBatchAssignment(updates: RosterDayUpdate[], reason: string) {
     if (!batchAssignment) return;
-    const { employeeId, outletId } = batchAssignment;
-    await adminPost({ action: "assignment.update-many", employeeId, outletId, updates, reason });
+    const { target: { employeeId, outletId }, mode } = batchAssignment;
+    await adminPost(mode === "delete"
+      ? { action: "assignment.delete-many", employeeId, outletId, reason, selection: updates.map(({id, version}) => ({id, version})) }
+      : { action: "assignment.update-many", employeeId, outletId, reason, updates });
     setBatchAssignment(null);
-    setAssignmentMessage(`Jadwal diperbarui untuk ${updates.length} tanggal.`);
+    setAssignmentMessage(`Jadwal ${mode === "delete" ? "dihapus" : "diperbarui"} untuk ${updates.length} tanggal.`);
     await load();
   }
   function saveRequirement(event:FormEvent){event.preventDefault();void submit({action:"requirement.save",...requirementForm,minimum:Number(requirementForm.minimum)},resetRequirement);}
@@ -138,10 +140,10 @@ export function RosterAdminPanel({ today }: { today: string }) {
     setAssignmentMessage("");
     setAssignmentFormOpen(true);
   }
-  function editSeveral(item: Assignment) {
+  function openBatchAssignment(item: Assignment, mode: "update" | "delete") {
     resetAssignment();
     setAssignmentMessage("");
-    setBatchAssignment(item);
+    setBatchAssignment({ target: item, mode });
   }
   function openNewRequirement(){setSection("staffing");setRequirementForm({id:"",outletId:"",shiftKey:"shift1",position:"*",minimum:"1"});setRequirementFormOpen(true);}
   function editRequirement(item:Requirement){setSection("staffing");setRequirementForm({id:item.id,outletId:item.outletId,shiftKey:item.shiftKey,position:item.position,minimum:String(item.minimum)});setRequirementFormOpen(true);}
@@ -176,8 +178,8 @@ export function RosterAdminPanel({ today }: { today: string }) {
       </div>
     </AdminOverview>
     {batchAssignment && <div hidden={section !== "schedule"}>
-      <RosterBatchEditor key={batchAssignment.id} today={today} target={batchAssignment}
-        options={shiftOptions(outlets.find((outlet) => outlet.id === batchAssignment.outletId))}
+      <RosterBatchEditor key={`${batchAssignment.target.id}-${batchAssignment.mode}`} today={today} target={batchAssignment.target} mode={batchAssignment.mode}
+        options={shiftOptions(outlets.find((outlet) => outlet.id === batchAssignment.target.outletId))}
         loadDays={loadSavedDays} onSave={saveBatchAssignment} onCancel={() => setBatchAssignment(null)} />
     </div>}
     {section==="schedule"?<>
@@ -215,11 +217,12 @@ export function RosterAdminPanel({ today }: { today: string }) {
                 <td>{item.reason}</td>
                 <td className="table-action"><div className="roster-actions">
                   <button className="ghost-button" type="button" disabled={saving || Boolean(batchAssignment)} onClick={() => editAssignment(item)}>Ubah</button>
-                  <button className="ghost-button" type="button" disabled={saving || Boolean(batchAssignment)} onClick={() => editSeveral(item)}>Ubah beberapa tanggal</button>
+                  <button className="ghost-button" type="button" disabled={saving || Boolean(batchAssignment)} onClick={() => openBatchAssignment(item, "update")}>Ubah beberapa tanggal</button>
                   <button className="ghost-button" type="button" disabled={saving || Boolean(batchAssignment)} onClick={() => {
                     const reason = window.prompt("Alasan penghapusan jadwal:");
                     if (reason) void submit({action: "assignment.delete", id: item.id, reason});
                   }}>Hapus</button>
+                  <button className="ghost-button roster-delete-action" type="button" disabled={saving || Boolean(batchAssignment)} onClick={() => openBatchAssignment(item, "delete")}>Hapus beberapa tanggal</button>
                 </div></td>
               </tr>
             ))}</tbody>

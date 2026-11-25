@@ -332,18 +332,7 @@
   font-size: 12px;
 }
 
-.calendar-detail .table-wrap {
-  overflow-x: auto;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-}
-
-.calendar-detail table { width: 100%; min-width: 680px; border-collapse: collapse; }
-.calendar-detail :is(th, td) { padding: 12px; border-bottom: 1px solid var(--line); text-align: left; }
-.calendar-detail tr:last-child td { border-bottom: 0; }
-.calendar-detail th { background: var(--background); color: var(--muted); font-size: var(--ui-label-size); font-weight: 600; }
-.calendar-detail td { color: var(--foreground); font-size: var(--ui-text-size); vertical-align: top; }
-.calendar-detail-table small { display: block; margin-top: 4px; color: var(--muted); font-size: .8125rem; line-height: 1.4; }
+.calendar-detail table { min-width: 42rem; }
 
 .calendar-empty {
   margin: 0;

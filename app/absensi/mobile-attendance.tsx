@@ -869,10 +869,10 @@ export function MobileAttendance() {
                 {!history ? <p className="mobile-empty-state">Memuat riwayat…</p> : history.rows.length === 0 ? (
                   <p className="mobile-empty-state">Belum ada catatan pada periode ini.</p>
                 ) : (
-                  <div className="mobile-table-scroll">
+                  <div className="table-wrap" role="region" aria-label="Tabel riwayat absensi" tabIndex={0}>
                     <table className="mobile-attendance-table">
                       <thead><tr><th>Tanggal</th><th>Masuk</th><th>Pulang</th><th>Status</th></tr></thead>
-                      <tbody>{history.rows.map((row) => <tr key={row.date}><td>{row.label}</td><td>{clockLabel(row.checkIn?.time, timezone)}</td><td>{clockLabel(row.checkOut?.time, timezone)}</td><td>{row.absence ? ({leave: "Cuti", permission: "Izin", sick: "Sakit"})[row.absence.kind] : row.note?.type ?? row.checkIn?.status ?? "-"}</td></tr>)}</tbody>
+                      <tbody>{history.rows.map((row) => <tr key={row.date}><th scope="row">{row.label}</th><td>{clockLabel(row.checkIn?.time, timezone)}</td><td>{clockLabel(row.checkOut?.time, timezone)}</td><td>{row.absence ? ({leave: "Cuti", permission: "Izin", sick: "Sakit"})[row.absence.kind] : row.note?.type ?? row.checkIn?.status ?? "-"}</td></tr>)}</tbody>
                     </table>
                   </div>
                 )}

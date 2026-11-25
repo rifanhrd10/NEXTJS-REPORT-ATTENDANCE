@@ -744,49 +744,8 @@
   flex: 0 0 auto;
 }
 
-.mobile-table-scroll {
-  width: 100%;
-  min-width: 0;
-  overflow-x: auto;
-  border: 1px solid var(--mobile-line);
-  border-radius: 12px;
-  scrollbar-width: thin;
-}
-
-.mobile-attendance-table {
-  width: 100%;
-  min-width: 520px;
-  border: 0;
-  border-collapse: collapse;
-  border-spacing: 0;
-  border-radius: 0;
-  overflow: visible;
-  font-variant-numeric: tabular-nums;
-}
-
-.mobile-attendance-table th,
-.mobile-attendance-table td {
-  padding: 12px;
-  border-bottom: 1px solid var(--mobile-line);
-  background: var(--mobile-panel);
-  color: var(--mobile-ink);
-  font-size: var(--ui-text-size);
-  font-weight: 400;
-  line-height: 1.35;
-  text-align: left;
-  white-space: nowrap;
-}
-
-.mobile-attendance-table th {
-  background: #f1f4f8;
-  color: #5e6c7f;
-  font-size: var(--ui-label-size);
-  font-weight: 600;
-}
-
-.mobile-attendance-table tr:last-child td {
-  border-bottom: 0;
-}
+.table-wrap > .mobile-attendance-table :is(th, td) { padding: 9px 7px; font-size: .8125rem; line-height: 1.35; }
+.mobile-attendance-table td:nth-child(2), .mobile-attendance-table td:nth-child(3) { white-space: nowrap; }
 
 .mobile-empty-state {
   margin: 0;

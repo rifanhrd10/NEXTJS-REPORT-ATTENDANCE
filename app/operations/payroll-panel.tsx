@@ -23,11 +23,18 @@ const emptyAdmin: AdminData = { employees: [], outlets: [], rates: [], overtime:
 const overtimeStatus: Record<Overtime["status"], string> = {
   pending: "Menunggu", approved: "Disetujui", rejected: "Ditolak", cancelled: "Dibatalkan",
 };
+const hoursFormatter = new Intl.NumberFormat("id-ID", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 function formatMoney(value: number, currency = "IDR") {
   return new Intl.NumberFormat("id-ID", { style: "currency", currency, maximumFractionDigits: 0 }).format(value);
 }
-function hours(minutes: number) { return `${(minutes / 60).toFixed(2)} jam`; }
+function hours(minutes: number) { return `${hoursFormatter.format(minutes / 60)} jam`; }
+function overtimeHours(approvedMinutes: number, actualMinutes: number, payableMinutes: number) {
+  return `${hoursFormatter.format(approvedMinutes / 60)} / ${hoursFormatter.format(actualMinutes / 60)} / ${hoursFormatter.format(payableMinutes / 60)}`;
+}
+function OvertimeHoursHeader() {
+  return <th className="table-number">Lembur (jam)<small>Disetujui / aktual / dibayar</small></th>;
+}
 async function json(response: Response) {
   const payload = await response.json() as Record<string, unknown>;
   if (!response.ok) throw new Error(String(payload.error ?? "Permintaan gagal."));
@@ -72,12 +79,12 @@ function DeductionPolicyForm({ outletId, policies, today, busy, onSave }: {
       </select></label>
       <label>Tanggal mulai berlaku<input type="date" value={effectiveFrom} onChange={(event) => setEffectiveFrom(event.target.value)} required disabled={busy || Boolean(version)}/></label>
     </div>
-    <div className="payroll-table-wrap payroll-deduction-table">
-      <table>
-        <thead><tr><th scope="col">Jenis potongan</th><th scope="col">Persentase (%)</th></tr></thead>
+    <div className="table-wrap" role="region" aria-label="Persentase potongan presensi" tabIndex={0}>
+      <table className="payroll-deduction-table">
+        <thead><tr><th scope="col">Jenis potongan</th><th scope="col" className="table-number">Persentase (%)</th></tr></thead>
         <tbody>{deductionRules.map(({ key, label }, index) => <tr key={key}>
           <th scope="row">{label}</th>
-          <td><input aria-label={`${label} (%)`} type="number" min="0" max="100" step="0.01" value={percentages[index]}
+          <td className="table-number"><input aria-label={`${label} (%)`} type="number" min="0" max="100" step="0.01" value={percentages[index]}
             onChange={(event) => {
               const value = event.target.value;
               setPercentages((rates) => rates.map((rate, i) => i === index ? value : rate));
@@ -269,10 +276,36 @@ export function PayrollAdminPanel({ today, initialPeriodId = "" }: { today: stri
       const future = nextRate.get(employee.employeeId);
       return <span className={rate ? "payroll-chip good" : "payroll-chip warning"} key={employee.employeeId}>{employee.name}: {rate ? `${formatMoney(rate.monthlyBaseSalary)} · lembur ${formatMoney(rate.overtimeHourlyRate)}/jam · berlaku ${rate.effectiveFrom}–${rate.effectiveTo ?? "seterusnya"}` : future ? `belum berlaku · ${formatMoney(future.monthlyBaseSalary)} mulai ${future.effectiveFrom}${future.effectiveTo ? `–${future.effectiveTo}` : ""}` : "gaji bulanan belum disetel"}</span>;
     })}</div>{!data.employees.length && !loading && <p className="payroll-state">Tidak ada karyawan.</p>}</section>
-    <section className="payroll-card"><div className="payroll-heading"><h4>Pengajuan lembur</h4><span className="payroll-chip warning">{data.overtime.filter((item) => item.status === "pending").length} menunggu</span></div>{!data.overtime.length ? <p className="payroll-state">Tidak ada pengajuan pada rentang ini.</p> : <div className="payroll-table-wrap"><table><thead><tr><th>Karyawan</th><th>Tanggal</th><th>Diminta</th><th>Status</th><th>Disetujui / aktual / dibayar</th><th>Aksi</th></tr></thead><tbody>{data.overtime.map((item) => <tr key={item.id}><td>{item.employeeName}<small>{item.reason}</small></td><td>{item.workDate}</td><td>{item.requestedStart}–{item.requestedEnd}</td><td>{overtimeStatus[item.status]}</td><td>{hours(item.approvedMinutes)} / {hours(item.actualMinutes)} / {hours(item.payableMinutes)}</td><td>{item.status === "pending" ? <button type="button" className="secondary-button" onClick={() => setDecision({ overtimeId: item.id, approvedStart: item.requestedStart, approvedEnd: item.requestedEnd, reason: "" })}>Tinjau</button> : "—"}</td></tr>)}</tbody></table></div>}
+    <section className="payroll-card">
+      <div className="payroll-heading"><h4>Pengajuan lembur</h4><span className="payroll-chip warning">{data.overtime.filter((item) => item.status === "pending").length} menunggu</span></div>
+      {!data.overtime.length ? <p className="payroll-state">Tidak ada pengajuan pada rentang ini.</p> : <div className="table-wrap" role="region" aria-label="Daftar pengajuan lembur" tabIndex={0}>
+        <table>
+          <thead><tr><th>Karyawan</th><th>Tanggal</th><th>Diminta</th><th>Status</th><OvertimeHoursHeader/><th className="table-action">Aksi</th></tr></thead>
+          <tbody>{data.overtime.map((item) => <tr key={item.id}>
+            <td><strong>{item.employeeName}</strong><small>{item.reason}</small></td>
+            <td>{item.workDate}</td><td>{item.requestedStart}–{item.requestedEnd}</td><td>{overtimeStatus[item.status]}</td>
+            <td className="table-number">{overtimeHours(item.approvedMinutes, item.actualMinutes, item.payableMinutes)}</td>
+            <td className="table-action">{item.status === "pending" ? <button type="button" className="secondary-button" onClick={() => setDecision({ overtimeId: item.id, approvedStart: item.requestedStart, approvedEnd: item.requestedEnd, reason: "" })}>Tinjau</button> : "—"}</td>
+          </tr>)}</tbody>
+        </table>
+      </div>}
       {decision.overtimeId && <div className="payroll-decision"><div className="payroll-two"><label>Mulai disetujui<input type="time" value={decision.approvedStart} onChange={(event) => setDecision({ ...decision, approvedStart: event.target.value })}/></label><label>Selesai disetujui<input type="time" value={decision.approvedEnd} onChange={(event) => setDecision({ ...decision, approvedEnd: event.target.value })}/></label></div><label>Alasan keputusan<textarea required value={decision.reason} onChange={(event) => setDecision({ ...decision, reason: event.target.value })}/></label><div><button type="button" className="primary-button" disabled={busy || decision.reason.length < 3} onClick={() => void decide("approved")}>Setujui</button> <button type="button" className="danger-button" disabled={busy || decision.reason.length < 3} onClick={() => void decide("rejected")}>Tolak</button></div></div>}
     </section>
-    <section className="payroll-card"><h4>Periode payroll</h4>{!data.periods.length ? <p className="payroll-state">Belum ada periode.</p> : <div className="payroll-table-wrap"><table><thead><tr><th>Periode</th><th>Outlet</th><th>Status</th><th>Karyawan</th><th>Reguler</th><th>Lembur</th><th>Potongan</th><th>Neto akhir</th><th>Aksi</th></tr></thead><tbody>{data.periods.map((period) => <tr key={period.id}><td>{period.dateFrom}<br/>{period.dateTo}</td><td>{period.outletName}</td><td>{period.status === "locked" ? "Terkunci" : "Pratinjau"}</td><td>{period.employeeCount}</td><td>{formatMoney(period.regularAmount)}</td><td>{formatMoney(period.overtimeAmount)}</td><td>{formatMoney(period.deductionsAmount)}</td><td>{formatMoney(period.finalNetAmount)}</td><td><button type="button" className="secondary-button" onClick={() => { setSelectedPeriod(period.id); void load(period.id); }}>{period.status === "locked" ? "Lihat slip" : "Pratinjau"}</button>{period.status === "locked" && <> <a className="payroll-link-button" href={`/api/operations/payroll/export?periodId=${encodeURIComponent(period.id)}`}>CSV</a></>}</td></tr>)}</tbody></table></div>}</section>
+    <section className="payroll-card">
+      <h4>Periode payroll</h4>
+      {!data.periods.length ? <p className="payroll-state">Belum ada periode.</p> : <div className="table-wrap" role="region" aria-label="Daftar periode payroll" tabIndex={0}>
+        <table className="payroll-period-table">
+          <thead><tr><th>Periode</th><th>Outlet</th><th>Status</th><th className="table-number">Karyawan</th><th className="table-number">Reguler</th><th className="table-number">Lembur</th><th className="table-number">Potongan</th><th className="table-number">Neto akhir</th><th className="table-action">Aksi</th></tr></thead>
+          <tbody>{data.periods.map((period) => <tr key={period.id}>
+            <td>{period.dateFrom}<br/>{period.dateTo}</td><td>{period.outletName}</td><td>{period.status === "locked" ? "Terkunci" : "Pratinjau"}</td>
+            <td className="table-number">{period.employeeCount}</td>
+            <td className="table-number">{formatMoney(period.regularAmount)}</td><td className="table-number">{formatMoney(period.overtimeAmount)}</td>
+            <td className="table-number">{formatMoney(period.deductionsAmount)}</td><td className="table-number"><strong>{formatMoney(period.finalNetAmount)}</strong></td>
+            <td className="table-action"><div className="row-actions"><button type="button" className="secondary-button" onClick={() => { setSelectedPeriod(period.id); void load(period.id); }}>{period.status === "locked" ? "Lihat slip" : "Pratinjau"}</button>{period.status === "locked" && <a className="payroll-link-button" href={`/api/operations/payroll/export?periodId=${encodeURIComponent(period.id)}`}>CSV</a>}</div></td>
+          </tr>)}</tbody>
+        </table>
+      </div>}
+    </section>
     {data.slips.length > 0 && <section className="payroll-card"><h4>Slip terkunci</h4><SlipTable slips={data.slips}/><form className="payroll-adjustment" onSubmit={submitAdjustment}><h5>Penyesuaian pasca-kunci</h5><label>Slip<select required value={adjustment.slipId} onChange={(event) => setAdjustment({ ...adjustment, slipId: event.target.value })}><option value="">Pilih slip</option>{data.slips.map((slip) => <option key={slip.id} value={slip.id}>{slip.snapshot.employee.code} — {slip.snapshot.employee.name}</option>)}</select></label><div className="payroll-two"><label>Nilai bertanda<input required type="number" value={adjustment.amount} onChange={(event) => setAdjustment({ ...adjustment, amount: event.target.value })}/><small>Gunakan minus untuk pengurangan.</small></label><label>Alasan<textarea required minLength={3} value={adjustment.reason} onChange={(event) => setAdjustment({ ...adjustment, reason: event.target.value })}/></label></div><button className="primary-button" disabled={busy}>Tambahkan penyesuaian</button></form></section>}
   </section>;
 }
@@ -280,27 +313,27 @@ export function PayrollAdminPanel({ today, initialPeriodId = "" }: { today: stri
 type SlipTableRow = Pick<Slip, "id" | "snapshot" | "originalNetAmount"> & Partial<Pick<Slip, "adjustmentTotal" | "finalNetAmount">>;
 
 function SlipTable({ slips }: { slips: SlipTableRow[] }) {
-  return <div className="payroll-table-wrap"><table>
-    <thead><tr><th>Karyawan</th><th>Skema</th><th>Lembur disetujui / aktual / dibayar</th><th>Reguler</th><th>Lembur</th><th>Potongan</th><th>Neto awal</th><th>Penyesuaian</th><th>Neto akhir</th></tr></thead>
+  return <div className="table-wrap" role="region" aria-label="Rincian slip payroll" tabIndex={0}><table className="payroll-slip-table">
+    <thead><tr><th>Karyawan</th><th>Skema</th><OvertimeHoursHeader/><th className="table-number">Reguler</th><th className="table-number">Lembur</th><th className="table-number">Potongan</th><th className="table-number">Neto awal</th><th className="table-number">Penyesuaian</th><th className="table-number">Neto akhir</th></tr></thead>
     <tbody>{slips.map((slip) => {
       const { employee, currency, totals, items } = slip.snapshot;
       const deductions = items.filter((item) => item.deductionReason);
       const salaryScheme = slip.snapshot.salaryScheme ?? "daily";
       const monthlySalaries = [...new Set(items.map((item) => item.monthlyBaseSalary).filter((value): value is number => value != null))];
       return <tr key={slip.id}>
-        <td>{employee.name}<small>{employee.code}</small></td>
+        <td><strong>{employee.name}</strong><small>{employee.code}</small></td>
         <td>{salaryScheme === "monthly" ? "Bulanan" : salaryScheme === "mixed" ? "Campuran (arsip)" : "Harian (arsip)"}{monthlySalaries.length > 0 && <small>{monthlySalaries.map((value) => formatMoney(value, currency)).join(" / ")}</small>}</td>
-        <td>{hours(totals.approvedOvertimeMinutes)} / {hours(totals.actualOvertimeMinutes)} / {hours(totals.payableOvertimeMinutes)}</td>
-        <td>{formatMoney(totals.regularAmount, currency)}</td>
-        <td>{formatMoney(totals.overtimeAmount, currency)}</td>
-        <td>{formatMoney(totals.deductionsAmount, currency)}
+        <td className="table-number">{overtimeHours(totals.approvedOvertimeMinutes, totals.actualOvertimeMinutes, totals.payableOvertimeMinutes)}</td>
+        <td className="table-number">{formatMoney(totals.regularAmount, currency)}</td>
+        <td className="table-number">{formatMoney(totals.overtimeAmount, currency)}</td>
+        <td className="table-number">{formatMoney(totals.deductionsAmount, currency)}
           {deductions.length > 0 && <details className="payroll-help"><summary>Rincian potongan</summary>
             {deductions.map((item) => <p key={item.workDate}>{item.workDate} · {item.deductionReason} · {formatMoney(item.deductionsAmount, currency)}</p>)}
           </details>}
         </td>
-        <td>{formatMoney(slip.originalNetAmount, currency)}</td>
-        <td>{formatMoney(slip.adjustmentTotal ?? 0, currency)}</td>
-        <td><strong>{formatMoney(slip.finalNetAmount ?? slip.originalNetAmount, currency)}</strong></td>
+        <td className="table-number">{formatMoney(slip.originalNetAmount, currency)}</td>
+        <td className="table-number">{formatMoney(slip.adjustmentTotal ?? 0, currency)}</td>
+        <td className="table-number"><strong>{formatMoney(slip.finalNetAmount ?? slip.originalNetAmount, currency)}</strong></td>
       </tr>;
     })}</tbody>
   </table></div>;

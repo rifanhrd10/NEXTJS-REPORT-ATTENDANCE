@@ -174,35 +174,8 @@
   font-size: var(--ui-label-size);
 }
 
-.roster-card .table-wrap {
-  overflow-x: auto;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-}
-
-.roster-card table {
-  width: 100%;
-  min-width: 720px;
-  border-collapse: collapse;
-}
-
-.roster-card th,
-.roster-card td {
-  padding: 12px;
-  border-bottom: 1px solid var(--line);
-  text-align: left;
-  vertical-align: top;
-}
-
-.roster-card th {
-  background: var(--background);
-  color: var(--muted);
-  font-size: var(--ui-label-size);
-  font-weight: 600;
-}
-
-.roster-card td { font-size: var(--ui-text-size); }
-.roster-card tr:last-child td { border-bottom: 0; }
+.roster-card table { min-width: 40rem; }
+.roster-card .table-action .roster-actions { justify-content: flex-end; flex-wrap: nowrap; }
 
 .roster-list,
 .roster-schedule {

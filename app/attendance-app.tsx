@@ -1661,15 +1661,15 @@ export function AttendanceApp({
               }
               title={`${listedEmployees.length} karyawan`}
             >
-              <div className="table-wrap">
-                <table>
+              <div className="table-wrap" role="region" aria-label="Daftar karyawan" tabIndex={0}>
+                <table className="master-table master-table--employees">
                   <thead>
                     <tr>
                       <th>Karyawan</th>
                       <th>Outlet</th>
                       <th>Shift Absensi</th>
                       <th>Status</th>
-                      <th>Aksi</th>
+                      <th className="table-action">Aksi</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -1687,7 +1687,7 @@ export function AttendanceApp({
                               {employee.status}
                             </span>
                           </td>
-                          <td>
+                          <td className="table-action">
                             <ActionButtons
                               deleteDisabled={employee.status === "Nonaktif"}
                               deleteLabel="Nonaktifkan"
@@ -1723,15 +1723,15 @@ export function AttendanceApp({
               }
               title={`${activeRegions.length} wilayah`}
             >
-              <div className="table-wrap">
-                <table>
+              <div className="table-wrap" role="region" aria-label="Daftar wilayah" tabIndex={0}>
+                <table className="master-table">
                   <thead>
                     <tr>
                       <th>Wilayah</th>
                       <th>Kode</th>
-                      <th>Outlet</th>
+                      <th className="table-number">Outlet</th>
                       <th>Status</th>
-                      <th>Aksi</th>
+                      <th className="table-action">Aksi</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -1745,13 +1745,13 @@ export function AttendanceApp({
                             <strong>{region.name}</strong>
                           </td>
                           <td>{region.code}</td>
-                          <td>{outletCount} outlet</td>
+                          <td className="table-number">{outletCount}</td>
                           <td>
                             <span className={`badge ${statusTone(region.status)}`}>
                               {region.status}
                             </span>
                           </td>
-                          <td>
+                          <td className="table-action">
                             <ActionButtons
                               deleteLabel="Hapus"
                               onEdit={() => openRegionModal(region)}
@@ -1788,14 +1788,14 @@ export function AttendanceApp({
               }
               title={`${listedPositions.length} posisi`}
             >
-              <div className="table-wrap">
-                <table>
+              <div className="table-wrap" role="region" aria-label="Daftar posisi" tabIndex={0}>
+                <table className="master-table">
                   <thead>
                     <tr>
                       <th>Posisi</th>
-                      <th>Karyawan</th>
+                      <th className="table-number">Karyawan</th>
                       <th>Status</th>
-                      <th>Aksi</th>
+                      <th className="table-action">Aksi</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -1810,13 +1810,13 @@ export function AttendanceApp({
                           <td>
                             <strong>{position.name}</strong>
                           </td>
-                          <td>{employeeCount} karyawan</td>
+                          <td className="table-number">{employeeCount}</td>
                           <td>
                             <span className={`badge ${statusTone(position.status)}`}>
                               {position.status}
                             </span>
                           </td>
-                          <td>
+                          <td className="table-action">
                             <ActionButtons
                               deleteDisabled={position.status === "Nonaktif"}
                               deleteLabel="Nonaktifkan"
@@ -1904,15 +1904,15 @@ export function AttendanceApp({
               }
               title={`${activeAdmins.length} admin`}
             >
-              <div className="table-wrap">
-                <table>
+              <div className="table-wrap" role="region" aria-label="Daftar admin" tabIndex={0}>
+                <table className="master-table">
                   <thead>
                     <tr>
                       <th>Admin</th>
                       <th>Peran</th>
                       <th>Akses outlet</th>
                       <th>Status</th>
-                      <th>Aksi</th>
+                      <th className="table-action">Aksi</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -1929,7 +1929,7 @@ export function AttendanceApp({
                             {admin.status}
                           </span>
                         </td>
-                        <td>
+                        <td className="table-action">
                           <ActionButtons
                             onEdit={() => openAdminModal(admin)}
                             onDelete={() =>
@@ -3075,26 +3075,26 @@ function AttendanceReport({
 
       {reportSheet === "employee" && !reportEmployeeDetailId ? (
         <DataPanel title="Daftar karyawan">
-          <div className="table-wrap">
+          <div className="table-wrap" role="region" aria-label="Karyawan dalam laporan" tabIndex={0}>
             <table className="employee-report-table">
               <thead>
                 <tr>
-                  <th>No</th>
+                  <th className="table-number">No.</th>
                   <th>Nama Karyawan</th>
                   <th>Status</th>
-                  <th>Aksi</th>
+                  <th className="table-action">Aksi</th>
                 </tr>
               </thead>
               <tbody>
                 {employees.map((employee, index) => (
                   <tr key={employee.id}>
-                    <td>{index + 1}</td>
+                    <td className="table-number">{index + 1}</td>
                     <td>
                       <strong>{employee.name}</strong>
                       <small>{employee.code} | {employee.position}</small>
                     </td>
                     <td><span className={`badge ${statusTone(employee.status)}`}>{employee.status}</span></td>
-                    <td>
+                    <td className="table-action">
                       <button
                         aria-label={`Detail absensi ${employee.name}`}
                         className="icon-button"
@@ -3132,7 +3132,7 @@ function AttendanceReport({
         >
           {attendanceLoading && <p className="empty-state" role="status">Memuat riwayat absensi…</p>}
           {attendanceError && <p className="form-error" role="alert">{attendanceError}</p>}
-          {!attendanceLoading && !attendanceError && <div className="table-wrap">
+          {!attendanceLoading && !attendanceError && <div className="table-wrap" role="region" aria-label="Riwayat absensi karyawan" tabIndex={0}>
             <table className="report-table">
               <thead>
                 <tr>
@@ -3143,10 +3143,10 @@ function AttendanceReport({
                   <th>Bukti masuk</th>
                   <th>Pulang</th>
                   <th>Bukti pulang</th>
-                  <th>Terlambat</th>
-                  <th>Pulang cepat</th>
+                  <th className="table-number">Terlambat</th>
+                  <th className="table-number">Pulang cepat</th>
                   <th>Keterangan</th>
-                  <th>Aksi</th>
+                  <th className="table-action">Aksi</th>
                 </tr>
               </thead>
               <tbody>
@@ -3163,8 +3163,8 @@ function AttendanceReport({
                     <td>
                       <AttendanceEvidence record={row.outRecord} />
                     </td>
-                    <td>{row.lateMinutes === null ? "-" : `${row.lateMinutes} menit`}</td>
-                    <td>
+                    <td className="table-number">{row.lateMinutes === null ? "—" : `${row.lateMinutes} menit`}</td>
+                    <td className="table-number">
                       {row.earlyLeaveMinutes === null
                         ? "-"
                         : `${row.earlyLeaveMinutes} menit`}
@@ -3174,7 +3174,7 @@ function AttendanceReport({
                         {row.note}
                       </span>
                     </td>
-                    <td>
+                    <td className="table-action">
                       <button
                         className="mini-button"
                         onClick={() =>

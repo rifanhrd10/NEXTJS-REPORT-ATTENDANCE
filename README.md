@@ -63,6 +63,7 @@ No default password or signing secret exists. Create each employee PIN through t
 - New requests, balance grants, approval delegation, payroll previews, and payroll settings offer active master data only. Existing requests, payroll periods, and slips remain available. Use **Akhiri tarif bulanan** to close an open rate even after an employee is deactivated.
 - Employees use **Layanan** under `/absensi` for schedules, swaps, requests, corrections, overtime, and breaks. In **Layanan → Gaji**, **Lihat slip** jumps to their private printable slips when available.
 - On phones, admin tables keep **Aksi** visible while other columns scroll. The employee home header shows the assigned outlet and its address on separate lines.
+- The employee **Beranda** shows the shift date, outlet clock, scheduled hours, and punches in one card. The primary action is **Absen masuk** or **Absen pulang** when eligible. Completed attendance, a day off, approved absence, or a missing shift shows its status without a punch button. An open overnight shift keeps its work date after midnight.
 
 Detailed contracts: [roster](docs/roster-operations.md), [requests and approvals](docs/workforce-requests.md), [payroll](docs/payroll-operations.md).
 

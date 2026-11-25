@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { UiIcon } from "../ui-icon";
 import { EmployeeOperations } from "../operations/employee-operations";
+import { dateInZone } from "../operations/time";
 import { encodeAttendancePhoto } from "./attendance-photo";
 import "./mobile-attendance.css";
 
@@ -258,11 +259,17 @@ function dateLabel(value: string) {
   }).format(date);
 }
 
-function phaseLabel(phase: TodayState["phase"] | undefined) {
-  if (phase === "belum_masuk") return "Belum masuk";
-  if (phase === "sudah_masuk") return "Sudah masuk";
-  if (phase === "sudah_pulang") return "Sudah pulang";
-  return "Memuat";
+const approvedAbsenceLabels = { leave: "Cuti", permission: "Izin", sick: "Sakit" };
+const clockZoneLabels: Record<string, string> = { "Asia/Jakarta": "WIB", "Asia/Makassar": "WITA", "Asia/Jayapura": "WIT" };
+
+function homeAttendanceStatus(today: TodayState | null) {
+  if (!today) return "Belum tersedia";
+  if (today.phase === "sudah_pulang") return "Absensi lengkap";
+  if (today.phase === "sudah_masuk") return "Sudah masuk";
+  if (today.absence) return approvedAbsenceLabels[today.absence.kind];
+  if (today.assignment?.kind === "off") return "Libur";
+  if (!today.assignment) return "Belum ada jadwal";
+  return "Belum masuk";
 }
 
 function attendanceBlockReason(today: TodayState | null) {
@@ -770,6 +777,15 @@ export function MobileAttendance() {
     dateStyle: "full",
     timeZone: timezone,
   }).format(clock);
+  const homeMode = canCapture && today ? (today.phase === "sudah_masuk" ? "Pulang" : "Masuk") : null;
+  const complete = today?.phase === "sudah_pulang";
+  const homeStatus = checkingSchedule ? "Memeriksa jadwal" : scheduleError && !complete ? "Jadwal belum diperiksa" : homeAttendanceStatus(today);
+  const homeNote = scheduleError && !complete ? scheduleError
+    : today?.absence ? `${approvedAbsenceLabels[today.absence.kind]} disetujui · ${today.absence.paid ? "Berbayar" : "Tidak berbayar"}`
+    : today?.assignment?.kind === "off" ? "Tidak ada shift kerja hari ini."
+    : today?.assignment ? `Shift ${today.assignment.start} – ${today.assignment.end}`
+    : !complete && !homeMode ? "Jadwal belum tersedia. Hubungi kepala toko." : "";
+  const overnight = step === "home" && today !== null && today.date !== dateInZone(clock, timezone);
 
   if (step === "success" && lastSuccess) {
     return (
@@ -830,44 +846,39 @@ export function MobileAttendance() {
           </div>
 
           {step === "home" ? (
-            <>
-              <article className="mobile-home-card">
-                <h2>Waktu setempat</h2>
-                <p>{currentDate}</p>
-                <div className="mobile-current-time">
-                  <small>{timezone}</small>
+            <section className="mobile-home-card" aria-labelledby="mobile-home-title">
+              <div className="mobile-home-heading">
+                <h2 id="mobile-home-title">{overnight ? "Kehadiran shift" : "Kehadiran hari ini"}</h2>
+                <span className={`mobile-status-pill${complete ? " mobile-status-pill--complete" : homeMode ? "" : " mobile-status-pill--quiet"}`} aria-live="polite">{homeStatus}</span>
+              </div>
+              <div className="mobile-home-context">
+                <div>
+                  <span>{overnight ? "Tanggal shift" : "Tanggal"}</span>
+                  {today ? <time dateTime={today.date}>{dateLabel(today.date)}</time> : <strong>{currentDate}</strong>}
+                </div>
+                <div className="mobile-home-clock">
+                  <span>Jam outlet · {clockZoneLabels[timezone] ?? timezone}</span>
                   <strong>{currentTime}</strong>
                 </div>
-              </article>
-              <section className="mobile-history-card">
-                <div className="mobile-history-heading">
-                  <div>
-                    <span>Kehadiran hari ini</span>
-                    <h2>{today ? dateLabel(today.date) : "Memuat tanggal…"}</h2>
-                  </div>
-                  <small className="mobile-status-pill">{phaseLabel(today?.phase)}</small>
-                </div>
-                <p className="mobile-note">{today?.absence
-                  ? `${({leave: "Cuti", permission: "Izin", sick: "Sakit"})[today.absence.kind]} disetujui · ${today.absence.paid ? "Berbayar" : "Tidak berbayar"}`
-                  : today?.assignment?.kind === "off" ? "Jadwal hari ini: libur"
-                    : today?.assignment ? `Jadwal: ${today.assignment.start} – ${today.assignment.end}`
-                      : "Jadwal belum tersedia. Periksa Layanan atau hubungi kepala toko."}</p>
-                <div className="mobile-check-grid">
-                  <article className={today?.checkIn ? "ok" : ""}>
-                    <div><UiIcon name={today?.checkIn ? "check" : "clock"} size={18} /><span>Masuk</span></div>
-                    <strong>{clockLabel(today?.checkIn?.time, timezone)}</strong>
-                  </article>
-                  <article className={today?.checkOut ? "ok" : ""}>
-                    <div><UiIcon name={today?.checkOut ? "check" : "clock"} size={18} /><span>Pulang</span></div>
-                    <strong>{clockLabel(today?.checkOut?.time, timezone)}</strong>
-                  </article>
-                </div>
-                <button className="mobile-presence-menu" disabled={today?.phase === "sudah_pulang"} onClick={() => { setMode(today?.phase === "belum_masuk" ? "Masuk" : "Pulang"); navigate("attendance"); }} type="button">
-                  <span>{today?.phase === "sudah_pulang" ? "Absensi hari ini lengkap" : blockedReason ? "Periksa jadwal absensi" : "Mulai absensi"}</span>
-                  <UiIcon name={today?.phase === "sudah_pulang" ? "check" : "arrow-right"} size={19} />
+              </div>
+              {homeNote && <p className="mobile-note">{homeNote}</p>}
+              <div className="mobile-check-grid">
+                <article className={today?.checkIn ? "ok" : ""}>
+                  <div><UiIcon name={today?.checkIn ? "check" : "clock"} size={18} /><span>Masuk</span></div>
+                  <strong>{clockLabel(today?.checkIn?.time, timezone)}</strong>
+                </article>
+                <article className={today?.checkOut ? "ok" : ""}>
+                  <div><UiIcon name={today?.checkOut ? "check" : "clock"} size={18} /><span>Pulang</span></div>
+                  <strong>{clockLabel(today?.checkOut?.time, timezone)}</strong>
+                </article>
+              </div>
+              {homeMode && (
+                <button className="mobile-presence-menu" onClick={() => { setMode(homeMode); navigate("attendance"); }} type="button">
+                  <span>{homeMode === "Masuk" ? "Absen masuk" : "Absen pulang"}</span>
+                  <UiIcon name="arrow-right" size={19} />
                 </button>
-              </section>
-            </>
+              )}
+            </section>
           ) : null}
 
           {step === "attendance" ? (
@@ -935,7 +946,7 @@ export function MobileAttendance() {
                   <div className="table-wrap" role="region" aria-label="Tabel riwayat absensi" tabIndex={0}>
                     <table className="mobile-attendance-table">
                       <thead><tr><th>Tanggal</th><th>Masuk</th><th>Pulang</th><th>Status</th></tr></thead>
-                      <tbody>{history.rows.map((row) => <tr key={row.date}><th scope="row">{row.label}</th><td>{clockLabel(row.checkIn?.time, timezone)}</td><td>{clockLabel(row.checkOut?.time, timezone)}</td><td>{row.absence ? ({leave: "Cuti", permission: "Izin", sick: "Sakit"})[row.absence.kind] : row.note?.type ?? row.checkIn?.status ?? "-"}</td></tr>)}</tbody>
+                      <tbody>{history.rows.map((row) => <tr key={row.date}><th scope="row">{row.label}</th><td>{clockLabel(row.checkIn?.time, timezone)}</td><td>{clockLabel(row.checkOut?.time, timezone)}</td><td>{row.absence ? approvedAbsenceLabels[row.absence.kind] : row.note?.type ?? row.checkIn?.status ?? "-"}</td></tr>)}</tbody>
                     </table>
                   </div>
                 )}

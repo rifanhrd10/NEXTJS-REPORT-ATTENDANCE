@@ -171,14 +171,37 @@ input:disabled, select:disabled, textarea:disabled { cursor: not-allowed; backgr
 .sidebar-logout { display: flex; align-items: center; gap: 12px; width: 100%; border: 0; padding: 8px 0; background: transparent; color: #8fa6c7; font-size: var(--ui-label-size); text-align: left; }
 .sidebar-logout:hover { color: white; }
 .workspace { min-width: 0; padding: 0 32px 40px; }
-.topbar { display: flex; align-items: center; justify-content: space-between; gap: 20px; min-height: 84px; margin-bottom: var(--ui-section-gap); border-bottom: 1px solid var(--line); }
-.topbar-title { display: flex; align-items: center; gap: 14px; min-width: 0; }
-.topbar h1 { margin: 0; color: var(--foreground); font-size: 24px; letter-spacing: -.025em; font-weight: 600; }
-.topbar-tools { display: flex; align-items: center; gap: 18px; }
-.date-chip { display: flex; align-items: center; gap: 8px; color: #78859b; font-size: 11px; white-space: nowrap; }
-.employee-app-link { display: inline-flex; align-items: center; gap: 8px; padding: 9px 12px; border: 1px solid var(--line); border-radius: 9px; color: #55647c; background: white; font-size: var(--ui-label-size); text-decoration: none; }
-.employee-app-link:hover { border-color: #adc5eb; color: var(--primary); }
-.admin-avatar { display: grid; place-items: center; width: 36px; height: 36px; border: 3px solid white; border-radius: 50%; background: #e2eafa; color: #406193; font-size: 10px; font-weight: 700; box-shadow: 0 0 0 1px var(--line); }
+.topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  margin: var(--ui-section-gap) 0;
+  padding: 22px 24px;
+  border: 1px solid var(--line);
+  border-radius: var(--ui-card-radius);
+  background: linear-gradient(110deg, var(--primary-soft), var(--panel) 54%);
+}
+.topbar-title { display: flex; align-items: center; gap: 15px; min-width: 0; }
+.topbar-page-icon {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 52px;
+  height: 52px;
+  border-radius: 13px;
+  background: var(--primary-dark);
+  color: white;
+}
+.topbar-heading { min-width: 0; }
+.topbar-section { display: block; margin-bottom: 3px; color: var(--primary-dark); font-size: .6875rem; font-weight: 650; letter-spacing: .1em; text-transform: uppercase; }
+.topbar h1 { margin: 0; color: var(--foreground); font-size: clamp(1.5rem, 2.4vw, 2rem); letter-spacing: -.035em; line-height: 1.15; }
+.topbar-tools { display: flex; align-items: center; flex-shrink: 0; gap: 12px; }
+.date-chip { display: flex; align-items: center; gap: 7px; color: #55647c; font-size: .8125rem; font-weight: 500; white-space: nowrap; }
+.date-chip svg { color: var(--primary-dark); }
+.employee-app-link { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 42px; padding: 9px 12px; border: 1px solid #d9e5fb; border-radius: 9px; color: var(--primary-dark); background: var(--primary-soft); font-size: var(--ui-label-size); font-weight: 600; text-decoration: none; white-space: nowrap; }
+.employee-app-link:hover { border-color: #adc5eb; background: #dce8ff; }
+.admin-avatar { display: grid; place-items: center; width: 40px; height: 40px; border: 1px solid var(--line); border-radius: 50%; background: var(--panel); color: var(--primary-dark); font-size: .75rem; font-weight: 700; }
 .navigation-toggle, .sidebar-close, .navigation-scrim { display: none; }
 
 .section-toolbar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; margin: 0; }
@@ -1240,7 +1263,10 @@ tbody tr:hover td { background: #fafcff; }
   .app-shell { grid-template-columns: 232px minmax(0, 1fr); }
   .sidebar { padding-inline: 14px; }
   .workspace { padding-inline: 24px; }
-  .topbar-tools .date-chip { display: none; }
+}
+@media (max-width: 1120px) {
+  .employee-app-link { width: 44px; min-height: 44px; padding: 0; }
+  .employee-app-link > span, .employee-app-link > svg:last-child { display: none; }
 }
 @media (max-width: 900px) {
   .login-shell { grid-template-columns: minmax(0, 1fr); }
@@ -1250,12 +1276,12 @@ tbody tr:hover td { background: #fafcff; }
   .sidebar { position: fixed; z-index: 42; width: 264px; left: 0; top: 0; bottom: 0; visibility: hidden; transform: translateX(-100%); transition: transform 180ms, visibility 180ms; }
   .navigation-open .sidebar { visibility: visible; transform: translateX(0); }
   .navigation-scrim { display: block; position: fixed; z-index: 41; inset: 0; width: 100%; border: 0; background: #10284f66; }
-  .navigation-toggle, .sidebar-close { display: grid; place-items: center; flex-shrink: 0; width: 36px; height: 36px; border: 1px solid var(--line); border-radius: 9px; background: white; color: #5c6c85; }
+  .navigation-toggle, .sidebar-close { display: grid; place-items: center; flex-shrink: 0; width: 44px; height: 44px; border: 1px solid var(--line); border-radius: 9px; background: var(--panel); color: var(--primary-dark); }
   .sidebar-close { width: 26px; height: 26px; border: 0; color: #a5b9d8; background: transparent; }
   .sora-brand.compact img { width: 150px; }
   .sidebar nav { grid-template-columns: 1fr; overflow-y: auto; }
   .workspace { padding-inline: 24px; }
-  .topbar { min-height: 76px; }
+  .topbar-page-icon { display: none; }
 }
 
 @media (max-width: 720px), (pointer: coarse) {
@@ -1266,13 +1292,11 @@ tbody tr:hover td { background: #fafcff; }
   :root { --ui-card-padding: 16px; --ui-section-gap: 16px; --ui-control-height: 44px; }
   .outlet-list { grid-template-columns: 1fr; }
   .workspace { padding: 0 16px 28px; }
-  .topbar { gap: 10px; min-height: 76px; }
-  .topbar h1 { font-size: 20px; }
+  .topbar { gap: 10px; padding: 14px 12px; }
+  .topbar h1 { font-size: clamp(1.125rem, 5vw, 1.5rem); overflow-wrap: anywhere; }
   .topbar-title { gap: 10px; }
   .topbar-tools { gap: 8px; }
-  .employee-app-link { width: 34px; height: 34px; padding: 8px; }
-  .employee-app-link > span, .employee-app-link > svg:last-child { display: none; }
-  .admin-avatar { display: none; }
+  .date-chip, .admin-avatar { display: none; }
   .section-title { flex-wrap: wrap; gap: 12px; }
   .salary-slip-header { align-items: flex-start; flex-direction: column; }
   .modal-backdrop { padding: 10px; }

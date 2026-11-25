@@ -1523,6 +1523,8 @@ export function AttendanceApp({
     );
   }
 
+  const sectionName = ADMIN_NAV_GROUPS.find(({ items }) => items.some(([id]) => id === visibleTab))?.title;
+
   return (
     <main className={`app-shell${navigationOpen ? " navigation-open" : ""}`} onKeyDown={(event) => { if (event.key === "Escape") setNavigationOpen(false); }}>
       {navigationOpen ? <button className="navigation-scrim" aria-label="Tutup navigasi" onClick={() => setNavigationOpen(false)} /> : null}
@@ -1575,12 +1577,16 @@ export function AttendanceApp({
         <header className="topbar">
           <div className="topbar-title">
             <button className="navigation-toggle" type="button" aria-label="Buka navigasi" aria-expanded={navigationOpen} aria-controls="admin-navigation" onClick={() => setNavigationOpen(!navigationOpen)}><UiIcon name="menu" /></button>
-            <h1 ref={tabHeading} tabIndex={-1}>{tabTitle(visibleTab)}</h1>
+            <span className="topbar-page-icon" aria-hidden="true"><UiIcon name={NAV_ICONS[visibleTab]} size={27} /></span>
+            <div className="topbar-heading">
+              <span className="topbar-section">{sectionName}</span>
+              <h1 ref={tabHeading} tabIndex={-1}>{tabTitle(visibleTab)}</h1>
+            </div>
           </div>
           <div className="topbar-tools">
-            <span className="date-chip"><UiIcon name="calendar" size={16} />{initialDates.label}</span>
-            <a className="employee-app-link" href="/absensi" title="Buka aplikasi karyawan"><UiIcon name="users" size={17} /><span>Aplikasi karyawan</span><UiIcon name="arrow-right" size={15} /></a>
-            <span className="admin-avatar" title={currentAdmin?.name}>{currentAdmin?.name.slice(0, 2).toUpperCase() ?? "AD"}</span>
+            <time className="date-chip" dateTime={initialDates.jakarta}><UiIcon name="calendar" size={17} />{initialDates.label}</time>
+            <a className="employee-app-link" href="/absensi" aria-label="Aplikasi karyawan" title="Buka aplikasi karyawan"><UiIcon name="users" size={18} /><span>Aplikasi karyawan</span><UiIcon name="arrow-right" size={15} /></a>
+            <span className="admin-avatar" role="img" aria-label={currentAdmin.name} title={currentAdmin.name}>{currentAdmin.name.slice(0, 2).toUpperCase()}</span>
           </div>
         </header>
         {uiError && !crudModal ? <p className="form-error" role="alert">{uiError}</p> : null}

@@ -26,6 +26,19 @@ export function AdminOverview({ eyebrow = "Ringkasan", title, meta, actions, chi
   );
 }
 
+export function AdminRefreshButton({ label, loading, onClick }: {
+  label: string;
+  loading: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <button className="secondary-button admin-refresh" type="button" aria-label={label} title={label} disabled={loading} onClick={onClick}>
+      <UiIcon name="refresh" size={16} />
+      <span>{loading ? "Memperbarui…" : "Perbarui"}</span>
+    </button>
+  );
+}
+
 export function AdminMetric({ label, value, icon, tone = "blue", description, onClick }: {
   label: string;
   value: number;

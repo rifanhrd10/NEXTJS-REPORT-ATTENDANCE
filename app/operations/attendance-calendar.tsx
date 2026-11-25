@@ -1,12 +1,12 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useId, useMemo, useState, useSyncExternalStore } from "react";
 import { MONITOR_STATUS } from "./monitor-model";
 import type { MonitorData, MonitorRow, MonitorStatus } from "./monitor-model";
 import { dashboardRowIsIncomplete, dashboardRowNeedsAttention } from "./dashboard-data";
 import { dateInZone, formatDisplayDate, formatDisplayDateRange, shiftDate } from "./time";
 import { UiIcon } from "../ui-icon";
-import { AdminMetric, AdminOverview } from "./admin-overview";
+import { AdminMetric, AdminOverview, AdminRefreshButton } from "./admin-overview";
 import "./calendar.css";
 
 const alertStatuses: Partial<Record<MonitorStatus, true>> = {waiting: true, absent: true, incomplete: true, late: true, early: true, rejected: true, unplanned: true};
@@ -49,6 +49,9 @@ export function AttendanceCalendar({ initialDate, initialOutletId = "", initialA
   const [outletId, setOutletId] = useState(initialOutletId);
   const [employeeId, setEmployeeId] = useState("");
   const [status, setStatus] = useState<MonitorStatus | "">("");
+  const [showFilters, setShowFilters] = useState(false);
+  const filterId = useId();
+  const activeFilterCount = Number(Boolean(outletId)) + Number(Boolean(employeeId)) + Number(Boolean(status));
   const [loaded, setLoaded] = useState<{key: string; data: MonitorData} | null>(null);
   const [failure, setFailure] = useState<{key: string; message: string} | null>(null);
   const [refresh, setRefresh] = useState(0);
@@ -144,15 +147,18 @@ export function AttendanceCalendar({ initialDate, initialOutletId = "", initialA
     {showAlerts && (loading ? <p role="status">Memuat absensi…</p> : data ? renderTable(visibleAlerts) : null)}
   </section>;
   return <section className="attendance-calendar" aria-label="Kalender monitoring absensi">
-    <AdminOverview title="Kehadiran dalam periode"
+    <AdminOverview title="Status kehadiran"
       meta={error ? "Pembaruan gagal" : loading ? "Memperbarui…" : data ? `${dateLabel(today)} · Diperbarui ${clock(data.generatedAt, "Asia/Jakarta")} WIB` : null}
-      actions={<button className="secondary-button calendar-icon-button" type="button" disabled={loading} onClick={() => setRefresh((value) => value + 1)}><UiIcon name="refresh" size={16}/>Perbarui</button>}
+      actions={<AdminRefreshButton label="Perbarui kalender" loading={loading} onClick={() => setRefresh((value) => value + 1)} />}
     >
       {error && <p className="form-error" role="alert">{error}</p>}
       <div className="admin-summary-grid admin-summary-grid--compact">
         {metrics.map(([label, count, icon], index) => <AdminMetric key={label} label={label} value={count} icon={icon} tone={index === 3 && count > 0 ? "warn" : index === 1 ? "good" : "blue"} />)}
       </div>
-      <div className="calendar-filter-grid" role="group" aria-label="Filter kalender">
+      <button className="secondary-button calendar-filter-toggle" type="button" aria-controls={filterId} aria-expanded={showFilters} onClick={() => setShowFilters(!showFilters)}>
+        Filter{activeFilterCount ? ` (${activeFilterCount})` : ""}<UiIcon name="chevron-down" size={16}/>
+      </button>
+      <div className="calendar-filter-grid" id={filterId} role="group" aria-label="Filter kalender">
         <label>Outlet<select value={outletId} onChange={(event) => {setOutletId(event.target.value); setEmployeeId("");}}><option value="">Semua outlet dalam akses</option>{data?.outlets.map((outlet) => <option key={outlet.id} value={outlet.id}>{outlet.name}</option>)}</select></label>
         <label>Karyawan<select value={employeeId} onChange={(event) => setEmployeeId(event.target.value)}><option value="">Semua karyawan</option>{data?.employees.map((employee) => <option key={employee.id} value={employee.id}>{employee.name}</option>)}</select></label>
         <label>Status<select value={status} onChange={(event) => setStatus(event.target.value as MonitorStatus | "")}><option value="">Semua status</option>{Object.entries(MONITOR_STATUS).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label>

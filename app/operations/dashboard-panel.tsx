@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { UiIcon } from "../ui-icon";
-import { AdminMetric, AdminOverview } from "./admin-overview";
+import { AdminMetric, AdminOverview, AdminRefreshButton } from "./admin-overview";
 import type { DashboardData } from "./dashboard-data";
 import "./dashboard-panel.css";
 
@@ -112,10 +112,7 @@ export function DashboardPanel({ onNavigate }: DashboardPanelProps) {
     <section className="dashboard-panel" aria-busy={loading}>
       <AdminOverview title="Perlu tindakan"
         meta={data && <>{formatDate(data.date)} · {formatUpdatedAt(data.generatedAt)}</>}
-        actions={<button className="secondary-button dashboard-panel__refresh" type="button" aria-label="Perbarui dashboard" onClick={retry} disabled={loading}>
-          <UiIcon name="refresh" size={16} />
-          <span>{loading && data ? "Memperbarui…" : "Perbarui"}</span>
-        </button>}
+        actions={<AdminRefreshButton label="Perbarui dashboard" loading={loading} onClick={retry} />}
       >
 
         {loading && !data ? (

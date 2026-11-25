@@ -32,6 +32,9 @@
 
 .calendar-disclosure[aria-expanded="true"] svg { transform: rotate(180deg); }
 
+.attendance-calendar .calendar-filter-toggle { display: none; }
+.calendar-filter-toggle[aria-expanded="true"] svg { transform: rotate(180deg); }
+
 .calendar-filter-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -267,6 +270,8 @@
 }
 
 @media (max-width: 720px) {
+  .attendance-calendar .calendar-filter-toggle { display: inline-flex; justify-self: start; }
+  .calendar-filter-toggle[aria-expanded="false"] + .calendar-filter-grid { display: none; }
   .calendar-navigation button { min-height: 44px; }
   .calendar-nav-button { min-width: 44px; }
   .calendar-grid.calendar-grid--compact-week { min-width: 0; grid-template-columns: repeat(7, minmax(0, 1fr)); }

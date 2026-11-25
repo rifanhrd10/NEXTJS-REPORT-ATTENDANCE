@@ -44,12 +44,10 @@
   font-size: var(--ui-label-size);
 }
 
-.dashboard-panel__refresh,
 .dashboard-panel__section-heading > button {
   flex-shrink: 0;
 }
 
-.dashboard-panel__refresh:disabled svg,
 .dashboard-panel__loading > svg {
   animation: dashboard-panel-spin .9s linear infinite;
 }
@@ -464,11 +462,6 @@
 }
 
 @media (max-width: 560px) {
-  .dashboard-panel__refresh {
-    width: 44px;
-    padding: 8px;
-  }
-
   .dashboard-panel__attendance-main {
     padding: 16px;
   }
@@ -498,7 +491,6 @@
     width: 44px;
     padding: 8px;
   }
-  .dashboard-panel__refresh > span,
   .dashboard-panel__section-heading > button > span {
     display: none;
   }

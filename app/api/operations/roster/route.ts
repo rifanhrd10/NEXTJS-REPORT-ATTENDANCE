@@ -9,11 +9,13 @@ import {
   listRosterAssignmentDetails,
   listRosterHistory,
   listRosterOptions,
+  listSavedRosterDays,
   listShiftSwaps,
   listStaffingCoverage,
   listStaffingRequirements,
   saveRosterAssignment,
   saveStaffingRequirement,
+  updateRosterAssignments,
 } from "../../../../db/roster-store";
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -51,6 +53,12 @@ export async function GET(request: Request) {
     if (requestedOutlet && !adminCanAccessOutlet(admin, requestedOutlet)) {
       throw new ApiProblem(403, "OUTLET_FORBIDDEN", "Outlet di luar cakupan admin.");
     }
+    const employeeId = url.searchParams.get("employeeId")?.trim();
+    if (employeeId) {
+      if (!requestedOutlet) throw new ApiProblem(422, "INVALID_FIELD", "Outlet tugas wajib dipilih.");
+      const days = await listSavedRosterDays(from, to, employeeId, requestedOutlet);
+      return apiJson({ ok: true, days }, { requestId: id });
+    }
     const outletId = admin.role === "Outlet Manager" ? admin.outletScope : requestedOutlet;
     const [assignments, requirements, coverage, swaps, history, options] = await Promise.all([
       listRosterAssignmentDetails(from, to, outletId),
@@ -74,8 +82,21 @@ export async function POST(request: Request) {
     const admin = await requireAdmin(request, ["Super Admin", "HR Admin", "Outlet Manager"]);
     const body = await readJsonBody(request);
     const action = text(body, "action");
-    if (action === "assignment.save" || action === "assignment.create-many") {
+    if (action === "assignment.save" || action === "assignment.create-many" || action === "assignment.update-many") {
       const target = { employeeId: text(body, "employeeId"), outletId: text(body, "outletId"), reason: text(body, "reason") };
+      if (action === "assignment.update-many") {
+        if (!Array.isArray(body.updates) || !body.updates.length || body.updates.length > MAX_ROSTER_PLAN_DAYS) {
+          throw new ApiProblem(422, "INVALID_DATES", `Pilih 1–${MAX_ROSTER_PLAN_DAYS} jadwal.`);
+        }
+        const updates = body.updates.map((item) => {
+          if (!item || typeof item !== "object" || !Number.isSafeInteger(item.version) || item.version < 1 || !isRosterSlot(item.slot)) {
+            throw new ApiProblem(422, "INVALID_DATES", "Setiap perubahan memerlukan jadwal, versi, dan pilihan shift atau libur.");
+          }
+          return { id: text(item, "id"), version: item.version, slot: item.slot };
+        });
+        const updated = await updateRosterAssignments(admin, { ...target, updates });
+        return apiJson({ ok: true, updated }, { requestId: id });
+      }
       if (action === "assignment.create-many") {
         if (!Array.isArray(body.days) || !body.days.length || body.days.length > MAX_ROSTER_PLAN_DAYS) {
           throw new ApiProblem(422, "INVALID_DATES", `Pilih 1–${MAX_ROSTER_PLAN_DAYS} tanggal.`);

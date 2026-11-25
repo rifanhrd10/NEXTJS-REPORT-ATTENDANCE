@@ -4,8 +4,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { UiIcon } from "../ui-icon";
 import { AdminMetric, AdminOverview, AdminRefreshButton } from "./admin-overview";
-import { RosterDatePicker } from "./roster-date-picker";
-import type { RosterPlanDay } from "./roster-plan";
+import { RosterBatchEditor } from "./roster-batch-editor";
+import { RosterDatePicker, type RosterShiftOptions } from "./roster-date-picker";
+import type { RosterDayUpdate, RosterPlanDay, RosterSlot, SavedRosterDay } from "./roster-plan";
 import { formatDisplayDate } from "./time";
 import "./roster-panel.css";
 
@@ -24,6 +25,10 @@ const today = new Date().toISOString().slice(0,10);
 function plusDays(value:string,days:number){const date=new Date(`${value}T00:00:00Z`);date.setUTCDate(date.getUTCDate()+days);return date.toISOString().slice(0,10);}
 async function responseJson(response:Response){const body=await response.json().catch(()=>({}));if(!response.ok)throw new Error(typeof body.error==="string"?body.error:"Permintaan gagal.");return body;}
 async function adminPost(payload:Record<string,unknown>){return responseJson(await fetch("/api/operations/roster",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)}));}
+async function loadSavedDays(from: string, to: string, employeeId: string, outletId: string, signal: AbortSignal): Promise<SavedRosterDay[]> {
+  const params = new URLSearchParams({ from, to, employeeId, outletId });
+  return (await responseJson(await fetch(`/api/operations/roster?${params}`, { signal, credentials: "same-origin" }))).days;
+}
 async function mobileFetch(url:string,init?:RequestInit){const request=()=>fetch(url,{...init,credentials:"include"});let response=await request();if(response.status===401){const refreshed=await fetch("/api/v1/mobile/auth/refresh",{method:"POST",credentials:"include",headers:{"Content-Type":"application/json"},body:"{}"});if(refreshed.ok)response=await request();}return responseJson(response);}
 const SHIFT_LABEL:Record<string,string>={shift1:"Shift 1",shift2:"Shift 2"};
 const SWAP_STATUS:Record<string,string>={pending_counterpart:"Menunggu rekan",accepted:"Diterima rekan",approved:"Disetujui",rejected:"Ditolak",cancelled:"Dibatalkan"};
@@ -37,6 +42,14 @@ function emptyAssignment() {
   return { employeeId: "", outletId: "", shiftKey: "shift1" as Assignment["shiftKey"], kind: "work" as Assignment["kind"], reason: "" };
 }
 
+function shiftOptions(outlet?: Outlet): RosterShiftOptions {
+  return {
+    shift1: { label: outlet?.shift_1_name || "Shift 1", hours: outlet && `${outlet.shift_1_start}–${outlet.shift_1_end}` },
+    shift2: { label: outlet?.shift_2_name || "Shift 2", hours: outlet && `${outlet.shift_2_start}–${outlet.shift_2_end}` },
+    off: { label: "Libur" },
+  };
+}
+
 export function RosterAdminPanel({ today }: { today: string }) {
   const [from,setFrom]=useState(today);const [to,setTo]=useState(plusDays(today,13));const [outletFilter,setOutletFilter]=useState("");
   const [data,setData]=useState<AdminData|null>(null);const [loading,setLoading]=useState(true);const [error,setError]=useState("");const [saving,setSaving]=useState(false);
@@ -45,6 +58,7 @@ export function RosterAdminPanel({ today }: { today: string }) {
   const [assignmentDays,setAssignmentDays]=useState<RosterPlanDay[]>([]);
   const [editingWorkDate,setEditingWorkDate]=useState("");
   const [editingAssignment,setEditingAssignment]=useState<Assignment|null>(null);
+  const [batchAssignment, setBatchAssignment] = useState<Assignment | null>(null);
   const [assignmentError,setAssignmentError]=useState("");
   const [assignmentMessage,setAssignmentMessage]=useState("");
   const [requirementForm,setRequirementForm]=useState({id:"",outletId:"",shiftKey:"shift1" as "shift1"|"shift2",position:"*",minimum:"1"});
@@ -93,6 +107,21 @@ export function RosterAdminPanel({ today }: { today: string }) {
       setSaving(false);
     }
   }
+  function pickAssignmentDay(workDate: string, slot: RosterSlot | null) {
+    setAssignmentDays((days) => {
+      if (days.find((day) => day.workDate === workDate)?.slot === slot) return days;
+      const otherDays = days.filter((day) => day.workDate !== workDate);
+      return slot ? [...otherDays, { workDate, slot }].sort((a, b) => a.workDate.localeCompare(b.workDate)) : otherDays;
+    });
+  }
+  async function saveBatchAssignment(updates: RosterDayUpdate[], reason: string) {
+    if (!batchAssignment) return;
+    const { employeeId, outletId } = batchAssignment;
+    await adminPost({ action: "assignment.update-many", employeeId, outletId, updates, reason });
+    setBatchAssignment(null);
+    setAssignmentMessage(`Jadwal diperbarui untuk ${updates.length} tanggal.`);
+    await load();
+  }
   function saveRequirement(event:FormEvent){event.preventDefault();void submit({action:"requirement.save",...requirementForm,minimum:Number(requirementForm.minimum)},resetRequirement);}
   function openNewAssignment() {
     setSection("schedule");
@@ -108,6 +137,11 @@ export function RosterAdminPanel({ today }: { today: string }) {
     setAssignmentError("");
     setAssignmentMessage("");
     setAssignmentFormOpen(true);
+  }
+  function editSeveral(item: Assignment) {
+    resetAssignment();
+    setAssignmentMessage("");
+    setBatchAssignment(item);
   }
   function openNewRequirement(){setSection("staffing");setRequirementForm({id:"",outletId:"",shiftKey:"shift1",position:"*",minimum:"1"});setRequirementFormOpen(true);}
   function editRequirement(item:Requirement){setSection("staffing");setRequirementForm({id:item.id,outletId:item.outletId,shiftKey:item.shiftKey,position:item.position,minimum:String(item.minimum)});setRequirementFormOpen(true);}
@@ -125,7 +159,7 @@ export function RosterAdminPanel({ today }: { today: string }) {
       {(section === "schedule" || section === "staffing") && (
         <div className="section-toolbar roster-section-heading">
           <h3>{section === "schedule" ? "Jadwal" : "Kebutuhan staf"}</h3>
-          {section === "schedule" && !assignmentFormOpen && <button className="primary-button" type="button" onClick={openNewAssignment}>Tambah jadwal</button>}
+          {section === "schedule" && !assignmentFormOpen && !batchAssignment && <button className="primary-button" type="button" onClick={openNewAssignment}>Tambah jadwal</button>}
           {section === "staffing" && !requirementFormOpen && <button className="primary-button" type="button" onClick={openNewRequirement}>Tambah aturan</button>}
         </div>
       )}
@@ -141,6 +175,11 @@ export function RosterAdminPanel({ today }: { today: string }) {
         <AdminMetric label="Menunggu persetujuan" value={data?.pendingSwapCount ?? 0} icon="refresh" />
       </div>
     </AdminOverview>
+    {batchAssignment && <div hidden={section !== "schedule"}>
+      <RosterBatchEditor key={batchAssignment.id} today={today} target={batchAssignment}
+        options={shiftOptions(outlets.find((outlet) => outlet.id === batchAssignment.outletId))}
+        loadDays={loadSavedDays} onSave={saveBatchAssignment} onCancel={() => setBatchAssignment(null)} />
+    </div>}
     {section==="schedule"?<>
       {assignmentMessage && <p className="roster-card" role="status">{assignmentMessage}</p>}
       {assignmentFormOpen?<form ref={assignmentFormRef} className="roster-card form-grid roster-edit-form" onSubmit={saveAssignment}><h3 tabIndex={-1}>{editingAssignment?"Ubah jadwal":"Tambah jadwal"}</h3>
@@ -157,11 +196,7 @@ export function RosterAdminPanel({ today }: { today: string }) {
         </>}
         {editingAssignment
           ? <label>Tanggal kerja<input required type="date" value={editingWorkDate} onChange={(e)=>setEditingWorkDate(e.target.value)}/></label>
-          : <RosterDatePicker today={today} days={assignmentDays} onChange={setAssignmentDays} options={{
-            shift1: { label: selectedOutlet?.shift_1_name || "Shift 1", hours: selectedOutlet && `${selectedOutlet.shift_1_start}–${selectedOutlet.shift_1_end}` },
-            shift2: { label: selectedOutlet?.shift_2_name || "Shift 2", hours: selectedOutlet && `${selectedOutlet.shift_2_start}–${selectedOutlet.shift_2_end}` },
-            off: { label: "Libur" },
-          }} />}
+          : <RosterDatePicker today={today} days={assignmentDays} onPick={pickAssignmentDay} options={shiftOptions(selectedOutlet)} />}
         <label className="roster-span">Alasan<input required value={assignmentForm.reason} maxLength={500} onChange={(e)=>setAssignmentForm((current)=>({...current,reason:e.target.value}))} placeholder={assignmentForm.kind==="off"?"Alasan libur terjadwal":"Penugasan lintas outlet, rotasi, atau perubahan"}/></label>
         {assignmentError && <p className="form-error roster-span" role="alert">{assignmentError}</p>}
         <div className="button-row roster-span"><button className="primary-button" disabled={saving || !(editingAssignment ? editingWorkDate : assignmentDays.length)} type="submit">Simpan jadwal</button><button className="ghost-button" disabled={saving} type="button" onClick={resetAssignment}>Batal</button></div>
@@ -179,8 +214,9 @@ export function RosterAdminPanel({ today }: { today: string }) {
                 </span></td>
                 <td>{item.reason}</td>
                 <td className="table-action"><div className="roster-actions">
-                  <button className="ghost-button" type="button" onClick={() => editAssignment(item)}>Ubah</button>
-                  <button className="ghost-button" type="button" onClick={() => {
+                  <button className="ghost-button" type="button" disabled={saving || Boolean(batchAssignment)} onClick={() => editAssignment(item)}>Ubah</button>
+                  <button className="ghost-button" type="button" disabled={saving || Boolean(batchAssignment)} onClick={() => editSeveral(item)}>Ubah beberapa tanggal</button>
+                  <button className="ghost-button" type="button" disabled={saving || Boolean(batchAssignment)} onClick={() => {
                     const reason = window.prompt("Alasan penghapusan jadwal:");
                     if (reason) void submit({action: "assignment.delete", id: item.id, reason});
                   }}>Hapus</button>

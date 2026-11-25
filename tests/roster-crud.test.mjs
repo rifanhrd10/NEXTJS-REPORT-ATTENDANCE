@@ -96,6 +96,45 @@ test("roster assignment, staffing requirement, and shift swap CRUD", async (t) =
     assert.deepEqual(employeeRead.assignments.map(snapshot), expected);
   });
 
+  await t.test("saved dates change atomically, using final overnight intervals and rejecting stale versions", async () => {
+    const path = "/api/operations/roster";
+    const range = `${path}?from=2040-09-01&to=2040-09-05`;
+    const night = await createAssignment({ workDate: "2040-09-02", start: "23:00", end: "10:00" });
+    const dayOff = await createAssignment({ workDate: "2040-09-03", kind: "off", start: "00:00", end: "00:00" });
+    const unchanged = await createAssignment({ workDate: "2040-09-04" });
+    const anotherOutlet = await createAssignment({ workDate: "2040-09-05", outletId: outlets[1].id });
+    const calendar = `${range}&employeeId=${night.employeeId}&outletId=${night.outletId}`;
+    const { days } = await api(calendar, { cookie: managerCookies[0] });
+    const details = ({ id, slot, start, end }) => [id, slot, start, end];
+    assert.deepEqual(days.map(details), [
+      [night.id, "shift1", "23:00", "10:00"], [dayOff.id, "off", "00:00", "00:00"], [unchanged.id, "shift1", "08:00", "16:00"],
+    ]);
+    await expectProblem(calendar, { cookie: managerCookies[1] }, 403, "OUTLET_FORBIDDEN");
+    const update = ({ id, version }, slot) => ({ id, version, slot });
+    const body = { action: "assignment.update-many", employeeId: night.employeeId, outletId: night.outletId, reason: "Rotasi tersimpan" };
+    const send = (updates) => ({ cookie: managerCookies[0], body: { ...body, updates } });
+    await expectProblem(path, send([update(anotherOutlet, "off")]), 409, "ROSTER_STALE");
+    await expectProblem(path, send([update(unchanged, "off"), update(dayOff, "shift1")]), 409, "SHIFT_OVERLAP");
+    const afterConflict = await api(range, { cookie: adminCookie });
+    assert.deepEqual(afterConflict.assignments.map(({ id, kind, version }) => [id, kind, version]), [
+      [night.id, "work", 1], [dayOff.id, "off", 1], [unchanged.id, "work", 1], [anotherOutlet.id, "work", 1],
+    ]);
+    assert.ok(afterConflict.history.every((item) => item.action === "created"));
+
+    const result = await api(path, send([update(dayOff, "shift1"), update(night, "off")]));
+    assert.equal(result.updated, 2);
+    await expectProblem(path, send([update(unchanged, "shift2"), update(night, "shift2")]), 409, "ROSTER_STALE");
+    const after = await api(range, { cookie: adminCookie });
+    assert.deepEqual(after.assignments.map(({ id, kind, start, end, version }) => [id, kind, start, end, version]), [
+      [night.id, "off", "00:00", "00:00", 2], [dayOff.id, "work", "08:00", "16:00", 2],
+      [unchanged.id, "work", "08:00", "16:00", 1], [anotherOutlet.id, "work", "08:00", "16:00", 1],
+    ]);
+    const history = after.history.filter((item) => item.action === "updated").sort((a, b) => a.work_date.localeCompare(b.work_date));
+    assert.deepEqual(history.map((item) => [item.assignment_id, JSON.parse(item.before_json).kind, JSON.parse(item.after_json).kind]), [
+      [night.id, "work", "off"], [dayOff.id, "off", "work"],
+    ]);
+  });
+
   await t.test("editing without hour overrides preserves the old snapshot until the shift changes", async () => {
     const old = await createAssignment({ workDate: "2040-02-16", start: "08:30", end: "16:30" });
     const path = "/api/operations/roster";
@@ -236,6 +275,13 @@ test("roster assignment, staffing requirement, and shift swap CRUD", async (t) =
     await expectProblem("/api/operations/roster", {
       cookie: adminCookie,
       body: assignmentPayload({ id: pair.first.id, workDate: "2041-01-10", reason: "Tidak boleh berubah saat swap" }),
+    }, 409, "SWAP_PENDING");
+    const { id, version, workDate, employeeId, outletId } = pair.first;
+    const { days } = await api(`/api/operations/roster?from=${workDate}&to=${workDate}&employeeId=${employeeId}&outletId=${outletId}`, { cookie: adminCookie });
+    assert.match(days[0].blockedReason, /Pertukaran shift/);
+    await expectProblem("/api/operations/roster", {
+      cookie: adminCookie,
+      body: { action: "assignment.update-many", employeeId, outletId, updates: [{ id, version, slot: "off" }], reason: "Uji perlindungan edit massal" },
     }, 409, "SWAP_PENDING");
     await expectProblem("/api/operations/roster", {
       cookie: adminCookie,

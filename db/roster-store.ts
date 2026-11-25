@@ -1,5 +1,5 @@
 import { ApiProblem } from "../app/api/_lib/http";
-import { MAX_ROSTER_PLAN_DAYS, type RosterPlanDay } from "../app/operations/roster-plan";
+import { MAX_ROSTER_PLAN_DAYS, type RosterDayUpdate, type RosterPlanDay, type RosterSlot, type SavedRosterDay } from "../app/operations/roster-plan";
 import { shiftInterval } from "../app/operations/time";
 import type { AdminPrincipal } from "./auth-store";
 import { getD1, type D1DatabaseLike, type D1PreparedStatementLike } from "./runtime";
@@ -317,6 +317,45 @@ export async function listRosterAssignmentDetails(from: string, to: string, outl
   const { results = [] } = await statement.all<AssignmentRow>(); return results.map(assignment);
 }
 
+const rosterEditBlockMessages = {
+  PAYROLL_LOCKED: "Payroll terkunci",
+  ATTENDANCE_EXISTS: "Absensi sudah tercatat",
+  SWAP_PENDING: "Pertukaran shift sedang diproses",
+};
+type RosterEditBlock = keyof typeof rosterEditBlockMessages;
+type EditableAssignmentRow = AssignmentRow & { blocked: RosterEditBlock | null };
+
+function activeRosterSwap(row: string) {
+  return `EXISTS(SELECT 1 FROM shift_swap_requests s WHERE s.status IN ('pending_counterpart','accepted')
+    AND (s.requester_assignment_id=${row}.id OR s.counterpart_assignment_id=${row}.id))`;
+}
+
+async function rosterEditBlock(db: D1DatabaseLike) {
+  const payroll = await tableExists(db, "payroll_employee_lock_days")
+    ? `WHEN EXISTS(SELECT 1 FROM payroll_employee_lock_days l WHERE l.employee_id=r.employee_id AND l.work_date=r.work_date) THEN 'PAYROLL_LOCKED'`
+    : "";
+  return `CASE ${payroll}
+    WHEN EXISTS(SELECT 1 FROM attendance_records a WHERE a.employee_id=r.employee_id AND a.work_date=r.work_date AND a.source='mobile' AND a.deleted=0) THEN 'ATTENDANCE_EXISTS'
+    WHEN ${activeRosterSwap("r")} THEN 'SWAP_PENDING' END`;
+}
+
+function assignmentSlot(row: AssignmentRow): RosterSlot {
+  return row.kind === "off" ? "off" : row.shift_key;
+}
+
+export async function listSavedRosterDays(from: string, to: string, employeeId: string, outletId: string): Promise<SavedRosterDay[]> {
+  validRange(from, to);
+  await ensureRosterSchema();
+  const db = await getD1();
+  const { results = [] } = await db.prepare(`SELECT r.*, ${await rosterEditBlock(db)} AS blocked
+    FROM roster_assignments r WHERE r.employee_id=? AND r.outlet_id=? AND r.work_date BETWEEN ? AND ? ORDER BY r.work_date`)
+    .bind(employeeId, outletId, from, to).all<EditableAssignmentRow>();
+  return results.map((row) => ({
+    id: row.id, version: row.version, workDate: row.work_date, slot: assignmentSlot(row),
+    start: row.start, end: row.end, blockedReason: row.blocked ? rosterEditBlockMessages[row.blocked] : null,
+  }));
+}
+
 async function absenceSet(db: D1DatabaseLike, from: string, to: string) {
   if (!(await tableExists(db, "workforce_absences"))) return new Set<string>();
   const { results = [] } = await db.prepare("SELECT employee_id,work_date FROM workforce_absences WHERE work_date BETWEEN ? AND ?")
@@ -424,6 +463,10 @@ async function loadAssignmentTarget(admin: AdminPrincipal, input: AssignmentCont
   return { db, outlet, reason };
 }
 
+function shiftSelection(slot: RosterSlot): ShiftSelection {
+  return slot === "off" ? { shiftKey: "shift1", kind: "off" } : { shiftKey: slot, kind: "work" };
+}
+
 function outletHours(outlet: AssignmentOutlet, input: ShiftSelection) {
   if (input.kind === "off") return { start: "00:00", end: "00:00" };
   return input.shiftKey === "shift1"
@@ -446,7 +489,7 @@ export async function createRosterAssignments(admin: AdminPrincipal, input: Assi
   await ensureRosterIntegrityGuards(db);
 
   const assignments = days.map(({ workDate, slot }): RosterAssignment => {
-    const selection: ShiftSelection = slot === "off" ? { shiftKey: "shift1", kind: "off" } : { shiftKey: slot, kind: "work" };
+    const selection = shiftSelection(slot);
     const { start, end } = outletHours(outlet, selection);
     checkShiftHours(start, end);
     return { id: crypto.randomUUID(), employeeId: input.employeeId, outletId: input.outletId, workDate, ...selection, start, end };
@@ -467,6 +510,57 @@ export async function createRosterAssignments(admin: AdminPrincipal, input: Assi
       FROM json_each(?)`).bind(input.employeeId,reason,admin.id,rows),
   ]);
   return assignments;
+}
+
+export async function updateRosterAssignments(admin: AdminPrincipal, input: AssignmentContext & { updates: RosterDayUpdate[] }) {
+  const { updates } = input;
+  if (updates.length < 1 || updates.length > MAX_ROSTER_PLAN_DAYS || new Set(updates.map(({ id }) => id)).size !== updates.length) {
+    throw new ApiProblem(422, "INVALID_DATES", `Pilih 1–${MAX_ROSTER_PLAN_DAYS} jadwal berbeda.`);
+  }
+  const { db, outlet, reason } = await loadAssignmentTarget(admin, input);
+  await ensureRosterPayrollGuards(db);
+  await ensureRosterIntegrityGuards(db);
+  const { results: current = [] } = await db.prepare(`SELECT r.*, ${await rosterEditBlock(db)} AS blocked
+    FROM roster_assignments r JOIN json_each(?) p ON r.id=p.value->>'$.id'
+    WHERE r.employee_id=? AND r.outlet_id=?`).bind(JSON.stringify(updates), input.employeeId, input.outletId).all<EditableAssignmentRow>();
+  const byId = new Map(current.map((row) => [row.id, row]));
+  const stale = () => new ApiProblem(409, "ROSTER_STALE", "Jadwal telah berubah. Tutup formulir dan buka kembali untuk memuat jadwal terbaru.");
+  const plan = JSON.stringify(updates.map(({ id, version, slot }) => {
+    const row = byId.get(id);
+    if (!row || row.version !== version) throw stale();
+    if (row.blocked) throw new ApiProblem(409, row.blocked, `${row.work_date}: ${rosterEditBlockMessages[row.blocked]}.`);
+    if (assignmentSlot(row) === slot) throw new ApiProblem(422, "ROSTER_UNCHANGED", "Pilih shift atau status libur yang berbeda dari jadwal tersimpan.");
+    const selection = shiftSelection(slot);
+    const { start, end } = outletHours(outlet, selection);
+    checkShiftHours(start, end);
+    return {
+      id, version, historyId: crypto.randomUUID(), before: assignment(row),
+      after: { ...publicAssignment(row), ...selection, start, end },
+      interval: shiftInterval(row.work_date, start, end, outlet.timezone),
+    };
+  }));
+  const count = updates.length;
+  // Clear old work intervals only if every version still matches and none acquired an active swap.
+  // Final intervals are then checked against each other and untouched rows by the existing overlap trigger.
+  const [staged] = await rosterMutationBatch(db, [
+    db.prepare(`WITH plan AS (SELECT value->>'$.id' AS id, value->>'$.version' AS version FROM json_each(?))
+      UPDATE roster_assignments SET kind='off' WHERE id IN (SELECT id FROM plan)
+      AND NOT EXISTS(
+        SELECT 1 FROM plan p LEFT JOIN roster_assignments r ON r.id=p.id AND r.version=p.version
+        WHERE r.id IS NULL OR ${activeRosterSwap("r")}
+      )`).bind(plan),
+    db.prepare(`UPDATE roster_assignments AS r SET
+      shift_key=p.value->>'$.after.shiftKey', kind=p.value->>'$.after.kind',
+      start=p.value->>'$.after.start', end=p.value->>'$.after.end',
+      start_at=p.value->>'$.interval.start', end_at=p.value->>'$.interval.end',
+      reason=?, actor_admin_id=?, version=r.version+1, updated_at=CURRENT_TIMESTAMP
+      FROM json_each(?) p WHERE r.id=p.value->>'$.id' AND changes()=?`).bind(reason, admin.id, plan, count),
+    db.prepare(`INSERT INTO roster_change_history(id,assignment_id,employee_id,work_date,action,before_json,after_json,reason,actor_type,actor_id)
+      SELECT value->>'$.historyId',value->>'$.id',?,value->>'$.after.workDate','updated',value->'$.before',value->'$.after',?,'admin',?
+      FROM json_each(?) WHERE changes()=?`).bind(input.employeeId, reason, admin.id, plan, count),
+  ]);
+  if (changed(staged) !== count) throw stale();
+  return count;
 }
 
 export async function saveRosterAssignment(admin: AdminPrincipal, input: AssignmentTarget & { id?: string; workDate: string; start?: string; end?: string }) {

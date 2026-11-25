@@ -183,7 +183,7 @@ paths:
         "401": { $ref: "#/components/responses/Error" }
   /api/operations/monitor:
     get:
-      description: Outlet-scoped calendar rows, safe filter options, and generation time. Maximum 63 days.
+      description: Outlet-scoped calendar rows and generation time. Employee options include only active employees; outlet metadata includes an active flag so historical outlets remain in the recap but not in the filter. Maximum 63 days.
       parameters:
         - { name: from, in: query, required: true, schema: { type: string, format: date } }
         - { name: to, in: query, required: true, schema: { type: string, format: date } }

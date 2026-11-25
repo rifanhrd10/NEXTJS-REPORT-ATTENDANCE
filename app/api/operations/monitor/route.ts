@@ -47,8 +47,8 @@ export async function GET(request: Request) {
     const rows = buildMonitorRows({employees, outlets, assignments, absences, records, now: Date.parse(generatedAt)})
       .filter((row) => !requestedEmployee || row.employeeId === requestedEmployee);
     return apiJson({ok: true, from, to, generatedAt, rows,
-      outlets: outlets.map(({id, name}) => ({id, name})),
-      employees: employees.map(({id, name}) => ({id, name})),
+      outlets: outlets.map(({id, name, status}) => ({id, name, active: status === "Aktif"})),
+      employees: employees.filter(({status}) => status === "Aktif").map(({id, name}) => ({id, name})),
     }, {requestId: id});
   } catch (error) { return handleApiError(error, id); }
 }

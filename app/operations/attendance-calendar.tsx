@@ -72,6 +72,9 @@ export function AttendanceCalendar({ initialDate, initialOutletId = "", initialA
   }
   const queryKey = new URLSearchParams({ from, to, ...(outletId ? { outletId } : {}), ...(employeeId ? { employeeId } : {}) }).toString();
   const data = loaded?.key === queryKey ? loaded.data : null;
+  // Retain the last successful options while a new period or selection loads.
+  const filterOutlets = loaded?.data.outlets;
+  const activeOutlets = useMemo(() => filterOutlets?.filter((outlet) => outlet.active), [filterOutlets]);
   const today = data ? dateInZone(new Date(data.generatedAt), "Asia/Jakarta") : initialDate;
   const error = failure?.key === queryKey ? failure.message : "";
   const loading = !data && !error;
@@ -87,7 +90,17 @@ export function AttendanceCalendar({ initialDate, initialOutletId = "", initialA
         const response = await fetch(`/api/operations/monitor?${queryKey}`, {cache: "no-store", credentials: "include", signal: controller.signal});
         const result = await response.json();
         if (!response.ok) throw new Error(result.error ?? "Monitoring gagal dimuat.");
-        if (!disposed) { setLoaded({key: queryKey, data: result}); setFailure(null); }
+        if (!disposed) {
+          const next: MonitorData = result;
+          setLoaded({key: queryKey, data: next});
+          setFailure(null);
+          if (outletId && !next.outlets.some((outlet) => outlet.id === outletId && outlet.active)) {
+            setOutletId("");
+            setEmployeeId("");
+          } else if (employeeId && !next.employees.some((employee) => employee.id === employeeId)) {
+            setEmployeeId("");
+          }
+        }
       } catch (failure) {
         if (!disposed) setFailure({key: queryKey, message: failure instanceof Error ? failure.message : "Monitoring gagal dimuat."});
       } finally { inFlight = false; }
@@ -97,7 +110,7 @@ export function AttendanceCalendar({ initialDate, initialOutletId = "", initialA
     const timer = window.setInterval(onVisible, 30000);
     document.addEventListener("visibilitychange", onVisible);
     return () => {disposed = true; controller.abort(); window.clearInterval(timer); document.removeEventListener("visibilitychange", onVisible);};
-  }, [viewportReady, queryKey, refresh]);
+  }, [viewportReady, queryKey, refresh, outletId, employeeId]);
   const rows = useMemo(() => (data?.rows ?? []).filter((row) =>
     row.date >= range.from && row.date <= range.to && (!status || row.status === status)
   ), [data, range, status]);
@@ -159,8 +172,8 @@ export function AttendanceCalendar({ initialDate, initialOutletId = "", initialA
         Filter{activeFilterCount ? ` (${activeFilterCount})` : ""}<UiIcon name="chevron-down" size={16}/>
       </button>
       <div className="calendar-filter-grid" id={filterId} role="group" aria-label="Filter kalender">
-        <label>Outlet<select value={outletId} onChange={(event) => {setOutletId(event.target.value); setEmployeeId("");}}><option value="">Semua outlet dalam akses</option>{data?.outlets.map((outlet) => <option key={outlet.id} value={outlet.id}>{outlet.name}</option>)}</select></label>
-        <label>Karyawan<select value={employeeId} onChange={(event) => setEmployeeId(event.target.value)}><option value="">Semua karyawan</option>{data?.employees.map((employee) => <option key={employee.id} value={employee.id}>{employee.name}</option>)}</select></label>
+        <label>Outlet<select value={outletId} onChange={(event) => {setOutletId(event.target.value); setEmployeeId("");}}><option value="">Semua outlet dalam akses</option>{activeOutlets?.map((outlet) => <option key={outlet.id} value={outlet.id}>{outlet.name}</option>)}</select></label>
+        <label>Karyawan<select value={employeeId} onChange={(event) => setEmployeeId(event.target.value)}><option value="">Semua karyawan</option>{loaded?.data.employees.map((employee) => <option key={employee.id} value={employee.id}>{employee.name}</option>)}</select></label>
         <label>Status<select value={status} onChange={(event) => setStatus(event.target.value as MonitorStatus | "")}><option value="">Semua status</option>{Object.entries(MONITOR_STATUS).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label>
         <label>Tanggal<input type="date" value={anchor} onChange={(event) => {if (event.target.value) {setAnchor(event.target.value); setSelectedDate(event.target.value);}}} /></label>
       </div>

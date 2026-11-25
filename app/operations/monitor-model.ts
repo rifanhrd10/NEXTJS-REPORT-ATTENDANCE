@@ -15,7 +15,7 @@ export type MonitorRow = {
 };
 export type MonitorData = {
   ok: boolean; from: string; to: string; generatedAt: string; rows: MonitorRow[];
-  outlets: Array<{id: string; name: string}>; employees: Array<{id: string; name: string}>;
+  outlets: Array<{id: string; name: string; active: boolean}>; employees: Array<{id: string; name: string}>;
 };
 
 export function buildMonitorRows(input: {

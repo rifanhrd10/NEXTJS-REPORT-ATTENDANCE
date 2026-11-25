@@ -60,30 +60,40 @@ async function createSwap(pair, reason) {
 }
 
 test("roster assignment, staffing requirement, and shift swap CRUD", async (t) => {
-  await t.test("multi-date assignment uses outlet hours and never partially writes on conflict", async () => {
+  await t.test("mixed shifts and off days use outlet hours and save without partial writes", async () => {
     const path = "/api/operations/roster";
     const range = `${path}?from=2040-02-01&to=2040-02-12`;
     const body = {
       action: "assignment.create-many",
-      employeeId: employees[0].id, outletId: outlets[0].id, shiftKey: "shift2",
-      kind: "work", reason: "Rencana shift sore", start: "00:01", end: "00:02",
-      workDates: ["2040-02-02", "2040-02-06", "2040-02-12"],
+      employeeId: employees[0].id, outletId: outlets[0].id,
+      reason: "Rencana rotasi kerja", start: "00:01", end: "00:02",
+      days: [
+        { workDate: "2040-02-02", slot: "shift1" },
+        { workDate: "2040-02-06", slot: "off" },
+        { workDate: "2040-02-12", slot: "shift2" },
+      ],
     };
     await expectProblem(path, { cookie: managerCookies[1], body }, 403, "OUTLET_FORBIDDEN");
-    await expectProblem(path, { cookie: adminCookie, body: { ...body, workDates: ["2040-02-30"] } }, 422, "INVALID_DATE");
+    await expectProblem(path, { cookie: adminCookie, body: { ...body, days: [{ workDate: "2040-02-30", slot: "shift1" }] } }, 422, "INVALID_DATE");
+    await expectProblem(path, { cookie: adminCookie, body: { ...body, days: [...body.days, { ...body.days[0], slot: "off" }] } }, 422, "INVALID_DATES");
     const created = await api(path, { cookie: adminCookie, body }, 201);
-    assert.deepEqual(created.assignments.map(({ workDate, start, end }) => [workDate, start, end]),
-      body.workDates.map(date => [date, "16:00", "23:00"]));
+    const expected = [
+      ["2040-02-02", "work", "08:00", "16:00"],
+      ["2040-02-06", "off", "00:00", "00:00"],
+      ["2040-02-12", "work", "16:00", "23:00"],
+    ];
+    const snapshot = ({ workDate, kind, start, end }) => [workDate, kind, start, end];
+    assert.deepEqual(created.assignments.map(snapshot), expected);
 
     await expectProblem(path, { cookie: adminCookie, body: {
-      ...body, kind: "off", workDates: ["2040-02-01", body.workDates[1]], reason: "Rencana libur",
+      ...body, days: [{ workDate: "2040-02-01", slot: "shift2" }, body.days[1]], reason: "Rencana libur",
     } }, 409, "ROSTER_CONFLICT");
 
     const { assignments, history } = await api(range, { cookie: adminCookie });
     assert.deepEqual(assignments.map(item => item.id), created.assignments.map(item => item.id));
-    assert.deepEqual(history.map(item => item.work_date).sort(), body.workDates);
+    assert.deepEqual(history.map(item => item.work_date).sort(), body.days.map(day => day.workDate));
     const employeeRead = await api("/api/v1/mobile/roster?from=2040-02-01&to=2040-02-12", { headers: employeeAHeaders });
-    assert.deepEqual(employeeRead.assignments.map(item => item.workDate), body.workDates);
+    assert.deepEqual(employeeRead.assignments.map(snapshot), expected);
   });
 
   await t.test("editing without hour overrides preserves the old snapshot until the shift changes", async () => {

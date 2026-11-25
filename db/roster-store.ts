@@ -1,4 +1,5 @@
 import { ApiProblem } from "../app/api/_lib/http";
+import { MAX_ROSTER_PLAN_DAYS, type RosterPlanDay } from "../app/operations/roster-plan";
 import { shiftInterval } from "../app/operations/time";
 import type { AdminPrincipal } from "./auth-store";
 import { getD1, type D1DatabaseLike, type D1PreparedStatementLike } from "./runtime";
@@ -397,14 +398,16 @@ async function assertNoOverlap(db: D1DatabaseLike, employeeId: string, startAt: 
     throw new ApiProblem(409, "SHIFT_OVERLAP", "Jadwal bertumpang tindih dengan shift lain, termasuk shift lintas malam dan zona waktu berbeda.");
   }
 }
-type AssignmentTarget = Pick<RosterAssignment, "employeeId" | "outletId" | "shiftKey" | "kind"> & { reason: string };
+type AssignmentContext = Pick<RosterAssignment, "employeeId" | "outletId"> & { reason: string };
+type ShiftSelection = Pick<RosterAssignment, "shiftKey" | "kind">;
+type AssignmentTarget = AssignmentContext & ShiftSelection;
 type AssignmentOutlet = {
   timezone: string;
   shift_1_start: string; shift_1_end: string;
   shift_2_start: string; shift_2_end: string;
 };
 
-async function loadAssignmentTarget(admin: AdminPrincipal, input: AssignmentTarget) {
+async function loadAssignmentTarget(admin: AdminPrincipal, input: AssignmentContext) {
   const reason = input.reason.trim();
   if (!reason) throw new ApiProblem(422, "REASON_REQUIRED", "Alasan perubahan wajib diisi.");
   if (!canAccess(admin, input.outletId)) throw new ApiProblem(403, "OUTLET_FORBIDDEN", "Outlet di luar cakupan admin.");
@@ -421,7 +424,7 @@ async function loadAssignmentTarget(admin: AdminPrincipal, input: AssignmentTarg
   return { db, outlet, reason };
 }
 
-function outletHours(outlet: AssignmentOutlet, input: AssignmentTarget) {
+function outletHours(outlet: AssignmentOutlet, input: ShiftSelection) {
   if (input.kind === "off") return { start: "00:00", end: "00:00" };
   return input.shiftKey === "shift1"
     ? { start: outlet.shift_1_start, end: outlet.shift_1_end }
@@ -432,33 +435,35 @@ function checkShiftHours(start: string, end: string) {
   if (!TIME.test(start) || !TIME.test(end)) throw new ApiProblem(422, "INVALID_TIME", "Jam shift harus HH:mm.");
 }
 
-export async function createRosterAssignments(admin: AdminPrincipal, input: AssignmentTarget & { workDates: string[] }) {
-  const workDates = input.workDates;
-  if (workDates.length < 1 || workDates.length > 31 || new Set(workDates).size !== workDates.length) {
-    throw new ApiProblem(422, "INVALID_DATES", "Pilih 1–31 tanggal kerja yang berbeda.");
+export async function createRosterAssignments(admin: AdminPrincipal, input: AssignmentContext & { days: RosterPlanDay[] }) {
+  const { days } = input;
+  if (days.length < 1 || days.length > MAX_ROSTER_PLAN_DAYS || new Set(days.map((day) => day.workDate)).size !== days.length) {
+    throw new ApiProblem(422, "INVALID_DATES", `Pilih 1–${MAX_ROSTER_PLAN_DAYS} tanggal berbeda. Satu tanggal hanya boleh memiliki satu shift atau libur.`);
   }
-  for (const workDate of workDates) validDate(workDate);
+  for (const { workDate } of days) validDate(workDate);
   const { db, outlet, reason } = await loadAssignmentTarget(admin, input);
-  const { start, end } = outletHours(outlet, input);
-  checkShiftHours(start, end);
   await ensureRosterPayrollGuards(db);
   await ensureRosterIntegrityGuards(db);
 
-  const assignments = workDates.map((workDate): RosterAssignment => ({
-    id: crypto.randomUUID(), employeeId: input.employeeId, outletId: input.outletId,
-    workDate, shiftKey: input.shiftKey, kind: input.kind, start, end,
-  }));
+  const assignments = days.map(({ workDate, slot }): RosterAssignment => {
+    const selection: ShiftSelection = slot === "off" ? { shiftKey: "shift1", kind: "off" } : { shiftKey: slot, kind: "work" };
+    const { start, end } = outletHours(outlet, selection);
+    checkShiftHours(start, end);
+    return { id: crypto.randomUUID(), employeeId: input.employeeId, outletId: input.outletId, workDate, ...selection, start, end };
+  });
   const rows = JSON.stringify(assignments.map((item) => ({
-    id: item.id, date: item.workDate, interval: shiftInterval(item.workDate, start, end, outlet.timezone),
+    interval: shiftInterval(item.workDate, item.start, item.end, outlet.timezone),
     historyId: crypto.randomUUID(), snapshot: item,
   })));
   // Both inserts are transactional. The roster triggers and unique index apply to every selected date.
   await rosterMutationBatch(db, [
     db.prepare(`INSERT INTO roster_assignments(id,employee_id,outlet_id,work_date,shift_key,kind,start,end,start_at,end_at,reason,actor_admin_id)
-      SELECT value->>'$.id',?,?,value->>'$.date',?,?,?,?,value->>'$.interval.start',value->>'$.interval.end',?,?
-      FROM json_each(?)`).bind(input.employeeId,input.outletId,input.shiftKey,input.kind,start,end,reason,admin.id,rows),
+      SELECT value->>'$.snapshot.id',?,?,value->>'$.snapshot.workDate',
+        value->>'$.snapshot.shiftKey',value->>'$.snapshot.kind',value->>'$.snapshot.start',value->>'$.snapshot.end',
+        value->>'$.interval.start',value->>'$.interval.end',?,? FROM json_each(?)`)
+      .bind(input.employeeId,input.outletId,reason,admin.id,rows),
     db.prepare(`INSERT INTO roster_change_history(id,assignment_id,employee_id,work_date,action,before_json,after_json,reason,actor_type,actor_id)
-      SELECT value->>'$.historyId',value->>'$.id',?,value->>'$.date','created',NULL,value->'$.snapshot',?,'admin',?
+      SELECT value->>'$.historyId',value->>'$.snapshot.id',?,value->>'$.snapshot.workDate','created',NULL,value->'$.snapshot',?,'admin',?
       FROM json_each(?)`).bind(input.employeeId,reason,admin.id,rows),
   ]);
   return assignments;

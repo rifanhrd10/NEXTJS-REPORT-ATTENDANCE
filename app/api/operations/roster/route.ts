@@ -1,5 +1,6 @@
 import { adminCanAccessOutlet, requireAdmin } from "../../_lib/admin-auth";
 import { apiJson, ApiProblem, handleApiError, readJsonBody, requestId, requireSameOrigin } from "../../_lib/http";
+import { isRosterSlot, MAX_ROSTER_PLAN_DAYS } from "../../../operations/roster-plan";
 import {
   createRosterAssignments,
   decideShiftSwap,
@@ -74,21 +75,24 @@ export async function POST(request: Request) {
     const body = await readJsonBody(request);
     const action = text(body, "action");
     if (action === "assignment.save" || action === "assignment.create-many") {
-      const kind = body.kind;
-      if (kind !== "work" && kind !== "off") throw new ApiProblem(422, "INVALID_FIELD", "kind tidak valid.");
-      const target = {
-        employeeId: text(body, "employeeId"), outletId: text(body, "outletId"),
-        shiftKey: shift(body.shiftKey), kind, reason: text(body, "reason"),
-      } as const;
+      const target = { employeeId: text(body, "employeeId"), outletId: text(body, "outletId"), reason: text(body, "reason") };
       if (action === "assignment.create-many") {
-        if (!Array.isArray(body.workDates) || !body.workDates.every((value) => typeof value === "string")) {
-          throw new ApiProblem(422, "INVALID_DATES", "Pilih tanggal kerja yang akan dibuat.");
+        if (!Array.isArray(body.days) || !body.days.length || body.days.length > MAX_ROSTER_PLAN_DAYS) {
+          throw new ApiProblem(422, "INVALID_DATES", `Pilih 1–${MAX_ROSTER_PLAN_DAYS} tanggal.`);
         }
-        const assignments = await createRosterAssignments(admin, { ...target, workDates: body.workDates });
+        const days = body.days.map((day) => {
+          if (!day || typeof day !== "object" || typeof day.workDate !== "string" || !isRosterSlot(day.slot)) {
+            throw new ApiProblem(422, "INVALID_DATES", "Setiap tanggal harus memiliki pilihan shift atau libur.");
+          }
+          return { workDate: day.workDate, slot: day.slot };
+        });
+        const assignments = await createRosterAssignments(admin, { ...target, days });
         return apiJson({ ok: true, assignments }, { status: 201, requestId: id });
       }
+      const kind = body.kind;
+      if (kind !== "work" && kind !== "off") throw new ApiProblem(422, "INVALID_FIELD", "kind tidak valid.");
       const assignment = await saveRosterAssignment(admin, {
-        ...target, ...(body.id ? { id: text(body, "id") } : {}),
+        ...target, shiftKey: shift(body.shiftKey), kind, ...(body.id ? { id: text(body, "id") } : {}),
         workDate: text(body, "workDate"),
         ...(body.start !== undefined || body.end !== undefined ? { start: text(body, "start"), end: text(body, "end") } : {}),
       });

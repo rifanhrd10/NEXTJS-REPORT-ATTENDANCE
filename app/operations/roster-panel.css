@@ -159,15 +159,31 @@
 .roster-edit-form input:disabled { color: var(--muted); background: var(--background); }
 .roster-date-picker { display: grid; gap: 10px; min-width: 0; max-width: 32rem; margin: 0; padding: 10px; border: 1px solid var(--line); border-radius: 10px; }
 .roster-date-picker legend { padding-inline: 4px; color: var(--muted); font-size: var(--ui-label-size); font-weight: 600; }
+.roster-plan-palette { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.roster-panel [data-slot="shift1"] { --roster-slot-bg: var(--primary-soft); --roster-slot-ink: var(--primary-dark); }
+.roster-panel [data-slot="shift2"] { --roster-slot-bg: var(--warning-soft); --roster-slot-ink: #805012; }
+.roster-panel [data-slot="off"] { --roster-slot-bg: #e8edf3; --roster-slot-ink: #40526a; }
+.roster-plan-choice,
+.roster-date-grid button[data-slot],
+.roster-date-selection button[data-slot],
+.roster-slot-badge {
+  border-color: color-mix(in srgb, var(--roster-slot-ink) 25%, transparent);
+  background: var(--roster-slot-bg);
+  color: var(--roster-slot-ink);
+}
+.roster-plan-choice { display: grid; align-content: center; justify-items: center; gap: 2px; min-width: 0; min-height: 52px; padding: 5px 3px; border-width: 1px; border-style: solid; border-radius: 8px; overflow-wrap: anywhere; font-size: .8125rem; }
+.roster-plan-choice small { color: inherit; font-size: .6875rem; font-variant-numeric: tabular-nums; }
+.roster-plan-choice[aria-pressed="true"] { box-shadow: inset 0 0 0 2px var(--roster-slot-ink); }
 .roster-date-navigation { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .roster-date-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 3px; text-align: center; }
 .roster-date-weekday { padding-block: 4px; color: var(--muted); font-size: .75rem; }
-.roster-date-grid button { min-height: 44px; border: 1px solid transparent; border-radius: 6px; font-size: .875rem; font-variant-numeric: tabular-nums; }
-.roster-date-grid button:hover { background: var(--background); }
+.roster-date-grid button { display: grid; place-content: center; gap: 1px; min-height: 44px; border: 1px solid transparent; border-radius: 6px; font-size: .875rem; font-variant-numeric: tabular-nums; }
+.roster-date-grid button:not([data-slot]):hover { background: var(--background); }
 .roster-date-grid button[aria-current="date"] { border-color: var(--primary); }
-.roster-date-grid button[aria-pressed="true"] { background: var(--primary); color: white; font-weight: 650; }
+.roster-date-grid button[data-slot] { font-weight: 650; }
+.roster-date-grid button small { color: inherit; font-size: .625rem; line-height: 1; }
+.roster-date-grid button:disabled { cursor: not-allowed; opacity: .5; }
 .roster-date-selection { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
-.roster-date-selection button { background: var(--primary-soft); color: var(--primary-dark); }
 
 .roster-card > p:not(.empty-state),
 .roster-help {

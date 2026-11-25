@@ -10,7 +10,7 @@ Mutasi jadwal ditolak pada periode payroll terkunci, hari yang sudah memiliki ab
 
 Semua endpoint memerlukan cookie sesi admin. Mutasi memerlukan origin yang sama. Outlet Manager hanya melihat dan mengubah outlet cakupannya; Super Admin dan HR Admin dapat melakukan penugasan lintas outlet.
 
-Di **Jadwal & Kebutuhan Staf → Tambah jadwal**, pilih karyawan, outlet tugas, dan shift. Jam mulai dan selesai tampil otomatis dari **Outlet & Shift** dan tidak bisa diubah dari form. Pilih satu atau beberapa tanggal langsung di kalender; pilihan tetap tersimpan saat berpindah bulan. Tanggal di antaranya tidak ikut dibuat. Untuk penugasan berbeda shift, simpan sebagai kelompok terpisah. Filter **Dari/Sampai** hanya mengatur isi daftar.
+Di **Jadwal & Kebutuhan Staf → Tambah jadwal**, pilih satu karyawan dan outlet tugas. Pilih jenis hari di atas kalender, lalu klik tanggal: **Shift 1** biru, **Shift 2** kuning, **Libur** abu-abu. Jam kedua shift tampil otomatis dari **Outlet & Shift** dan tidak bisa diedit di form ini. Satu tanggal hanya memiliki satu jenis; menerapkan jenis lain mengganti pilihan sebelumnya di draf, bukan menambah jadwal kedua. Pilihan dapat dihapus dari daftar tanggal terpilih dan tetap ada saat berpindah bulan. Simpan semua jenis sekaligus. Filter **Dari/Sampai** hanya mengatur isi daftar.
 
 ### `GET /api/operations/roster`
 
@@ -35,7 +35,7 @@ Query: `from=YYYY-MM-DD`, `to=YYYY-MM-DD`, dan `outletId` opsional. Response suk
 Body adalah object JSON dengan salah satu aksi:
 
 - `assignment.save`: `{action,id?,employeeId,outletId,workDate,shiftKey,kind,start?,end?,reason}`. Saat jam tidak dikirim, jadwal mengambil jam shift outlet; edit yang tidak mengubah outlet, shift, atau status kerja mempertahankan jam snapshot yang sudah tersimpan. `start` dan `end` opsional untuk kompatibilitas klien yang sudah ada.
-- `assignment.create-many`: `{action,employeeId,outletId,workDates,shiftKey,kind,reason}`. Kirim 1–31 tanggal berbeda. Server mengambil jam shift dari outlet dan menyimpan semua jadwal beserta riwayatnya dalam satu transaksi. Jika satu tanggal bentrok atau dilindungi, tidak ada jadwal dari kelompok itu yang disimpan.
+- `assignment.create-many`: `{action,employeeId,outletId,days:[{workDate,slot}],reason}`. Kirim 1–31 tanggal berbeda; `slot` adalah `shift1`, `shift2`, atau `off`. Server mengambil jam shift per tanggal dari outlet dan menyimpan semua jadwal beserta riwayatnya dalam satu transaksi. Jika satu tanggal bentrok atau dilindungi, tidak ada jadwal dari kelompok itu yang disimpan.
 - `assignment.delete`: `{action,id,reason}`.
 - `requirement.save`: `{action,id?,outletId,shiftKey,position,minimum}`. `id` kosong membuat aturan baru; `id` yang ada memperbarui aturan yang sama. Kombinasi outlet, shift, dan posisi harus unik.
 - `requirement.delete`: `{action,id}`.

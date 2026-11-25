@@ -5,6 +5,7 @@ import type { FormEvent } from "react";
 import { UiIcon } from "../ui-icon";
 import { AdminMetric, AdminOverview, AdminRefreshButton } from "./admin-overview";
 import { RosterDatePicker } from "./roster-date-picker";
+import type { RosterPlanDay } from "./roster-plan";
 import { formatDisplayDate } from "./time";
 import "./roster-panel.css";
 
@@ -41,7 +42,8 @@ export function RosterAdminPanel({ today }: { today: string }) {
   const [data,setData]=useState<AdminData|null>(null);const [loading,setLoading]=useState(true);const [error,setError]=useState("");const [saving,setSaving]=useState(false);
   const [section,setSection]=useState<AdminSection>("schedule");const [assignmentFormOpen,setAssignmentFormOpen]=useState(false);const [requirementFormOpen,setRequirementFormOpen]=useState(false);
   const [assignmentForm,setAssignmentForm]=useState(emptyAssignment);
-  const [assignmentDates,setAssignmentDates]=useState<string[]>([]);
+  const [assignmentDays,setAssignmentDays]=useState<RosterPlanDay[]>([]);
+  const [editingWorkDate,setEditingWorkDate]=useState("");
   const [editingAssignment,setEditingAssignment]=useState<Assignment|null>(null);
   const [assignmentError,setAssignmentError]=useState("");
   const [assignmentMessage,setAssignmentMessage]=useState("");
@@ -61,7 +63,8 @@ export function RosterAdminPanel({ today }: { today: string }) {
   const positions=useMemo(()=>["*",...new Set((data?.options.employees??[]).map((item)=>item.position).filter(Boolean))],[data]);
   function resetAssignment() {
     setAssignmentForm(emptyAssignment());
-    setAssignmentDates([]);
+    setAssignmentDays([]);
+    setEditingWorkDate("");
     setEditingAssignment(null);
     setAssignmentError("");
     setAssignmentFormOpen(false);
@@ -70,17 +73,18 @@ export function RosterAdminPanel({ today }: { today: string }) {
   async function submit(payload:Record<string,unknown>,onSuccess?:()=>void){setSaving(true);setError("");try{await adminPost(payload);await load();onSuccess?.();}catch(reason){setError(reason instanceof Error?reason.message:"Perubahan gagal disimpan.");}finally{setSaving(false);}}
   async function saveAssignment(event: FormEvent) {
     event.preventDefault();
-    if (saving || !assignmentDates.length) return;
+    if (saving || !(editingAssignment ? editingWorkDate : assignmentDays.length)) return;
     setSaving(true);
     setAssignmentError("");
     setAssignmentMessage("");
     try {
       if (editingAssignment) {
-        await adminPost({action:"assignment.save", ...assignmentForm, id:editingAssignment.id, workDate:assignmentDates[0]});
+        await adminPost({action:"assignment.save", ...assignmentForm, id:editingAssignment.id, workDate:editingWorkDate});
       } else {
-        await adminPost({action:"assignment.create-many", ...assignmentForm, workDates:assignmentDates});
+        const { employeeId, outletId, reason } = assignmentForm;
+        await adminPost({action:"assignment.create-many", employeeId, outletId, reason, days:assignmentDays});
       }
-      setAssignmentMessage(editingAssignment ? "Jadwal diperbarui." : `Jadwal disimpan untuk ${assignmentDates.length} tanggal.`);
+      setAssignmentMessage(editingAssignment ? "Jadwal diperbarui." : `Jadwal disimpan untuk ${assignmentDays.length} tanggal.`);
       resetAssignment();
       await load();
     } catch (reason) {
@@ -99,7 +103,7 @@ export function RosterAdminPanel({ today }: { today: string }) {
   function editAssignment(item: Assignment) {
     setSection("schedule");
     setAssignmentForm({employeeId:item.employeeId,outletId:item.outletId,shiftKey:item.shiftKey,kind:item.kind,reason:item.reason});
-    setAssignmentDates([item.workDate]);
+    setEditingWorkDate(item.workDate);
     setEditingAssignment(item);
     setAssignmentError("");
     setAssignmentMessage("");
@@ -142,8 +146,8 @@ export function RosterAdminPanel({ today }: { today: string }) {
       {assignmentFormOpen?<form ref={assignmentFormRef} className="roster-card form-grid roster-edit-form" onSubmit={saveAssignment}><h3 tabIndex={-1}>{editingAssignment?"Ubah jadwal":"Tambah jadwal"}</h3>
         <label>Karyawan<select required value={assignmentForm.employeeId} onChange={(e)=>setAssignmentForm((current)=>({...current,employeeId:e.target.value}))}><option value="">Pilih karyawan</option>{employees.map((item)=><option key={item.id} value={item.id}>{item.name} · {item.position}</option>)}</select></label>
         <label>Outlet tugas<select required value={assignmentForm.outletId} onChange={(e)=>setAssignmentForm((current)=>({...current,outletId:e.target.value}))}><option value="">Pilih outlet</option>{outlets.map((item)=><option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
-        <label>Status<select value={assignmentForm.kind} onChange={(e)=>setAssignmentForm((current)=>({...current,kind:e.target.value as "work"|"off"}))}><option value="work">Masuk kerja</option><option value="off">Libur terjadwal</option></select></label>
-        {assignmentForm.kind === "work" && <>
+        {editingAssignment && <label>Status<select value={assignmentForm.kind} onChange={(e)=>setAssignmentForm((current)=>({...current,kind:e.target.value as Assignment["kind"]}))}><option value="work">Masuk kerja</option><option value="off">Libur terjadwal</option></select></label>}
+        {editingAssignment && assignmentForm.kind === "work" && <>
           <label>Shift<select value={assignmentForm.shiftKey} onChange={(e)=>setAssignmentForm((current)=>({...current,shiftKey:e.target.value as Assignment["shiftKey"]}))}>
             <option value="shift1">{selectedOutlet?.shift_1_name || "Shift 1"}</option>
             <option value="shift2">{selectedOutlet?.shift_2_name || "Shift 2"}</option>
@@ -152,11 +156,15 @@ export function RosterAdminPanel({ today }: { today: string }) {
           <label>Selesai<input type="time" value={shiftHours.end} disabled /></label>
         </>}
         {editingAssignment
-          ? <label>Tanggal kerja<input required type="date" value={assignmentDates[0] ?? ""} onChange={(e)=>setAssignmentDates(e.target.value ? [e.target.value] : [])}/></label>
-          : <RosterDatePicker today={today} dates={assignmentDates} onChange={setAssignmentDates} />}
+          ? <label>Tanggal kerja<input required type="date" value={editingWorkDate} onChange={(e)=>setEditingWorkDate(e.target.value)}/></label>
+          : <RosterDatePicker today={today} days={assignmentDays} onChange={setAssignmentDays} options={{
+            shift1: { label: selectedOutlet?.shift_1_name || "Shift 1", hours: selectedOutlet && `${selectedOutlet.shift_1_start}–${selectedOutlet.shift_1_end}` },
+            shift2: { label: selectedOutlet?.shift_2_name || "Shift 2", hours: selectedOutlet && `${selectedOutlet.shift_2_start}–${selectedOutlet.shift_2_end}` },
+            off: { label: "Libur" },
+          }} />}
         <label className="roster-span">Alasan<input required value={assignmentForm.reason} maxLength={500} onChange={(e)=>setAssignmentForm((current)=>({...current,reason:e.target.value}))} placeholder={assignmentForm.kind==="off"?"Alasan libur terjadwal":"Penugasan lintas outlet, rotasi, atau perubahan"}/></label>
         {assignmentError && <p className="form-error roster-span" role="alert">{assignmentError}</p>}
-        <div className="button-row roster-span"><button className="primary-button" disabled={saving || !assignmentDates.length} type="submit">Simpan jadwal</button><button className="ghost-button" disabled={saving} type="button" onClick={resetAssignment}>Batal</button></div>
+        <div className="button-row roster-span"><button className="primary-button" disabled={saving || !(editingAssignment ? editingWorkDate : assignmentDays.length)} type="submit">Simpan jadwal</button><button className="ghost-button" disabled={saving} type="button" onClick={resetAssignment}>Batal</button></div>
       </form>:null}
       <div className="roster-card">{data?.assignments.length ? (
         <div className="table-wrap" role="region" aria-label="Daftar jadwal" tabIndex={0}>
@@ -166,7 +174,9 @@ export function RosterAdminPanel({ today }: { today: string }) {
               <tr key={item.id}>
                 <td><strong>{item.employeeName ?? item.employeeId}</strong><small><time dateTime={item.workDate}>{formatDisplayDate(item.workDate)}</time></small></td>
                 <td>{item.outletName ?? item.outletId}</td>
-                <td>{item.kind === "off" ? "Libur" : `${SHIFT_LABEL[item.shiftKey]} · ${item.start}–${item.end}`}</td>
+                <td><span className="badge roster-slot-badge" data-slot={item.kind === "off" ? "off" : item.shiftKey}>
+                  {item.kind === "off" ? "Libur" : `${SHIFT_LABEL[item.shiftKey]} · ${item.start}–${item.end}`}
+                </span></td>
                 <td>{item.reason}</td>
                 <td className="table-action"><div className="roster-actions">
                   <button className="ghost-button" type="button" onClick={() => editAssignment(item)}>Ubah</button>

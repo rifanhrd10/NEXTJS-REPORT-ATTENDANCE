@@ -1,4 +1,4 @@
-import { MONITOR_STATUS, type MonitorData, type MonitorRow } from "./monitor-model";
+import { MONITOR_STATUS, type MonitorRow } from "./monitor-model";
 import { formatDisplayDate } from "./time";
 
 const clocks = new Map<string, Intl.DateTimeFormat>();
@@ -61,12 +61,17 @@ export function CalendarAttendanceRows({ rows, phone }: { rows: MonitorRow[]; ph
 
 const recapLabels = ["Terjadwal", "Hadir", "Tidak hadir", "Cuti / izin / sakit", "Terlambat", "Belum lengkap"] as const;
 
-export function CalendarOutletRecap({ outlets, rows, phone }: { outlets: MonitorData["outlets"]; rows: MonitorRow[]; phone: boolean }) {
-  if (!outlets.length) return <p className="empty-state">Tidak ada outlet dalam akses.</p>;
-  const totalsByOutlet = new Map(outlets.map(({ id, name }) => [id, { name, totals: [0, 0, 0, 0, 0, 0] }]));
+const outletSort = new Intl.Collator("id-ID");
+
+export function CalendarOutletRecap({ rows, phone }: { rows: MonitorRow[]; phone: boolean }) {
+  if (!rows.length) return <p className="empty-state">Tidak ada data outlet untuk periode dan filter ini.</p>;
+  const totalsByOutlet = new Map<string, { name: string; totals: number[] }>();
   for (const row of rows) {
-    const entry = totalsByOutlet.get(row.outletId);
-    if (!entry) continue;
+    let entry = totalsByOutlet.get(row.outletId);
+    if (!entry) {
+      entry = { name: row.outletName, totals: [0, 0, 0, 0, 0, 0] };
+      totalsByOutlet.set(row.outletId, entry);
+    }
     const { totals } = entry;
     if (row.scheduled) totals[0]++;
     if (row.checkIn) totals[1]++;
@@ -75,7 +80,7 @@ export function CalendarOutletRecap({ outlets, rows, phone }: { outlets: Monitor
     if (row.lateMinutes > 10) totals[4]++;
     if (row.status === "incomplete") totals[5]++;
   }
-  const entries = [...totalsByOutlet];
+  const entries = [...totalsByOutlet].sort((a, b) => outletSort.compare(a[1].name, b[1].name));
   if (phone) return <ul className="calendar-mobile-list" aria-label="Rekap kehadiran per outlet">
     {entries.map(([id, { name, totals }]) => <li className="calendar-mobile-card" key={id}>
       <strong>{name}</strong>

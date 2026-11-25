@@ -120,7 +120,6 @@ export function AttendanceCalendar({ initialDate, initialOutletId = "", initialA
   const rows = useMemo(() => (data?.rows ?? []).filter((row) =>
     row.date >= range.from && row.date <= range.to && (!status || row.status === status)
   ), [data, range, status]);
-  const recapOutlets = outletId ? data?.outlets.filter((outlet) => outlet.id === outletId) : data?.outlets;
   const days = useMemo(() => {
     const byDate = new Map<string, MonitorRow[]>();
     for (const row of rows) { const values = byDate.get(row.date) ?? []; values.push(row); byDate.set(row.date, values); }
@@ -207,7 +206,7 @@ export function AttendanceCalendar({ initialDate, initialOutletId = "", initialA
         <button type="button" aria-pressed={recapScope === "outlet"} onClick={() => setRecapScope("outlet")}>Per outlet</button>
         <button type="button" aria-pressed={recapScope === "employee"} onClick={() => setRecapScope("employee")}>Per karyawan</button>
       </div>
-      {recapScope === "outlet" ? recapOutlets && <CalendarOutletRecap outlets={recapOutlets} rows={rows} phone /> : data && renderRows(rows)}
+      {data && (recapScope === "outlet" ? <CalendarOutletRecap rows={rows} phone /> : renderRows(rows))}
     </section> : view === "report" ? renderRows(rows) :
       <div className="calendar-scroll" role={compact ? undefined : "region"} aria-label={compact ? undefined : "Kalender kehadiran"} tabIndex={compact ? undefined : 0}>
       <div className={`calendar-grid${compact ? ` calendar-grid--compact calendar-grid--${view}` : ""}`} role="group" aria-label="Pilih tanggal untuk detail">
@@ -245,7 +244,7 @@ export function AttendanceCalendar({ initialDate, initialOutletId = "", initialA
       {!initialAlertFocus && alertsPanel}
       <section className="calendar-detail calendar-report">
         <div className="calendar-heading"><h3>Rekap per outlet</h3><button className="ghost-button calendar-disclosure" type="button" aria-expanded={report} onClick={() => setReport(!report)}>{report ? "Tutup" : "Lihat rekap"}<UiIcon name="chevron-down" size={16}/></button></div>
-        {report && recapOutlets && <CalendarOutletRecap outlets={recapOutlets} rows={rows} phone={compact} />}
+        {report && data && <CalendarOutletRecap rows={rows} phone={compact} />}
       </section>
     </>}
     <details className="calendar-help"><summary>Dasar perhitungan</summary><p>Waktu mengikuti zona outlet. Tidak hadir dihitung setelah shift berakhir. Keterlambatan ditandai setelah 10 menit; menit aktual tetap ditampilkan.</p></details>

@@ -5,7 +5,7 @@ import { createHarness } from "./crud-harness.mjs";
 test("a monthly report includes month-end punches and only approved absences for the selected employee and outlet", async (t) => {
   const h = await createHarness();
   t.after(() => h.db.close());
-  const [employee, other] = h.employees;
+  const [employee, other, outside] = h.employees;
   const punch = h.db.prepare(`INSERT INTO attendance_records
     (id,employee_id,outlet_id,shift_key,type,time,work_date) VALUES (?,?,?,?,?,?,?)`);
   punch.run("first-day", employee.id, employee.outletId, "shift1", "Masuk", "2024-02-01T01:00:00Z", "2024-02-01");
@@ -40,4 +40,32 @@ test("a monthly report includes month-end punches and only approved absences for
   const otherOutlet = await h.api(report, { cookie: h.managerCookies[1] });
   assert.deepEqual(otherOutlet.records, []);
   assert.deepEqual(otherOutlet.absences, []);
+
+  punch.run("local", other.id, other.outletId, "shift1", "Masuk", "2024-02-01T02:00:00Z", "2024-02-01");
+  punch.run("across-outlets", other.id, outside.outletId, "shift1", "Pulang", "2024-02-05T09:00:00Z", "2024-02-05");
+  punch.run("outside", outside.id, outside.outletId, "shift1", "Masuk", "2024-02-06T01:00:00Z", "2024-02-06");
+  h.db.prepare("UPDATE attendance_records SET evidence_key = ?, latitude = ? WHERE id = 'local'").run("private-image", -6.1);
+  const bulkPath = "/api/attendance/report?month=2024-02";
+  await h.api(bulkPath, {}, 401);
+  await h.api("/api/attendance/report?month=2024-13", { cookie: h.adminCookie }, 422);
+  const activeBulk = await h.api(bulkPath, { cookie: h.adminCookie });
+  assert.deepEqual(activeBulk.employees.map(({ id }) => id).sort(), [other.id, outside.id].sort());
+  assert.equal(activeBulk.records.length, 3);
+  assert.ok(activeBulk.records.every((record) => !("evidenceKey" in record) && !("latitude" in record)));
+  assert.deepEqual(activeBulk.absences.map(({ employeeId }) => employeeId), [other.id]);
+
+  const archiveBulk = await h.api(`${bulkPath}&includeArchive=1`, { cookie: h.managerCookies[0] });
+  assert.deepEqual(archiveBulk.employees.map(({ id }) => id).sort(), [employee.id, other.id].sort());
+  assert.deepEqual(archiveBulk.records.map(({ time }) => time).sort(), [
+    "2024-02-01T01:00:00Z", "2024-02-01T02:00:00Z", "2024-03-01T01:00:00Z",
+  ]);
+  assert.deepEqual(archiveBulk.absences.map(({ employeeId }) => employeeId).sort(), [employee.id, other.id].sort());
+
+  h.db.prepare(`WITH RECURSIVE entries(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM entries WHERE n < 10001)
+    INSERT INTO attendance_records (id, employee_id, outlet_id, shift_key, type, time, work_date)
+    SELECT 'bulk-' || n, ?, ?, 'shift1', 'Masuk', '2024-02-28T01:00:00Z', '2024-02-28' FROM entries`)
+    .run(other.id, other.outletId);
+  const largeMonth = await h.api(bulkPath, { cookie: h.managerCookies[0] });
+  assert.equal(largeMonth.records.length, 10002);
+  assert.ok(largeMonth.records.some(({ workDate }) => workDate === "2024-02-01"));
 });

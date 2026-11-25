@@ -1050,7 +1050,7 @@ export type AttendanceQuery = {
   employeeId?: string;
   fromWorkDate?: string;
   includeDeleted?: boolean;
-  limit?: number;
+  limit?: number | null; // null means the complete range when both date bounds are provided.
   outletId?: string;
   toWorkDate?: string;
 };
@@ -1084,11 +1084,12 @@ export async function listAttendanceRecords(query: AttendanceQuery = {}) {
     conditions.push("work_date <= ?");
     bindings.push(query.toWorkDate);
   }
-  const limit = Math.min(Math.max(query.limit ?? 5_000, 1), 10_000);
+  const limit = query.limit === null && query.fromWorkDate && query.toWorkDate
+    ? null : Math.min(Math.max(query.limit ?? 5_000, 1), 10_000);
   const where = conditions.length ? `WHERE ${conditions.join(" AND ")}` : "";
   const statement = db
-    .prepare(`SELECT * FROM attendance_records ${where} ORDER BY time DESC LIMIT ?`)
-    .bind(...bindings, limit);
+    .prepare(`SELECT * FROM attendance_records ${where} ORDER BY time DESC${limit === null ? "" : " LIMIT ?"}`)
+    .bind(...bindings, ...(limit === null ? [] : [limit]));
   const { results = [] } = await statement.all<AttendanceRow>();
 
   const adjustmentConditions: string[] = [];
@@ -1112,7 +1113,7 @@ export async function listAttendanceRecords(query: AttendanceQuery = {}) {
     .prepare(
       `SELECT employee_id, work_date, records_json, created_at
        FROM attendance_adjustments ${adjustmentWhere}
-       ORDER BY created_at ASC LIMIT 5000`,
+       ORDER BY created_at ASC${limit === null ? "" : " LIMIT 5000"}`,
     )
     .bind(...adjustmentBindings)
     .all<AttendanceAdjustmentRow>();
@@ -1121,7 +1122,9 @@ export async function listAttendanceRecords(query: AttendanceQuery = {}) {
   for (const row of results) {
     const record = mapAttendanceRow(row);
     const key = `${record.employeeId}:${record.workDate}`;
-    recordsByDay.set(key, [...(recordsByDay.get(key) ?? []), record]);
+    const records = recordsByDay.get(key);
+    if (records) records.push(record);
+    else recordsByDay.set(key, [record]);
   }
   for (const adjustment of adjustmentRows) {
     try {
@@ -1147,14 +1150,14 @@ export async function listAttendanceRecords(query: AttendanceQuery = {}) {
     }
   }
 
-  return [...recordsByDay.values()]
+  const records = [...recordsByDay.values()]
     .flat()
     .filter((record) => !query.outletId || record.outletId === query.outletId)
     .sort(
       (first, second) =>
         new Date(second.time).getTime() - new Date(first.time).getTime(),
-    )
-    .slice(0, limit);
+    );
+  return limit === null ? records : records.slice(0, limit);
 }
 
 export type MobileAttendanceInsertResult =

@@ -9,7 +9,6 @@
   font-family: inherit;
 }
 
-.dashboard-panel__actions,
 .dashboard-panel__outlets,
 .dashboard-panel__activity {
   min-width: 0;
@@ -18,14 +17,6 @@
   background: var(--panel);
 }
 
-.dashboard-panel__actions {
-  display: grid;
-  gap: 16px;
-  padding: var(--ui-card-padding);
-  border-top: 3px solid var(--primary);
-}
-
-.dashboard-panel__heading,
 .dashboard-panel__section-heading {
   display: flex;
   align-items: flex-start;
@@ -34,22 +25,10 @@
   min-width: 0;
 }
 
-.dashboard-panel__heading > div,
 .dashboard-panel__section-heading > div {
   min-width: 0;
 }
 
-.dashboard-panel__eyebrow {
-  display: block;
-  margin-bottom: 4px;
-  color: var(--primary-dark);
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: .1em;
-  text-transform: uppercase;
-}
-
-.dashboard-panel__heading h2,
 .dashboard-panel__section-heading h2,
 .dashboard-panel__attendance h2 {
   margin: 0;
@@ -59,7 +38,6 @@
   line-height: var(--ui-panel-title-line);
 }
 
-.dashboard-panel__heading p,
 .dashboard-panel__section-heading p {
   margin: 4px 0 0;
   color: var(--muted);
@@ -126,90 +104,6 @@
 .dashboard-panel__error > button {
   border-color: color-mix(in srgb, var(--danger) 24%, var(--line));
   color: var(--danger);
-}
-
-.dashboard-panel__action-grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 10px;
-  min-width: 0;
-}
-
-.dashboard-panel__action-grid > button {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto auto;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
-  min-height: 76px;
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  padding: 12px;
-  background: #fff;
-  color: var(--foreground);
-  text-align: left;
-  transition: border-color .15s ease, background .15s ease, transform .15s ease;
-}
-
-.dashboard-panel__action-grid > button:hover {
-  border-color: color-mix(in srgb, var(--primary) 36%, var(--line));
-  background: color-mix(in srgb, var(--primary-soft) 34%, #fff);
-  transform: translateY(-1px);
-}
-
-.dashboard-panel__action-grid > button > svg {
-  color: #8a97aa;
-}
-
-.dashboard-panel__action-grid > button > b {
-  min-width: 25px;
-  color: var(--foreground);
-  font-size: 20px;
-  font-variant-numeric: tabular-nums;
-  text-align: right;
-}
-
-.dashboard-panel__action-icon {
-  display: inline-grid;
-  place-items: center;
-  width: 36px;
-  height: 36px;
-  border-radius: 9px;
-  background: var(--primary-soft);
-  color: var(--primary);
-}
-
-.dashboard-panel__action-icon--warning {
-  background: var(--warning-soft);
-  color: var(--warning);
-}
-
-.dashboard-panel__action-icon--danger {
-  background: var(--danger-soft);
-  color: var(--danger);
-}
-
-.dashboard-panel__action-copy {
-  display: grid;
-  min-width: 0;
-}
-
-.dashboard-panel__action-copy strong {
-  overflow: hidden;
-  color: var(--foreground);
-  font-size: var(--ui-label-size);
-  font-weight: 650;
-  line-height: 1.35;
-  text-overflow: ellipsis;
-}
-
-.dashboard-panel__action-copy small {
-  overflow: hidden;
-  margin-top: 2px;
-  color: var(--muted);
-  font-size: .75rem;
-  line-height: 1.35;
-  text-overflow: ellipsis;
 }
 
 .dashboard-panel__attendance {
@@ -507,14 +401,6 @@
 }
 
 @media (max-width: 1080px) {
-  .dashboard-panel__action-grid {
-    grid-template-columns: 1fr;
-  }
-
-  .dashboard-panel__action-grid > button {
-    min-height: 64px;
-  }
-
   .dashboard-panel__attendance {
     grid-template-columns: 220px minmax(0, 1fr);
   }
@@ -578,27 +464,9 @@
 }
 
 @media (max-width: 560px) {
-  .dashboard-panel__heading {
-    align-items: center;
-  }
-
-  .dashboard-panel__heading p {
-    font-size: .75rem;
-  }
-
   .dashboard-panel__refresh {
     width: 44px;
     padding: 8px;
-  }
-
-  .dashboard-panel__action-grid > button {
-    grid-template-columns: 34px minmax(0, 1fr) auto auto;
-    padding: 10px;
-  }
-
-  .dashboard-panel__action-icon {
-    width: 34px;
-    height: 34px;
   }
 
   .dashboard-panel__attendance-main {
@@ -675,33 +543,6 @@
 }
 
 @media (max-width: 390px) {
-  .dashboard-panel__heading {
-    gap: 10px;
-  }
-
-  .dashboard-panel__heading p {
-    max-width: 230px;
-  }
-
-  .dashboard-panel__action-grid > button {
-    grid-template-columns: 32px minmax(0, 1fr) auto;
-    gap: 8px;
-  }
-
-  .dashboard-panel__action-grid > button > svg {
-    display: none;
-  }
-
-  .dashboard-panel__action-grid > button > b {
-    min-width: 20px;
-    font-size: 18px;
-  }
-
-  .dashboard-panel__action-copy strong,
-  .dashboard-panel__action-copy small {
-    white-space: normal;
-  }
-
   .dashboard-panel__attendance-main {
     grid-template-columns: 1fr;
   }
@@ -725,11 +566,5 @@
   .dashboard-panel__activity-detail {
     grid-column: 2;
     grid-row: 3;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .dashboard-panel__action-grid > button {
-    transition: none;
   }
 }

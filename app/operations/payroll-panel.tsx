@@ -3,6 +3,7 @@
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { OvertimeEntry, PayrollPreview as Preview } from "../../db/payroll-store";
 import { UiIcon } from "../ui-icon";
+import { AdminOverview } from "./admin-overview";
 import { deductionRules, type AttendanceDeductionPolicy, type DeductionRates } from "./attendance-deductions";
 import { formatDisplayDate, formatDisplayDateRange } from "./time";
 import "./payroll-panel.css";
@@ -221,21 +222,22 @@ export function PayrollAdminPanel({ today, initialPeriodId = "" }: { today: stri
   </div>;
 
   return <section className="payroll-panel" aria-label="Payroll dan lembur">
-    <div className="workflow-switch" role="group" aria-label="Bagian payroll">
-      <button type="button" aria-pressed={section === "period"} onClick={() => setSection("period")}>Periode</button>
-      <button type="button" aria-pressed={section === "overtime"} onClick={() => setSection("overtime")}>Lembur</button>
-      {data.canEditDeductions && <button type="button" aria-pressed={section === "settings"} onClick={() => setSection("settings")}>Pengaturan</button>}
-    </div>
-    {error && <p className="form-error" role="alert">{error}</p>}
-    {loading && <p className="payroll-state" role="status">Memuat payroll…</p>}
-
-    {section === "period" && <>
-      <form className="payroll-card payroll-period-create" onSubmit={submitPreview}>
-        <div className="payroll-heading"><h4>Buat pratinjau payroll</h4></div>
+    <AdminOverview eyebrow="Penggajian" title={section === "period" ? "Buat pratinjau payroll" : section === "overtime" ? "Tinjau pengajuan lembur" : "Atur gaji dan potongan"}>
+      <div className="workflow-switch" role="group" aria-label="Bagian payroll">
+        <button type="button" aria-pressed={section === "period"} onClick={() => setSection("period")}>Periode</button>
+        <button type="button" aria-pressed={section === "overtime"} onClick={() => setSection("overtime")}>Lembur</button>
+        {data.canEditDeductions && <button type="button" aria-pressed={section === "settings"} onClick={() => setSection("settings")}>Pengaturan</button>}
+      </div>
+      {error && <p className="form-error" role="alert">{error}</p>}
+      {loading && <p className="payroll-state" role="status">Memuat payroll…</p>}
+      {section === "period" && <form className="payroll-period-create" onSubmit={submitPreview}>
         <label>Outlet<select required value={periodForm.outletId} onChange={(event) => setPeriodForm({ ...periodForm, outletId: event.target.value })}><option value="">Pilih outlet</option>{data.outlets.map((outlet) => <option key={outlet.id} value={outlet.id}>{outlet.name}</option>)}</select></label>
         <div className="payroll-two"><label>Dari<input required type="date" value={periodForm.dateFrom} onChange={(event) => setPeriodForm({ ...periodForm, dateFrom: event.target.value })}/></label><label>Sampai<input required type="date" value={periodForm.dateTo} onChange={(event) => setPeriodForm({ ...periodForm, dateTo: event.target.value })}/></label></div>
         <button className="primary-button" disabled={busy}>Hitung pratinjau</button>
-      </form>
+      </form>}
+    </AdminOverview>
+
+    {section === "period" && <>
       {preview && <section className="payroll-card payroll-preview">
         <div className="payroll-heading"><div><h4>Pratinjau {formatDisplayDateRange(preview.period.dateFrom, preview.period.dateTo)}</h4>{preview.missingRateEmployees.length === 0 && <p>{preview.period.employeeCount} karyawan · Neto {formatMoney(preview.period.originalNetAmount)}</p>}</div>
           <div className="row-actions"><button type="button" className="secondary-button" disabled={busy} onClick={() => void refreshPreview(preview.period.id)}>Hitung ulang</button>{data.canEditDeductions && <button type="button" className="primary-button" disabled={busy || preview.missingRateEmployees.length > 0 || preview.inactiveMonthlyEmployees.length > 0} onClick={() => lockDialog.current?.showModal()}>Kunci periode</button>}</div>

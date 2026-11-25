@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { UiIcon } from "../ui-icon";
+import { AdminMetric, AdminOverview } from "./admin-overview";
 import { formatDisplayDate } from "./time";
 import "./roster-panel.css";
 
@@ -56,20 +57,27 @@ export function RosterAdminPanel({ today }: { today: string }) {
   function editRequirement(item:Requirement){setSection("staffing");setRequirementForm({id:item.id,outletId:item.outletId,shiftKey:item.shiftKey,position:item.position,minimum:String(item.minimum)});setRequirementFormOpen(true);}
   if(loading&&!data)return <section className="roster-panel roster-loading" aria-busy="true"><UiIcon name="refresh" size={20}/><p>Memuat roster…</p></section>;
   return <section className="roster-panel" aria-label="Pengelolaan roster">
-    <div className="workflow-switch" role="group" aria-label="Bagian pengelolaan roster">
-      <button type="button" aria-pressed={section==="schedule"} onClick={()=>setSection("schedule")}>Jadwal</button>
-      <button type="button" aria-pressed={section==="staffing"} onClick={()=>setSection("staffing")}>Kebutuhan staf</button>
-      <button type="button" aria-pressed={section==="swaps"} onClick={()=>setSection("swaps")}>Pertukaran{data?.pendingSwapCount?` (${data.pendingSwapCount})`:""}</button>
-      <button type="button" aria-pressed={section==="history"} onClick={()=>setSection("history")}>Riwayat</button>
-    </div>
-    {error?<p className="form-error" role="alert">{error}</p>:null}
-    <div className="roster-filters roster-admin-filters" role="group" aria-label="Filter jadwal">
-      <label>Dari<input type="date" value={from} onChange={(e)=>setFrom(e.target.value)}/></label>
-      <label>Sampai<input type="date" value={to} onChange={(e)=>setTo(e.target.value)}/></label>
-      <label>Outlet<select value={outletFilter} onChange={(e)=>setOutletFilter(e.target.value)}><option value="">Semua outlet dalam cakupan</option>{outlets.map((item)=><option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
-      <button className="secondary-button roster-icon-button" type="button" onClick={()=>void load()} disabled={loading}><UiIcon name="refresh" size={16}/>{loading ? "Memperbarui…" : "Perbarui"}</button>
-    </div>
-    <div className="roster-metrics" aria-label="Ringkasan roster"><article><span><UiIcon name="calendar" size={16}/></span><div><small>Jadwal</small><strong>{data?.assignments.length??0}</strong></div></article><article><span><UiIcon name="shield" size={16}/></span><div><small>Kekurangan staf</small><strong>{data?.coverage.filter((item)=>item.deficit>0).length??0}</strong></div></article><article><span><UiIcon name="refresh" size={16}/></span><div><small>Menunggu persetujuan</small><strong>{data?.pendingSwapCount??0}</strong></div></article></div>
+    <AdminOverview title="Jadwal dan kapasitas"
+      actions={<button className="secondary-button roster-icon-button" type="button" onClick={()=>void load()} disabled={loading}><UiIcon name="refresh" size={16}/>{loading ? "Memperbarui…" : "Perbarui"}</button>}
+    >
+      <div className="workflow-switch" role="group" aria-label="Bagian pengelolaan roster">
+        <button type="button" aria-pressed={section==="schedule"} onClick={()=>setSection("schedule")}>Jadwal</button>
+        <button type="button" aria-pressed={section==="staffing"} onClick={()=>setSection("staffing")}>Kebutuhan staf</button>
+        <button type="button" aria-pressed={section==="swaps"} onClick={()=>setSection("swaps")}>Pertukaran{data?.pendingSwapCount?` (${data.pendingSwapCount})`:""}</button>
+        <button type="button" aria-pressed={section==="history"} onClick={()=>setSection("history")}>Riwayat</button>
+      </div>
+      {error?<p className="form-error" role="alert">{error}</p>:null}
+      <div className="roster-filters" role="group" aria-label="Filter jadwal">
+        <label>Dari<input type="date" value={from} onChange={(e)=>setFrom(e.target.value)}/></label>
+        <label>Sampai<input type="date" value={to} onChange={(e)=>setTo(e.target.value)}/></label>
+        <label>Outlet<select value={outletFilter} onChange={(e)=>setOutletFilter(e.target.value)}><option value="">Semua outlet dalam cakupan</option>{outlets.map((item)=><option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
+      </div>
+      <div className="admin-summary-grid" aria-label="Ringkasan jadwal">
+        <AdminMetric label="Jadwal" value={data?.assignments.length ?? 0} icon="calendar" />
+        <AdminMetric label="Kekurangan staf" value={data?.coverage.filter((item)=>item.deficit>0).length ?? 0} icon="shield" tone="warn" />
+        <AdminMetric label="Menunggu persetujuan" value={data?.pendingSwapCount ?? 0} icon="refresh" />
+      </div>
+    </AdminOverview>
     {section==="schedule"?<>
       <div className="section-toolbar roster-section-heading"><h3>Jadwal</h3>{!assignmentFormOpen?<button className="primary-button" type="button" onClick={openNewAssignment}>Tambah jadwal</button>:null}</div>
       {assignmentFormOpen?<form ref={assignmentFormRef} className="roster-card form-grid roster-edit-form" onSubmit={saveAssignment}><h3 tabIndex={-1}>{assignmentForm.id?"Ubah jadwal":"Tambah jadwal"}</h3>

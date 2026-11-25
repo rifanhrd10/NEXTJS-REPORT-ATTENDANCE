@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import { formatDisplayDateRange, shiftDate, zonedInstant } from "./time";
 import { UiIcon } from "../ui-icon";
+import { AdminMetric, AdminOverview } from "./admin-overview";
 import "./requests-panel.css";
 
 type RequestItem = {
@@ -126,19 +127,27 @@ export function RequestsAdminPanel({ initialDate }: { initialDate: string }) {
   const pending=requests.filter(item=>item.status==="pending");
   const pendingWithAttachment=pending.filter(item=>item.hasAttachment);
   return <section className="requests-panel" aria-label="Permohonan karyawan">
-    <div className="workflow-switch" role="group" aria-label="Bagian pengelolaan permohonan">
-      <button type="button" aria-pressed={workflow==="approvals"} onClick={()=>setWorkflow("approvals")}>Persetujuan</button>
-      <button type="button" aria-pressed={workflow==="balances"} onClick={()=>setWorkflow("balances")}>Saldo</button>
-      <button type="button" aria-pressed={workflow==="delegations"} onClick={()=>setWorkflow("delegations")}>Pengganti penyetuju</button>
-    </div>
-    {error?<p className="requests-panel__error" role="alert">{error}</p>:null}{message?<p className="requests-panel__success" role="status">{message}</p>:null}
-    {workflow==="approvals"?<>
-      <div className="report-period" role="group" aria-label="Periode permohonan">
-        <button className="period-step" aria-label="Periode sebelumnya" onClick={()=>setRangeOffset(value=>value-365)} type="button">‹</button>
-        <div aria-live="polite"><span>Periode permohonan</span><strong>{formatDisplayDateRange(inDays(-90+rangeOffset), inDays(275+rangeOffset))}</strong></div>
-        <button className="period-step" aria-label="Periode berikutnya" onClick={()=>setRangeOffset(value=>value+365)} type="button">›</button>
+    <AdminOverview title="Permohonan karyawan">
+      <div className="workflow-switch" role="group" aria-label="Bagian pengelolaan permohonan">
+        <button type="button" aria-pressed={workflow==="approvals"} onClick={()=>setWorkflow("approvals")}>Persetujuan</button>
+        <button type="button" aria-pressed={workflow==="balances"} onClick={()=>setWorkflow("balances")}>Saldo</button>
+        <button type="button" aria-pressed={workflow==="delegations"} onClick={()=>setWorkflow("delegations")}>Pengganti penyetuju</button>
       </div>
-      <div className="requests-panel__metrics"><div className="requests-panel__metric requests-panel__metric--pending"><span><UiIcon name="clock" size={18}/></span><div>Menunggu<strong>{pending.length}</strong></div></div><div className="requests-panel__metric"><span><UiIcon name="check" size={18}/></span><div>Disetujui<strong>{requests.filter(x=>x.status==="approved").length}</strong></div></div><div className="requests-panel__metric"><span><UiIcon name="file" size={18}/></span><div>Total<strong>{requests.length}</strong></div></div></div>
+      {error?<p className="requests-panel__error" role="alert">{error}</p>:null}{message?<p className="requests-panel__success" role="status">{message}</p>:null}
+      {workflow==="approvals" && <>
+        <div className="report-period" role="group" aria-label="Periode permohonan">
+          <button className="period-step" aria-label="Periode sebelumnya" onClick={()=>setRangeOffset(value=>value-365)} type="button">‹</button>
+          <div aria-live="polite"><span>Periode permohonan</span><strong>{formatDisplayDateRange(inDays(-90+rangeOffset), inDays(275+rangeOffset))}</strong></div>
+          <button className="period-step" aria-label="Periode berikutnya" onClick={()=>setRangeOffset(value=>value+365)} type="button">›</button>
+        </div>
+        <div className="admin-summary-grid">
+          <AdminMetric label="Menunggu" value={pending.length} icon="clock" tone="warn" />
+          <AdminMetric label="Disetujui" value={requests.filter(item=>item.status==="approved").length} icon="check" tone="good" />
+          <AdminMetric label="Total" value={requests.length} icon="file" />
+        </div>
+      </>}
+    </AdminOverview>
+    {workflow==="approvals"?<>
       {!compose?<div className="requests-panel__actions requests-panel__create-actions" role="group" aria-label="Pengajuan untuk karyawan"><span>Ajukan untuk karyawan</span>{(["leave","permission","sick"] as const).map(kind=><button className="secondary-button" type="button" key={kind} onClick={()=>openRequest(kind)}>Ajukan {LABEL[kind].toLowerCase()}</button>)}<button className="secondary-button" type="button" onClick={()=>openRequest("correction")}>Koreksi absensi</button></div>:null}
       {compose?<section className="requests-panel__card"><h3>{compose==="correction"?"Ajukan koreksi absensi":`Ajukan ${LABEL[compose].toLowerCase()}`}</h3>
         {compose==="correction"?<form className="requests-panel__form" onSubmit={createCorrection}>

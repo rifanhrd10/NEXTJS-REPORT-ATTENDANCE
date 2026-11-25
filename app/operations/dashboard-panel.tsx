@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { UiIcon } from "../ui-icon";
+import { AdminMetric, AdminOverview } from "./admin-overview";
 import type { DashboardData } from "./dashboard-data";
 import "./dashboard-panel.css";
 
@@ -109,18 +110,13 @@ export function DashboardPanel({ onNavigate }: DashboardPanelProps) {
 
   return (
     <section className="dashboard-panel" aria-busy={loading}>
-      <section className="dashboard-panel__actions" aria-labelledby="dashboard-actions-title">
-        <header className="dashboard-panel__heading">
-          <div>
-            <span className="dashboard-panel__eyebrow">Ringkasan</span>
-            <h2 id="dashboard-actions-title">Perlu tindakan</h2>
-            {data ? <p>{formatDate(data.date)} · {formatUpdatedAt(data.generatedAt)}</p> : null}
-          </div>
-          <button className="secondary-button dashboard-panel__refresh" type="button" aria-label="Perbarui dashboard" onClick={retry} disabled={loading}>
-            <UiIcon name="refresh" size={16} />
-            <span>{loading && data ? "Memperbarui…" : "Perbarui"}</span>
-          </button>
-        </header>
+      <AdminOverview title="Perlu tindakan"
+        meta={data && <>{formatDate(data.date)} · {formatUpdatedAt(data.generatedAt)}</>}
+        actions={<button className="secondary-button dashboard-panel__refresh" type="button" aria-label="Perbarui dashboard" onClick={retry} disabled={loading}>
+          <UiIcon name="refresh" size={16} />
+          <span>{loading && data ? "Memperbarui…" : "Perbarui"}</span>
+        </button>}
+      >
 
         {loading && !data ? (
           <div className="dashboard-panel__loading" role="status">
@@ -138,31 +134,19 @@ export function DashboardPanel({ onNavigate }: DashboardPanelProps) {
         ) : null}
 
         {data ? (
-          <div className="dashboard-panel__action-grid">
-            <button type="button" onClick={() => onNavigate({
-              tab: "kalender", date: data.date, alerts: "incomplete",
-              outletDates: Object.fromEntries(data.outlets.map(({ id, date }) => [id, date])),
-            })}>
-              <span className="dashboard-panel__action-icon dashboard-panel__action-icon--danger"><UiIcon name="bell" size={19} /></span>
-              <span className="dashboard-panel__action-copy"><strong>Absensi belum lengkap</strong><small>Shift selesai, absen masuk atau pulang belum ada</small></span>
-              <b>{data.attendance.incomplete}</b>
-              <UiIcon name="chevron-right" size={17} />
-            </button>
-            <button type="button" onClick={() => onNavigate({ tab: "pengajuan" })}>
-              <span className="dashboard-panel__action-icon dashboard-panel__action-icon--warning"><UiIcon name="file" size={19} /></span>
-              <span className="dashboard-panel__action-copy"><strong>Cuti, izin, dan sakit</strong><small>Menunggu keputusan</small></span>
-              <b>{data.pendingRequests}</b>
-              <UiIcon name="chevron-right" size={17} />
-            </button>
-            <button type="button" onClick={() => onNavigate({ tab: "payroll", ...(data.payrollReview.periodId ? { periodId: data.payrollReview.periodId } : {}) })}>
-              <span className="dashboard-panel__action-icon"><UiIcon name="wallet" size={19} /></span>
-              <span className="dashboard-panel__action-copy"><strong>Pratinjau payroll</strong><small>{data.payrollReview.count === 0 ? "Tidak ada periode yang perlu ditinjau" : "Periode berakhir, belum dikunci"}</small></span>
-              <b>{data.payrollReview.count}</b>
-              <UiIcon name="chevron-right" size={17} />
-            </button>
+          <div className="admin-summary-grid">
+            <AdminMetric label="Absensi belum lengkap" description="Shift selesai, absen masuk atau pulang belum ada"
+              value={data.attendance.incomplete} icon="bell" tone="danger" onClick={() => onNavigate({
+                tab: "kalender", date: data.date, alerts: "incomplete",
+                outletDates: Object.fromEntries(data.outlets.map(({ id, date }) => [id, date])),
+              })} />
+            <AdminMetric label="Cuti, izin, dan sakit" description="Menunggu keputusan"
+              value={data.pendingRequests} icon="file" tone="warn" onClick={() => onNavigate({ tab: "pengajuan" })} />
+            <AdminMetric label="Pratinjau payroll" description={data.payrollReview.count === 0 ? "Tidak ada periode yang perlu ditinjau" : "Periode berakhir, belum dikunci"}
+              value={data.payrollReview.count} icon="wallet" onClick={() => onNavigate({ tab: "payroll", ...(data.payrollReview.periodId ? { periodId: data.payrollReview.periodId } : {}) })} />
           </div>
         ) : null}
-      </section>
+      </AdminOverview>
 
       {data ? (
         <>

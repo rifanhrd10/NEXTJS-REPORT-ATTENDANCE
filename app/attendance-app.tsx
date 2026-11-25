@@ -11,6 +11,7 @@ import {
   persistBrowserPreference,
 } from "./admin-session";
 import type { AdminTabId } from "./admin-session";
+import { AdminOverview } from "./operations/admin-overview";
 import { AttendanceCalendar } from "./operations/attendance-calendar";
 import { DashboardPanel, type DashboardDestination } from "./operations/dashboard-panel";
 import { RosterAdminPanel } from "./operations/roster-panel";
@@ -1543,7 +1544,7 @@ export function AttendanceApp({
 
         {visibleTab === "karyawan" ? (
           <section className="content-grid">
-            <DataPanel
+            <AdminOverview eyebrow="Data master"
               actions={
                 <div className="master-list-actions">
                   <MasterStatusFilter label="Status karyawan" value={employeeStatusView} onChange={setEmployeeStatusView} includeAll={false} inactiveCount={inactiveEmployeeCount} />
@@ -1601,13 +1602,13 @@ export function AttendanceApp({
                   </tbody>
                 </table>
               </div> : <p className="empty-state">{employeeStatusView === "inactive" ? "Tidak ada karyawan nonaktif." : "Belum ada karyawan aktif."}</p>}
-            </DataPanel>
+            </AdminOverview>
           </section>
         ) : null}
 
         {visibleTab === "wilayah" ? (
           <section className="content-grid">
-            <DataPanel
+            <AdminOverview eyebrow="Data master"
               actions={
                 <button className="primary-button" onClick={() => openRegionModal()} type="button">
                   <UiIcon name="plus" size={16} />Tambah wilayah
@@ -1663,13 +1664,13 @@ export function AttendanceApp({
                   </tbody>
                 </table>
               </div> : <p className="empty-state">Belum ada wilayah.</p>}
-            </DataPanel>
+            </AdminOverview>
           </section>
         ) : null}
 
         {visibleTab === "posisi" ? (
           <section className="content-grid">
-            <DataPanel
+            <AdminOverview eyebrow="Data master"
               actions={
                 <div className="master-list-actions">
                   <MasterStatusFilter label="Status posisi" value={positionStatusView} onChange={setPositionStatusView} inactiveCount={positions.length - activePositions.length} />
@@ -1729,13 +1730,13 @@ export function AttendanceApp({
                   </tbody>
                 </table>
               </div> : <p className="empty-state">Belum ada posisi{positionStatusView === "current" ? " aktif" : positionStatusView === "inactive" ? " nonaktif" : ""}.</p>}
-            </DataPanel>
+            </AdminOverview>
           </section>
         ) : null}
 
         {visibleTab === "outlet" ? (
           <section className="content-grid">
-            <DataPanel
+            <AdminOverview eyebrow="Data master"
               actions={
                 <button className="primary-button" onClick={() => openOutletModal()} type="button">
                   <UiIcon name="plus" size={16} />Tambah outlet
@@ -1781,13 +1782,13 @@ export function AttendanceApp({
                   </article>
                 ))}
               </div> : <p className="empty-state">Belum ada outlet.</p>}
-            </DataPanel>
+            </AdminOverview>
           </section>
         ) : null}
 
         {visibleTab === "admin" ? (
           <section className="content-grid">
-            <DataPanel
+            <AdminOverview eyebrow="Akses sistem"
               actions={
                 <button className="primary-button" onClick={() => openAdminModal()} type="button">
                   <UiIcon name="plus" size={16} />Tambah admin
@@ -1838,7 +1839,7 @@ export function AttendanceApp({
                   </tbody>
                 </table>
               </div> : <p className="empty-state">Belum ada admin.</p>}
-            </DataPanel>
+            </AdminOverview>
           </section>
         ) : null}
 
@@ -2794,7 +2795,7 @@ function AttendanceReport({
   return (
     <section className="content-grid">
       {!reportEmployeeDetailId ? (
-        <DataPanel title="Pilih karyawan" actions={<button className="ghost-button report-payroll-link" type="button" onClick={onOpenPayroll}><UiIcon name="wallet" size={17} />Buka Payroll</button>}>
+        <AdminOverview eyebrow="Laporan absensi" title="Pilih karyawan" actions={<button className="secondary-button report-payroll-link" type="button" onClick={onOpenPayroll}><UiIcon name="wallet" size={17} />Buka Payroll</button>}>
           {employees.length > 0 ? <div className="table-wrap" role="region" aria-label="Karyawan dalam laporan" tabIndex={0}>
             <table className="employee-report-table">
               <thead>
@@ -2831,9 +2832,9 @@ function AttendanceReport({
               </tbody>
             </table>
           </div> : <p className="empty-state">Belum ada karyawan.</p>}
-        </DataPanel>
+        </AdminOverview>
       ) : (
-        <DataPanel
+        <AdminOverview eyebrow="Laporan absensi"
           actions={<button className="ghost-button report-detail-actions" onClick={() => setReportEmployeeDetailId(null)} type="button">Kembali ke daftar</button>}
           title={`Absensi ${selectedReportEmployee?.name ?? "karyawan"}`}
         >
@@ -2944,7 +2945,7 @@ function AttendanceReport({
             ))}
           </ul>
           </>}
-        </DataPanel>
+        </AdminOverview>
       )}
     </section>
   );
@@ -2973,28 +2974,6 @@ function AttendanceEvidence({ record }: { record?: AttendanceRecord }) {
     </div>
   );
 }
-
-
-function DataPanel({
-  title,
-  children,
-  actions,
-}: {
-  title: string;
-  children: React.ReactNode;
-  actions?: React.ReactNode;
-}) {
-  return (
-    <section className="panel">
-      <div className="section-title">
-        <h3>{title}</h3>
-        {actions}
-      </div>
-      {children}
-    </section>
-  );
-}
-
 function MasterStatusFilter({
   label, value, onChange, includeAll = true, inactiveCount,
 }: {

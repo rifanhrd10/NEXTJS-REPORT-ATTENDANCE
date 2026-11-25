@@ -6,6 +6,7 @@ import type { MonitorData, MonitorRow, MonitorStatus } from "./monitor-model";
 import { dashboardRowIsIncomplete, dashboardRowNeedsAttention } from "./dashboard-data";
 import { dateInZone, formatDisplayDate, formatDisplayDateRange, shiftDate } from "./time";
 import { UiIcon } from "../ui-icon";
+import { AdminMetric, AdminOverview } from "./admin-overview";
 import "./calendar.css";
 
 const alertStatuses: Partial<Record<MonitorStatus, true>> = {waiting: true, absent: true, incomplete: true, late: true, early: true, rejected: true, unplanned: true};
@@ -143,11 +144,22 @@ export function AttendanceCalendar({ initialDate, initialOutletId = "", initialA
     {showAlerts && (loading ? <p role="status">Memuat absensi…</p> : data ? renderTable(visibleAlerts) : null)}
   </section>;
   return <section className="attendance-calendar" aria-label="Kalender monitoring absensi">
-    <div className="section-toolbar calendar-toolbar-status"><div className="calendar-sync"><span className={error ? "sync-error" : "sync-live"}>{error ? "Pembaruan gagal" : loading ? "Memperbarui…" : "Terkini"}</span>{data ? <small>{dateLabel(today)} · {clock(data.generatedAt, "Asia/Jakarta")} WIB</small> : null}</div><button className="secondary-button calendar-icon-button" type="button" disabled={loading} onClick={() => setRefresh((value) => value + 1)}><UiIcon name="refresh" size={16}/>Perbarui</button></div>
-    {error ? <p className="form-error" role="alert">{error}{data ? " Data sebelumnya tetap ditampilkan." : ""}</p> : null}
+    <AdminOverview title="Kehadiran dalam periode"
+      meta={error ? "Pembaruan gagal" : loading ? "Memperbarui…" : data ? `${dateLabel(today)} · Diperbarui ${clock(data.generatedAt, "Asia/Jakarta")} WIB` : null}
+      actions={<button className="secondary-button calendar-icon-button" type="button" disabled={loading} onClick={() => setRefresh((value) => value + 1)}><UiIcon name="refresh" size={16}/>Perbarui</button>}
+    >
+      {error && <p className="form-error" role="alert">{error}</p>}
+      <div className="admin-summary-grid admin-summary-grid--compact">
+        {metrics.map(([label, count, icon], index) => <AdminMetric key={label} label={label} value={count} icon={icon} tone={index === 3 && count > 0 ? "warn" : index === 1 ? "good" : "blue"} />)}
+      </div>
+      <div className="calendar-filter-grid" role="group" aria-label="Filter kalender">
+        <label>Outlet<select value={outletId} onChange={(event) => {setOutletId(event.target.value); setEmployeeId("");}}><option value="">Semua outlet dalam akses</option>{data?.outlets.map((outlet) => <option key={outlet.id} value={outlet.id}>{outlet.name}</option>)}</select></label>
+        <label>Karyawan<select value={employeeId} onChange={(event) => setEmployeeId(event.target.value)}><option value="">Semua karyawan</option>{data?.employees.map((employee) => <option key={employee.id} value={employee.id}>{employee.name}</option>)}</select></label>
+        <label>Status<select value={status} onChange={(event) => setStatus(event.target.value as MonitorStatus | "")}><option value="">Semua status</option>{Object.entries(MONITOR_STATUS).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label>
+        <label>Tanggal<input type="date" value={anchor} onChange={(event) => {if (event.target.value) {setAnchor(event.target.value); setSelectedDate(event.target.value);}}} /></label>
+      </div>
+    </AdminOverview>
     {initialAlertFocus && alertsPanel}
-    <div className="calendar-metrics">{metrics.map(([label, count, icon], index) => <article className={index === 3 && count > 0 ? "calendar-metric-attention" : ""} key={label}><span className="calendar-metric-icon"><UiIcon name={icon} size={16}/></span><div><span>{label}</span><strong>{count}</strong></div></article>)}</div>
-    <section className="calendar-toolbar" aria-label="Filter kalender"><div className="calendar-filter-grid"><label>Outlet<select value={outletId} onChange={(event) => {setOutletId(event.target.value); setEmployeeId("");}}><option value="">Semua outlet dalam akses</option>{data?.outlets.map((outlet) => <option key={outlet.id} value={outlet.id}>{outlet.name}</option>)}</select></label><label>Karyawan<select value={employeeId} onChange={(event) => setEmployeeId(event.target.value)}><option value="">Semua karyawan</option>{data?.employees.map((employee) => <option key={employee.id} value={employee.id}>{employee.name}</option>)}</select></label><label>Status<select value={status} onChange={(event) => setStatus(event.target.value as MonitorStatus | "")}><option value="">Semua status</option>{Object.entries(MONITOR_STATUS).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label><label>Tanggal<input type="date" value={anchor} onChange={(event) => {if (event.target.value) {setAnchor(event.target.value); setSelectedDate(event.target.value);}}} /></label></div></section>
     <div className="calendar-navigation">
       <div className="calendar-period-actions">
         <button className="secondary-button calendar-nav-button" type="button" aria-label="Periode sebelumnya" onClick={() => move(-1)}><UiIcon name="arrow-left" size={16}/><span>Sebelumnya</span></button>

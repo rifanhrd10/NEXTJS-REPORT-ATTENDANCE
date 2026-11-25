@@ -44,7 +44,7 @@
 .requests-panel__metric strong { color: var(--foreground); font-size: 26px; line-height: 1.1; font-variant-numeric: tabular-nums; }
 .requests-panel__metric--pending > span { color: var(--warning); }
 
-.requests-panel > .report-period { margin: 0; }
+.requests-panel > .admin-overview .report-period { margin: 0; }
 .requests-panel__grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; min-width: 0; }
 
 .requests-panel__card {

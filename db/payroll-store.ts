@@ -710,6 +710,28 @@ export async function listPayrollPeriods(input: { from?: string; to?: string; ou
   return results.map(mapPeriod);
 }
 
+export async function payrollReviewSummary(
+  outletDates: Array<{ date: string; outletId: string }>,
+) {
+  if (!outletDates.length) return { count: 0, periodId: null };
+  await ensurePayrollSchema();
+  const db = await getD1();
+  const conditions = outletDates.map(() => "(outlet_id = ? AND date_to < ?)").join(" OR ");
+  const bindings = outletDates.flatMap(({ date, outletId }) => [outletId, date]);
+  const row = await db.prepare(`
+    WITH review AS (
+      SELECT id, date_to, created_at
+      FROM payroll_periods
+      WHERE status = 'preview' AND (${conditions})
+    )
+    SELECT COUNT(*) AS count, (
+      SELECT id FROM review ORDER BY date_to DESC, created_at DESC, id DESC LIMIT 1
+    ) AS period_id
+    FROM review
+  `).bind(...bindings).first<{ count: number; period_id: string | null }>();
+  return { count: Number(row?.count ?? 0), periodId: row?.period_id ?? null };
+}
+
 export async function listPayrollSlips(input: { employeeId?: string; periodId?: string; outletIds?: string[]; slipId?: string }) {
   if (input.outletIds && input.outletIds.length === 0) return [];
   await ensurePayrollSchema(); const db = await getD1(); const conditions: string[] = []; const values: unknown[] = [];

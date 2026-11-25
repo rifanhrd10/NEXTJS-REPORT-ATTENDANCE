@@ -427,14 +427,24 @@ export async function ensureWorkforceSchema(): Promise<void> {
   return workforceSchemaPromise;
 }
 
-export async function listApprovedAbsences(from: string, to: string): Promise<ApprovedAbsence[]> {
+export async function listApprovedAbsences(
+  from: string,
+  to: string,
+  outletIds?: string[],
+): Promise<ApprovedAbsence[]> {
   workforceDateKeys(from, to);
+  if (outletIds && !outletIds.length) return [];
   await ensureWorkforceSchema();
   const db = await getD1();
+  const outletScope = outletIds?.length
+    ? ` AND outlet_id IN (${outletIds.map(() => "?").join(",")})`
+    : "";
   const { results = [] } = await db.prepare(`
     SELECT id, employee_id, outlet_id, work_date, kind, paid
-    FROM workforce_absences WHERE work_date >= ? AND work_date <= ? ORDER BY work_date,id
-  `).bind(from, to).all<{
+    FROM workforce_absences
+    WHERE work_date >= ? AND work_date <= ?${outletScope}
+    ORDER BY work_date,id
+  `).bind(from, to, ...(outletIds ?? [])).all<{
     id: string; employee_id: string; outlet_id: string; work_date: string; kind: AbsenceKind; paid: number;
   }>();
   return results.map((row) => ({
@@ -534,6 +544,32 @@ export async function workforcePendingCount(outletIds?: string[]) {
     : "status = 'pending'";
   const row = await db.prepare(`SELECT COUNT(*) AS count FROM workforce_requests WHERE ${where}`)
     .bind(...(outletIds ?? [])).first<{ count: number }>();
+  return Number(row?.count ?? 0);
+}
+
+export async function workforcePendingAbsenceCount(input: {
+  from: string;
+  outletIds?: string[];
+  to: string;
+}) {
+  workforceDateKeys(input.from, input.to);
+  await ensureWorkforceSchema();
+  if (input.outletIds && !input.outletIds.length) return 0;
+  const conditions = [
+    "status = 'pending'",
+    "kind IN ('leave','permission','sick')",
+    "end_date >= ?",
+    "start_date <= ?",
+  ];
+  const bindings: unknown[] = [input.from, input.to];
+  if (input.outletIds) {
+    conditions.push(`outlet_id IN (${input.outletIds.map(() => "?").join(",")})`);
+    bindings.push(...input.outletIds);
+  }
+  const db = await getD1();
+  const row = await db.prepare(
+    `SELECT COUNT(*) AS count FROM workforce_requests WHERE ${conditions.join(" AND ")}`,
+  ).bind(...bindings).first<{ count: number }>();
   return Number(row?.count ?? 0);
 }
 

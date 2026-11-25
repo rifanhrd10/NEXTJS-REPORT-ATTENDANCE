@@ -190,18 +190,6 @@ input:disabled, select:disabled, textarea:disabled { cursor: not-allowed; backgr
 
 .section-toolbar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; margin: 0; }
 .section-heading { margin: 0; font-size: 20px; font-weight: 600; line-height: 1.3; }
-.dashboard-flow { display: grid; gap: var(--ui-section-gap); }
-.dashboard-summary { color: var(--muted); font-size: var(--ui-label-size); }
-.metric-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
-.metric { display: grid; gap: 12px; min-width: 0; border: 1px solid var(--line); border-radius: var(--ui-card-radius); background: white; padding: var(--ui-card-padding); }
-.metric-heading { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
-.metric-heading > span:first-child { color: #687790; font-size: var(--ui-label-size); font-weight: 500; }
-.metric-icon { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 8px; background: var(--primary-soft); color: var(--primary); }
-.metric.good .metric-icon { background: var(--good-soft); color: var(--good); }
-.metric.warn .metric-icon { background: var(--warning-soft); color: var(--warning); }
-.metric.danger .metric-icon { background: var(--danger-soft); color: var(--danger); }
-.metric > strong { font-size: 26px; line-height: 1.2; font-weight: 600; letter-spacing: -.025em; font-variant-numeric: tabular-nums; }
-.panel-meta { color: #8b98aa; font-size: 11px; white-space: nowrap; }
 .empty-state { display: grid; place-items: center; min-height: 140px; margin: 0; padding: 24px; color: var(--muted); text-align: center; font-size: var(--ui-label-size); }
 .employee-identity { display: flex; align-items: center; gap: 12px; }
 .employee-initials { display: grid; place-items: center; width: 37px; height: 37px; flex-shrink: 0; border-radius: 12px; background: #edf2fb; color: #6d87ad; font-size: 11px; font-weight: 600; }
@@ -210,11 +198,6 @@ input:disabled, select:disabled, textarea:disabled { cursor: not-allowed; backgr
 .content-grid {
   display: grid;
   gap: var(--ui-section-gap);
-}
-
-.content-grid.two {
-  grid-template-columns: minmax(290px, .8fr) minmax(0, 1.4fr);
-  align-items: start;
 }
 
 .panel {
@@ -876,8 +859,7 @@ tbody tr:hover td { background: #fafcff; }
   text-transform: none;
 }
 
-.outlet-list,
-.outlet-monitor {
+.outlet-list {
   display: grid;
   gap: 12px;
 }
@@ -1258,26 +1240,11 @@ tbody tr:hover td { background: #fafcff; }
   line-height: 1.55;
 }
 
-.outlet-monitor article { display: grid; gap: 16px; border: 1px solid var(--line); border-radius: 12px; padding: 16px; }
-.outlet-summary-title { display: flex; align-items: center; gap: 10px; }
-.outlet-summary-title > div { min-width: 0; }
-.outlet-summary-title strong { display: block; font-size: 12px; color: #3f506b; font-weight: 550; }
-.outlet-summary-title > div > span { display: block; font-size: 10px; color: #94a1b5; margin-top: 3px; }
-.outlet-summary-title > .badge { margin-left: auto; }
-.outlet-symbol { display: grid; place-items: center; width: 35px; height: 35px; border-radius: 9px; background: #f2f5fa; color: #7e95b9; flex-shrink: 0; }
-.outlet-summary-facts { display: flex; gap: 12px; justify-content: space-between; border-top: 1px solid #f0f3f7; padding-top: 12px; }
-.outlet-summary-facts span { display: inline-flex; align-items: center; gap: 4px; color: #94a0b3; font-size: 9px; }
-.outlet-summary-facts b { color: #526989; font-weight: 550; }
-
 @media (max-width: 1200px) {
   .app-shell { grid-template-columns: 232px minmax(0, 1fr); }
   .sidebar { padding-inline: 14px; }
   .workspace { padding-inline: 24px; }
   .topbar-tools .date-chip { display: none; }
-  .content-grid.two { grid-template-columns: 1fr; }
-}
-@media (max-width: 1000px) {
-  .metric-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 900px) {
   .login-shell { grid-template-columns: minmax(0, 1fr); }
@@ -1310,9 +1277,6 @@ tbody tr:hover td { background: #fafcff; }
   .employee-app-link { width: 34px; height: 34px; padding: 8px; }
   .employee-app-link > span, .employee-app-link > svg:last-child { display: none; }
   .admin-avatar { display: none; }
-  .metric-icon { width: 26px; height: 26px; border-radius: 8px; }
-  .metric-icon svg { width: 15px; height: 15px; }
-  .metric-grid { gap: 12px; }
   .section-title { flex-wrap: wrap; gap: 12px; }
   .salary-slip-header { align-items: flex-start; flex-direction: column; }
   .modal-backdrop { padding: 10px; }

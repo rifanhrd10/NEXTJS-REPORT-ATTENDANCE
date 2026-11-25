@@ -175,6 +175,12 @@ paths:
         "200": { description: Server-authoritative attendance accepted or replayed }
         "409": { $ref: "#/components/responses/Error" }
         "422": { $ref: "#/components/responses/Error" }
+  /api/operations/dashboard:
+    get:
+      description: Admin operations snapshot with outlet-local attendance and ranked outlets, pending absence approvals, ended payroll previews, and recent activity.
+      responses:
+        "200": { description: Outlet-scoped dashboard snapshot without payroll amounts }
+        "401": { $ref: "#/components/responses/Error" }
   /api/operations/monitor:
     get:
       description: Outlet-scoped calendar rows, safe filter options, and generation time. Maximum 63 days.

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent, MouseEvent } from "react";
 import type { AdminPrincipal } from "../db/auth-store";
 
@@ -12,6 +12,7 @@ import {
 } from "./admin-session";
 import type { AdminReportSheet, AdminTabId } from "./admin-session";
 import { AttendanceCalendar } from "./operations/attendance-calendar";
+import { DashboardPanel, type DashboardDestination } from "./operations/dashboard-panel";
 import { RosterAdminPanel } from "./operations/roster-panel";
 import { RequestsAdminPanel } from "./operations/requests-panel";
 import { PayrollAdminPanel } from "./operations/payroll-panel";
@@ -308,14 +309,6 @@ function formatBirthDateInput(value: string) {
 function formatRupiahInputElement(input: HTMLInputElement) {
   input.value = rupiahInputValue(parseRupiahInput(input.value));
   input.setSelectionRange(input.value.length, input.value.length);
-}
-
-function timeLabel(value: string) {
-  return new Intl.DateTimeFormat("id-ID", {
-    dateStyle: "medium",
-    timeStyle: "short",
-    timeZone: "Asia/Jakarta",
-  }).format(new Date(value));
 }
 
 function dateKey(value: string) {
@@ -752,6 +745,11 @@ export function AttendanceApp({
     };
   }, [initialNow]);
   const [activeTab, setActiveTab] = useState<AdminTabId>(initialActiveTab);
+  const [dashboardDestination, setDashboardDestination] = useState<DashboardDestination | null>(null);
+  const tabHeading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (dashboardDestination) tabHeading.current?.focus();
+  }, [dashboardDestination]);
   const [navigationOpen, setNavigationOpen] = useState(false);
   const [loginUsername, setLoginUsername] = useState("");
   const [loginPassword, setLoginPassword] = useState("");
@@ -878,66 +876,41 @@ export function AttendanceApp({
     920,
   );
 
-  const metrics = useMemo(() => {
-    const todayKey = localDateKeyFromDate(new Date());
-    const today = visibleAttendance.filter(
-      (item) =>
-        item.type === "Masuk" &&
-        (item.workDate ?? dateKey(item.time)) === todayKey,
-    );
-    return {
-      present: today.filter((item) => item.status !== "Ditolak").length,
-      late: today.filter((item) => item.status === "Terlambat").length,
-      rejected: today.filter((item) => item.status === "Ditolak").length,
-      deduction: today.reduce((sum, item) => sum + item.deduction, 0),
-    };
-  }, [visibleAttendance]);
-
-  const outletSummary = useMemo(() => {
-    const todayKey = localDateKeyFromDate(new Date());
-    return activeOutlets.map((outlet) => {
-      const outletEmployees = activeEmployees.filter(
-        (employee) => employee.outletId === outlet.id && employee.status === "Aktif",
-      );
-      const records = visibleAttendance.filter(
-        (item) =>
-          item.outletId === outlet.id &&
-          (item.workDate ?? dateKey(item.time)) === todayKey,
-      );
-      return {
-        ...outlet,
-        employees: outletEmployees.length,
-        late: records.filter((item) => item.status === "Terlambat").length,
-        rejected: records.filter((item) => item.status === "Ditolak").length,
-      };
-    });
-  }, [activeEmployees, activeOutlets, visibleAttendance]);
   const visibleTab =
     currentAdmin && adminCanOpenTab(currentAdmin, activeTab) ? activeTab : "kalender";
 
   useEffect(() => {
     if (!isLoggedIn) return;
     let active = true;
-    void Promise.all([
-      fetchAdminMasterFromApi(),
-      fetchAdminAttendanceFromApi(),
-    ])
-      .then(([master, records]) => {
+    void fetchAdminMasterFromApi()
+      .then((master) => {
         if (!active) return;
         setEmployees(master.employees);
         setAdmins(master.admins);
         setOutlets(master.outlets);
         setPositions(master.positions);
         setRegions(master.regions);
-        setAttendance(records);
       })
       .catch((error) => {
         if (active) setUiError(error instanceof Error ? error.message : "Data admin gagal dimuat.");
       });
+    return () => { active = false; };
+  }, [isLoggedIn]);
+
+  useEffect(() => {
+    if (!isLoggedIn || visibleTab !== "laporan") return;
+    let active = true;
+    void fetchAdminAttendanceFromApi()
+      .then((records) => {
+        if (active) setAttendance(records);
+      })
+      .catch((error) => {
+        if (active) setUiError(error instanceof Error ? error.message : "Laporan absensi gagal dimuat.");
+      });
     return () => {
       active = false;
     };
-  }, [isLoggedIn]);
+  }, [isLoggedIn, visibleTab]);
 
   useEffect(() => {
     const reportState = JSON.stringify({
@@ -988,6 +961,8 @@ export function AttendanceApp({
     clearBrowserPreference(ADMIN_ACTIVE_TAB_STORAGE_KEY);
     clearBrowserPreference(ADMIN_REPORT_STATE_STORAGE_KEY);
     setCurrentAdmin(null);
+    setDashboardDestination(null);
+    setAttendance([]);
     setActiveTab("kalender");
     setReportSheet("employee");
     setReportEmployeeDetailId(null);
@@ -995,7 +970,7 @@ export function AttendanceApp({
     setReportSalaryPeriodStartKey(currentSalaryPeriodStartKey());
   }
 
-  function handleAdminTabChange(tab: AdminTabId) {
+  function handleAdminTabChange(tab: AdminTabId, destination: DashboardDestination | null = null) {
     if (!adminCanOpenTab(currentAdmin, tab)) return;
     setNavigationOpen(false);
     window.localStorage.setItem(ADMIN_ACTIVE_TAB_STORAGE_KEY, tab);
@@ -1004,6 +979,7 @@ export function AttendanceApp({
       tab,
       60 * 60 * 24 * 30,
     );
+    setDashboardDestination(destination);
     setActiveTab(tab);
   }
 
@@ -1629,7 +1605,7 @@ export function AttendanceApp({
         <header className="topbar">
           <div className="topbar-title">
             <button className="navigation-toggle" type="button" aria-label="Buka navigasi" aria-expanded={navigationOpen} aria-controls="admin-navigation" onClick={() => setNavigationOpen(!navigationOpen)}><UiIcon name="menu" /></button>
-            <h1>{tabTitle(visibleTab)}</h1>
+            <h1 ref={tabHeading} tabIndex={-1}>{tabTitle(visibleTab)}</h1>
           </div>
           <div className="topbar-tools">
             <span className="date-chip"><UiIcon name="calendar" size={16} />{initialDates.label}</span>
@@ -1639,20 +1615,19 @@ export function AttendanceApp({
         </header>
         {uiError && !crudModal ? <p className="form-error" role="alert">{uiError}</p> : null}
 
-        {visibleTab === "dashboard" ? (
-          <Dashboard
-            attendance={visibleAttendance}
-            employees={activeEmployees}
-            metrics={metrics}
-            outlets={outletSummary}
-            onNavigate={handleAdminTabChange}
-          />
-        ) : null}
+        {visibleTab === "dashboard" ? <DashboardPanel onNavigate={(destination) => handleAdminTabChange(destination.tab, destination)} /> : null}
 
-        {visibleTab === "kalender" ? <AttendanceCalendar initialDate={initialDates.jakarta} /> : null}
+        {visibleTab === "kalender" ? <AttendanceCalendar
+          initialDate={(dashboardDestination?.tab === "kalender" && dashboardDestination.date) || initialDates.jakarta}
+          initialOutletId={dashboardDestination?.tab === "kalender" ? dashboardDestination.outletId : undefined}
+          initialAlertFocus={dashboardDestination?.tab === "kalender" ? dashboardDestination.alerts : undefined}
+          initialOutletDates={dashboardDestination?.tab === "kalender" ? dashboardDestination.outletDates : undefined}
+        /> : null}
         {visibleTab === "roster" ? <RosterAdminPanel today={initialDates.utc} /> : null}
         {visibleTab === "pengajuan" ? <RequestsAdminPanel initialDate={initialDates.utc} /> : null}
-        {visibleTab === "payroll" ? <PayrollAdminPanel today={initialDates.utc} /> : null}
+        {visibleTab === "payroll" ? <PayrollAdminPanel today={initialDates.utc}
+          initialPeriodId={dashboardDestination?.tab === "payroll" ? dashboardDestination.periodId : undefined}
+        /> : null}
 
         {visibleTab === "laporan" ? (
           <AttendanceReport
@@ -2800,45 +2775,6 @@ function tabTitle(tab: string) {
   return titles[tab] ?? "SORA Attendance";
 }
 
-function Dashboard({
-  metrics, outlets, attendance, employees, onNavigate,
-}: {
-  metrics: { present: number; late: number; rejected: number; deduction: number };
-  outlets: Array<Outlet & { employees: number; late: number; rejected: number }>;
-  attendance: AttendanceRecord[];
-  employees: Employee[];
-  onNavigate: (tab: AdminTabId) => void;
-}) {
-  const today = localDateKeyFromDate(new Date());
-  const todayAttendance = attendance.filter((item) => (item.workDate ?? dateKey(item.time)) === today);
-  return (
-    <section className="dashboard-flow">
-      <div className="section-toolbar">
-        <span className="dashboard-summary">{outlets.length} outlet · {employees.length} karyawan</span>
-        <button type="button" className="secondary-button" onClick={() => onNavigate("kalender")}><UiIcon name="calendar" size={18} />Buka kalender</button>
-      </div>
-      <div className="metric-grid">
-        <Metric label="Masuk valid" value={metrics.present.toString()} tone="good" />
-        <Metric label="Terlambat" value={metrics.late.toString()} tone="warn" />
-        <Metric label="Ditolak" value={metrics.rejected.toString()} tone="danger" />
-        <Metric label="Total potongan" value={currency(metrics.deduction)} tone="neutral" />
-      </div>
-      <section className="content-grid two">
-        <DataPanel title="Ringkasan outlet" actions={<span className="panel-meta">{outlets.length} outlet</span>}>
-          <div className="outlet-monitor">
-            {outlets.length === 0 ? <p className="empty-state">Belum ada outlet.</p> : outlets.map((outlet) => (
-              <article key={outlet.id}>
-                <div className="outlet-summary-title"><span className="outlet-symbol"><UiIcon name="store" size={19} /></span><div><strong>{outlet.name}</strong><span>{outlet.employees} karyawan aktif</span></div><span className="badge good">Aktif</span></div>
-                <div className="outlet-summary-facts"><span><b>{outlet.late}</b> terlambat</span><span><b>{outlet.rejected}</b> ditolak</span><span><UiIcon name="location" size={13} />{outlet.radius} m radius</span></div>
-              </article>
-            ))}
-          </div>
-        </DataPanel>
-        <AttendanceTable attendance={todayAttendance} employees={employees} outlets={outlets} title="Aktivitas hari ini" />
-      </section>
-    </section>
-  );
-}
 
 function AttendanceReport({
   activeOutlets,
@@ -3360,22 +3296,6 @@ function AttendanceEvidence({ record }: { record?: AttendanceRecord }) {
   );
 }
 
-function Metric({
-  label,
-  value,
-  tone,
-}: {
-  label: string;
-  value: string;
-  tone: "good" | "warn" | "danger" | "neutral";
-}) {
-  return (
-    <article className={`metric ${tone}`}>
-      <div className="metric-heading"><span>{label}</span><span className="metric-icon"><UiIcon name={tone === "good" ? "check" : tone === "warn" ? "clock" : tone === "danger" ? "shield" : "wallet"} size={19} /></span></div>
-      <strong>{value}</strong>
-    </article>
-  );
-}
 
 function DataPanel({
   title,
@@ -3452,60 +3372,3 @@ function ActionButtons({
   );
 }
 
-function AttendanceTable({
-  attendance,
-  employees,
-  outlets,
-  title,
-}: {
-  attendance: AttendanceRecord[];
-  employees: Employee[];
-  outlets: Outlet[];
-  title: string;
-}) {
-  return (
-    <DataPanel title={title}>
-      {attendance.length === 0 ? <p className="empty-state">Belum ada absensi hari ini.</p> : null}
-      <div className="table-wrap" hidden={attendance.length === 0}>
-        <table>
-          <thead>
-            <tr>
-              <th>Karyawan</th>
-              <th>Outlet</th>
-              <th>Waktu</th>
-              <th>Status</th>
-              <th>Potongan</th>
-            </tr>
-          </thead>
-          <tbody>
-            {attendance.map((record) => {
-              const employee = employees.find((item) => item.id === record.employeeId);
-              const outlet = outlets.find((item) => item.id === record.outletId);
-              return (
-                <tr key={record.id}>
-                  <td>
-                    <strong>{employee?.name}</strong>
-                    <small>
-                      {record.type} | {record.shiftKey === "shift1" ? "Shift 1" : "Shift 2"}
-                    </small>
-                  </td>
-                  <td>{outlet?.name}</td>
-                  <td>{timeLabel(record.time)}</td>
-                  <td>
-                    <span className={`badge ${statusTone(record.status)}`}>
-                      {record.status}
-                    </span>
-                    <small>
-                      Telat {record.lateMinutes} menit | skor {record.antiSpoofScore}
-                    </small>
-                  </td>
-                  <td>{currency(record.deduction)}</td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
-    </DataPanel>
-  );
-}

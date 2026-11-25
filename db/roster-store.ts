@@ -283,10 +283,22 @@ export function ensureRosterSchema(): Promise<void> {
   return schemaReady;
 }
 
-export async function listRosterAssignments(from: string, to: string): Promise<RosterAssignment[]> {
-  validRange(from, to); await ensureRosterSchema(); const db = await getD1();
+export async function listRosterAssignments(
+  from: string,
+  to: string,
+  outletIds?: string[],
+): Promise<RosterAssignment[]> {
+  validRange(from, to);
+  if (outletIds && !outletIds.length) return [];
+  await ensureRosterSchema();
+  const db = await getD1();
+  const outletScope = outletIds?.length
+    ? ` AND outlet_id IN (${outletIds.map(() => "?").join(",")})`
+    : "";
   const { results = [] } = await db.prepare(`SELECT id,employee_id,outlet_id,work_date,shift_key,kind,start,end,start_at,end_at,reason,actor_admin_id,version
-    FROM roster_assignments WHERE work_date BETWEEN ? AND ? ORDER BY work_date,start,employee_id`).bind(from, to).all<AssignmentRow>();
+    FROM roster_assignments WHERE work_date BETWEEN ? AND ?${outletScope} ORDER BY work_date,start,employee_id`)
+    .bind(from, to, ...(outletIds ?? []))
+    .all<AssignmentRow>();
   return results.map(publicAssignment);
 }
 export async function getRosterAssignment(employeeId: string, workDate: string): Promise<RosterAssignment | null> {

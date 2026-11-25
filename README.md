@@ -42,6 +42,7 @@ No default password or signing secret exists. Create each employee PIN through t
 
 ## Retail operations
 
+- **Dashboard** surfaces incomplete attendance after shift end, pending leave/permission/sick requests, and ended payroll previews awaiting review. Each action opens its operational page. The attendance snapshot compares accepted check-ins with dated rosters, distinguishes upcoming shifts from overdue arrivals, and ranks active outlets by issues. Dates follow each outlet's timezone. Review payroll deductions in **Lembur & Payroll**, not on the attendance dashboard.
 - **Kalender Kehadiran** is the default admin landing page: month/week views, day details, outlet/employee/status filters, exceptions, outlet summaries, and CSV export. Visible pages refresh every 30 seconds; this is polling, not instantaneous push.
 - **Jadwal & Kebutuhan Staf** manages dated work/off assignments, position-specific minimum staffing, cross-outlet assignments, employee-agreed swaps, and change history.
 - **Cuti & Persetujuan** handles leave/permission/sick requests, dated balances, private attachments, approver delegation, and attendance corrections. A requester cannot approve their own request. Paid entitlement usage excludes roster off days.
@@ -59,6 +60,8 @@ Grant real leave entitlements and configure staffing requirements; no automatic 
 Direct `POST /api/attendance` corrections are removed. All callers must create a correction through `/api/operations/requests` and obtain approval. Approved corrections append immutable snapshots; subsequent corrections append new approvals rather than editing history. Locked payroll sources cannot be corrected; use an audited payroll adjustment.
 
 `GET /api/operations/monitor?from=YYYY-MM-DD&to=YYYY-MM-DD` serves the calendar within the authenticated admin's outlet scope. Optional `outletId` and `employeeId` narrow results. Ranges are limited to 63 days; oversized evidence sets fail explicitly instead of producing a partial report. No roster means no inferred absence; absence is marked only after the scheduled shift ends. Status lateness uses the existing 10-minute operational threshold, while payroll follows its configured policy.
+
+`GET /api/operations/dashboard` serves the authenticated, outlet-scoped daily snapshot and up to eight recent records. Approval counts use the request queue's default date window and include active delegations; these do not widen attendance or payroll scope. Payroll review counts ended preview periods, not a guarantee that each period can be locked.
 
 ## Production configuration
 

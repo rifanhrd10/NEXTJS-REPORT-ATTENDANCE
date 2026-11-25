@@ -50,6 +50,7 @@ No default password or signing secret exists. Create each employee PIN through t
 - **Karyawan → Nonaktif** shows deactivated employees. Deactivation revokes employee sessions without deleting the employee record, their code, or their attendance, requests, and payroll history. Edit the same record to reactivate it, rather than creating a duplicate.
 - Master employee status is either **Aktif** or **Nonaktif**. Dated leave is handled in **Cuti & Persetujuan** and does not change the master status. The retired manual **Cuti** status migrates to **Nonaktif** to keep those accounts blocked until an admin explicitly reactivates them.
 - **Laporan Absensi** opens with searchable active employees. Choose **Arsip karyawan** for inactive employees. Each report covers the first through the last day of one calendar month and remembers the selected month after refresh. The summary counts days with accepted check-ins, late arrivals, early departures, and excused days (including approved leave, permission, and sick days). Desktop uses a daily table; phones use compact rows with expandable shift and evidence details. **Koreksi** routes submissions to **Cuti & Persetujuan**. This report does not change payroll periods or the attendance evidence retention policy.
+- **Unduh Excel** downloads the selected employee and month as an `.xlsx` workbook. **Ringkasan** shows the employee, month, and totals; **Rincian Harian** includes every date, outlet, shift, punches, deviation minutes, and status notes. Attendance photos are not embedded.
 
 ## Retail operations
 

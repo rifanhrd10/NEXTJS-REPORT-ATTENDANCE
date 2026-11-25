@@ -15,6 +15,7 @@ import {
 import type { AdminTabId } from "./admin-session";
 import { AdminMetric, AdminOverview } from "./operations/admin-overview";
 import { AttendanceCalendar } from "./operations/attendance-calendar";
+import { downloadAttendanceReport } from "./operations/attendance-report-xlsx";
 import { DashboardPanel, type DashboardDestination } from "./operations/dashboard-panel";
 import { RosterAdminPanel } from "./operations/roster-panel";
 import { RequestsAdminPanel } from "./operations/requests-panel";
@@ -2681,6 +2682,8 @@ function AttendanceReport({
 }) {
   const [showArchive, setShowArchive] = useState(false);
   const [search, setSearch] = useState("");
+  const [exporting, setExporting] = useState(false);
+  const [exportError, setExportError] = useState("");
   const term = search.trim().toLocaleLowerCase("id");
   const listedEmployees = employees.filter((employee) =>
     employee.status === (showArchive ? "Nonaktif" : "Aktif") &&
@@ -2691,7 +2694,10 @@ function AttendanceReport({
   );
   const currentMonth = today.slice(0, 7);
   const changeMonth = (value: string) => {
-    if (isAttendanceReportMonth(value) && value <= currentMonth) onMonthChange(value);
+    if (isAttendanceReportMonth(value) && value <= currentMonth) {
+      setExportError("");
+      onMonthChange(value);
+    }
   };
 
   const report = useMemo(() => {
@@ -2761,6 +2767,19 @@ function AttendanceReport({
     return { totals, rows };
   }, [absences, attendance, outlets, reportEmployeeDetailId, range.days, today]);
 
+  async function downloadExcel() {
+    if (!selectedReportEmployee || attendanceLoading || attendanceError || exporting) return;
+    setExporting(true);
+    setExportError("");
+    try {
+      await downloadAttendanceReport(selectedReportEmployee, month, range, report);
+    } catch {
+      setExportError("File Excel gagal diunduh. Coba lagi.");
+    } finally {
+      setExporting(false);
+    }
+  }
+
   return (
     <section className="content-grid">
       {!reportEmployeeDetailId ? (
@@ -2820,6 +2839,7 @@ function AttendanceReport({
         <AdminOverview eyebrow="Laporan bulanan"
           actions={<button className="secondary-button" onClick={() => {
             setShowArchive(selectedReportEmployee?.status === "Nonaktif");
+            setExportError("");
             setReportEmployeeDetailId(null);
           }} type="button"><UiIcon name="arrow-left" size={16} />Kembali</button>}
           title={selectedReportEmployee?.name ?? "Absensi karyawan"}
@@ -2832,9 +2852,15 @@ function AttendanceReport({
               <button className="period-step" type="button" aria-label="Bulan berikutnya" disabled={month >= currentMonth} onClick={() => changeMonth(shiftReportMonth(month, 1))}><UiIcon name="arrow-right" size={16} /></button>
             </div>
             <span className="report-month-range" aria-live="polite">{range.label}</span>
+            <button className="primary-button report-excel-button" type="button"
+              disabled={!selectedReportEmployee || attendanceLoading || Boolean(attendanceError) || exporting}
+              onClick={() => void downloadExcel()}>
+              <UiIcon name="download" size={16} />{exporting ? "Menyiapkan Excel…" : "Unduh Excel"}
+            </button>
           </div>
           {attendanceLoading && <p className="empty-state" role="status">Memuat riwayat absensi…</p>}
           {attendanceError && <p className="form-error" role="alert">{attendanceError}</p>}
+          {exportError && <p className="form-error" role="alert">{exportError}</p>}
           {!attendanceLoading && !attendanceError && <>
             <div className="admin-summary-grid admin-summary-grid--compact report-totals" role="group" aria-label="Ringkasan bulanan">
               <AdminMetric label="Hari hadir" value={report.totals.present} icon="check" tone="good" />

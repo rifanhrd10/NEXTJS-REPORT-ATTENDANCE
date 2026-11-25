@@ -433,6 +433,7 @@ button.admin-metric:hover { border-color: #b1c6eb; background: var(--primary-sof
 .report-month-nav { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 8px; align-items: center; }
 .report-month-nav input { min-width: 0; }
 .report-month-nav .period-step:disabled { cursor: not-allowed; opacity: .45; }
+.report-excel-button { margin-inline-start: auto; }
 .report-daily-title { margin: 20px 0 10px; }
 .report-period {
   display: grid;

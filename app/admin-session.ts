@@ -1,3 +1,5 @@
+import { isCalendarMonth } from "./operations/time";
+
 export const ADMIN_ACTIVE_TAB_STORAGE_KEY = "attendance-admin-active-tab";
 export const ADMIN_REPORT_STATE_STORAGE_KEY = "attendance-admin-report-state";
 export const ADMIN_TAB_ITEMS = [
@@ -25,10 +27,6 @@ export function isAdminTabId(value: string | null): value is AdminTabId {
   return ADMIN_TAB_IDS.includes(value as AdminTabId);
 }
 
-export function isAttendanceReportMonth(value: unknown): value is string {
-  return typeof value === "string" && /^[1-9]\d{3}-(?:0[1-9]|1[0-2])$/.test(value);
-}
-
 export function parseAdminReportState(value: string | null): AdminReportState | null {
   if (!value) return null;
 
@@ -43,9 +41,9 @@ export function parseAdminReportState(value: string | null): AdminReportState | 
         typeof parsedState.employeeDetailId === "string"
           ? parsedState.employeeDetailId
           : null,
-      month: isAttendanceReportMonth(parsedState.month)
+      month: isCalendarMonth(parsedState.month)
         ? parsedState.month
-        : isAttendanceReportMonth(legacyMonth) ? legacyMonth : null,
+        : isCalendarMonth(legacyMonth) ? legacyMonth : null,
     };
   } catch {
     return null;

@@ -2,9 +2,10 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
+import type { MobileAttendanceHistory } from "../api/_lib/mobile-service";
 import { UiIcon } from "../ui-icon";
 import { EmployeeOperations } from "../operations/employee-operations";
-import { dateInZone } from "../operations/time";
+import { dateInZone, isCalendarMonth, shiftCalendarMonth } from "../operations/time";
 import { encodeAttendancePhoto } from "./attendance-photo";
 import "./mobile-attendance.css";
 
@@ -34,18 +35,10 @@ type MobileOutlet = {
   timezone: string;
 };
 
-type SalaryPeriod = {
-  days: Array<{ key: string; label: string }>;
-  endDate: string;
-  key: "period1" | "period2";
-  startDate: string;
-};
-
 type MobileProfile = {
   employee: MobileEmployee;
   homeOutlet: MobileOutlet;
   homeRegion: { code: string; id: string; name: string } | null;
-  period: SalaryPeriod;
 };
 
 type MobileRecord = {
@@ -71,17 +64,7 @@ type TodayState = {
   records: MobileRecord[];
 };
 
-type HistoryState = {
-  period: SalaryPeriod;
-  rows: Array<{
-    absence: {kind: "leave" | "permission" | "sick"; paid: boolean} | null;
-    checkIn: MobileRecord | null;
-    checkOut: MobileRecord | null;
-    date: string;
-    label: string;
-    note: MobileRecord | null;
-  }>;
-};
+type HistoryResult = MobileAttendanceHistory | { month: string; error: string };
 
 type SubmitPayload = {
   accuracy: number;
@@ -261,6 +244,16 @@ function dateLabel(value: string) {
 const approvedAbsenceLabels = { leave: "Cuti", permission: "Izin", sick: "Sakit" };
 const clockZoneLabels: Record<string, string> = { "Asia/Jakarta": "WIB", "Asia/Makassar": "WITA", "Asia/Jayapura": "WIT" };
 
+const historyStatuses: Record<MobileAttendanceHistory["rows"][number]["status"], { label: string; tone: string }> = {
+  complete: { label: "Lengkap", tone: "complete" },
+  "missing-in": { label: "Belum absen masuk", tone: "warning" },
+  "missing-out": { label: "Belum absen pulang", tone: "warning" },
+  rejected: { label: "Absensi ditolak", tone: "danger" },
+  leave: { label: approvedAbsenceLabels.leave, tone: "quiet" },
+  permission: { label: approvedAbsenceLabels.permission, tone: "quiet" },
+  sick: { label: approvedAbsenceLabels.sick, tone: "quiet" },
+};
+
 function homeAttendanceStatus(today: TodayState | null) {
   if (!today) return "Belum tersedia";
   if (today.phase === "sudah_pulang") return "Absensi lengkap";
@@ -352,7 +345,9 @@ export function MobileAttendance() {
   const [today, setToday] = useState<TodayState | null>(null);
   const [checkingSchedule, setCheckingSchedule] = useState(false);
   const [scheduleError, setScheduleError] = useState("");
-  const [history, setHistory] = useState<HistoryState | null>(null);
+  const [history, setHistory] = useState<HistoryResult | null>(null);
+  const [historyMonth, setHistoryMonth] = useState("");
+  const [historyRevision, setHistoryRevision] = useState(0);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -369,6 +364,9 @@ export function MobileAttendance() {
   const canCapture = !checkingSchedule && !blockedReason;
   const mode = today?.phase === "sudah_masuk" ? "Pulang" : "Masuk";
   const showSubmit = step === "attendance" && canCapture && cameraReady;
+  const currentHistoryMonth = step === "history" && profile ? dateInZone(clock, profile.homeOutlet.timezone).slice(0, 7) : "";
+  const selectedHistoryMonth = historyMonth || currentHistoryMonth;
+  const visibleHistory = selectedHistoryMonth === history?.month ? history : null;
 
   const stopCamera = useCallback(() => {
     cameraStartId.current += 1;
@@ -380,15 +378,8 @@ export function MobileAttendance() {
     setCameraStarting(false);
   }, []);
 
-  const loadAttendance = useCallback(async (activeProfile: MobileProfile) => {
-    const [todayPayload, historyPayload] = await Promise.all([
-      mobileApiRequest<TodayState & { ok: true }>("/api/v1/mobile/attendance/today"),
-      mobileApiRequest<HistoryState & { ok: true }>(
-        `/api/v1/mobile/attendance/history?periodStart=${encodeURIComponent(activeProfile.period.startDate)}`,
-      ),
-    ]);
-    setToday(todayPayload);
-    setHistory(historyPayload);
+  const loadAttendance = useCallback(async () => {
+    setToday(await mobileApiRequest<TodayState>("/api/v1/mobile/attendance/today"));
   }, []);
   const flushOutbox = useCallback(
     async (activeProfile: MobileProfile | null) => {
@@ -431,7 +422,9 @@ export function MobileAttendance() {
       const remaining = await listOutboxItems();
       setPendingCount(remaining.length);
       if (remaining.length === 0) {
-        await loadAttendance(activeProfile);
+        setHistory(null);
+        setHistoryRevision((revision) => revision + 1);
+        await loadAttendance();
         if (acceptedCount > 0 && rejectedCount === 0) {
           setMessage("Absensi tertunda telah tersimpan.");
         }
@@ -455,7 +448,7 @@ export function MobileAttendance() {
       .then(async (payload) => {
         if (!active) return;
         setProfile(payload);
-        await loadAttendance(payload);
+        await loadAttendance();
         await flushOutbox(payload);
         if (active) setStep("home");
       })
@@ -494,6 +487,24 @@ export function MobileAttendance() {
     return () => controller.abort();
   }, [step, checkingSchedule]);
 
+  useEffect(() => {
+    if (step !== "history" || !selectedHistoryMonth) return;
+    const controller = new AbortController();
+    const month = selectedHistoryMonth;
+    void mobileApiRequest<MobileAttendanceHistory>(`/api/v1/mobile/attendance/history?month=${month}`, { signal: controller.signal })
+      .then((result) => { if (!controller.signal.aborted) setHistory(result); })
+      .catch(() => {
+        if (!controller.signal.aborted) setHistory({ month, error: "Riwayat tidak dapat dimuat. Coba lagi." });
+      });
+    return () => controller.abort();
+  }, [step, selectedHistoryMonth, historyRevision]);
+
+  function changeHistoryMonth(value: string) {
+    if (value === selectedHistoryMonth || !isCalendarMonth(value) || value > currentHistoryMonth) return;
+    setHistory(null);
+    setHistoryMonth(value === currentHistoryMonth ? "" : value);
+  }
+
   function recheckSchedule() {
     stopCamera();
     setScheduleError("");
@@ -518,7 +529,7 @@ export function MobileAttendance() {
         false,
       );
       setProfile(payload);
-      await loadAttendance(payload);
+      await loadAttendance();
       await flushOutbox(payload);
       setEmployeeCode("");
       setPin("");
@@ -546,6 +557,7 @@ export function MobileAttendance() {
     setCheckingSchedule(false);
     setScheduleError("");
     setHistory(null);
+    setHistoryMonth("");
     setLastSuccess(null);
     setMessage("");
     setError("");
@@ -642,7 +654,7 @@ export function MobileAttendance() {
         setLastSuccess(result.record);
         setMessage("");
         stopCamera();
-        await loadAttendance(profile);
+        setHistory(null);
         setStep("success");
       } catch (submitError) {
         if (
@@ -681,6 +693,7 @@ export function MobileAttendance() {
     setMessage("");
     setError("");
     setStep(next);
+    if (next === "history" && step !== "history") setHistory(null);
   }
 
   if (!ready) {
@@ -791,7 +804,7 @@ export function MobileAttendance() {
     <main className="mobile-attendance-page">
       <section className="phone-frame">
         <div className={`mobile-home-screen${showSubmit ? " mobile-home-screen--capture-ready" : ""}`}>
-          {step !== "attendance" && <header className="mobile-app-header">
+          {step !== "attendance" && step !== "history" && <header className="mobile-app-header">
             <div className="mobile-header-identity">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img src="/sora-mark.png" alt="" width="420" height="300" />
@@ -898,25 +911,41 @@ export function MobileAttendance() {
 
           {step === "history" ? (
             <section className="mobile-history-section" aria-labelledby="mobile-history-title">
-              <div className="mobile-screen-heading">
-                <h2 className="section-heading" id="mobile-history-title">Riwayat</h2>
-              </div>
-              <div className="mobile-history-card">
-                <div className="mobile-history-heading">
-                  <div><span>Periode penggajian</span><h2>{history ? `${dateLabel(history.period.startDate)} – ${dateLabel(history.period.endDate)}` : "Memuat periode…"}</h2></div>
-                  <UiIcon name="calendar" size={20} />
-                </div>
-                {!history ? <p className="mobile-empty-state">Memuat riwayat…</p> : history.rows.length === 0 ? (
-                  <p className="mobile-empty-state">Belum ada catatan pada periode ini.</p>
-                ) : (
-                  <div className="table-wrap" role="region" aria-label="Tabel riwayat absensi" tabIndex={0}>
-                    <table className="mobile-attendance-table">
-                      <thead><tr><th>Tanggal</th><th>Masuk</th><th>Pulang</th><th>Status</th></tr></thead>
-                      <tbody>{history.rows.map((row) => <tr key={row.date}><th scope="row">{row.label}</th><td>{clockLabel(row.checkIn?.time, timezone)}</td><td>{clockLabel(row.checkOut?.time, timezone)}</td><td>{row.absence ? approvedAbsenceLabels[row.absence.kind] : row.note?.type ?? row.checkIn?.status ?? "-"}</td></tr>)}</tbody>
-                    </table>
+              <div className="mobile-history-card mobile-history-month">
+                <div className="mobile-screen-heading mobile-history-month-heading">
+                  <h2 className="section-heading" id="mobile-history-title">Riwayat absensi</h2>
+                  <div className="mobile-history-month-nav" role="group" aria-label="Navigasi bulan riwayat">
+                    <button className="period-step" type="button" aria-label="Bulan sebelumnya" disabled={selectedHistoryMonth === "1000-01"} onClick={() => changeHistoryMonth(shiftCalendarMonth(selectedHistoryMonth, -1))}><UiIcon name="arrow-left" size={16} /></button>
+                    <button className="period-step" type="button" aria-label="Bulan berikutnya" disabled={selectedHistoryMonth >= currentHistoryMonth} onClick={() => changeHistoryMonth(shiftCalendarMonth(selectedHistoryMonth, 1))}><UiIcon name="arrow-right" size={16} /></button>
                   </div>
-                )}
+                </div>
+                <input aria-label="Bulan riwayat" type="month" min="1000-01" max={currentHistoryMonth} value={selectedHistoryMonth} onChange={(event) => changeHistoryMonth(event.target.value)} />
               </div>
+              {!visibleHistory ? <p className="mobile-empty-state" role="status">Memuat riwayat…</p> : "error" in visibleHistory ? (
+                <div className="mobile-history-card">
+                  <p className="mobile-note" role="alert">{visibleHistory.error}</p>
+                  <button className="secondary-button" type="button" onClick={() => { setHistory(null); setHistoryRevision((revision) => revision + 1); }}>Coba lagi</button>
+                </div>
+              ) : visibleHistory.rows.length === 0 ? (
+                <p className="mobile-empty-state" role="status">Belum ada riwayat absensi bulan ini.</p>
+              ) : (
+                <ul className="mobile-history-list" aria-label="Catatan absensi harian">
+                  {visibleHistory.rows.map((row) => {
+                    const status = historyStatuses[row.status];
+                    return <li className="mobile-history-day" key={row.date}>
+                      <div className="mobile-history-day-heading">
+                        <time dateTime={row.date}>{dateLabel(row.date)}</time>
+                        <span className={`mobile-status-pill mobile-status-pill--${status.tone}`}>{status.label}</span>
+                      </div>
+                      <dl>
+                        <div><dt>Masuk</dt><dd>{row.checkIn ? clockLabel(row.checkIn.time, row.checkIn.timezone) : "—"}</dd></div>
+                        <div><dt>Pulang</dt><dd>{row.checkOut ? clockLabel(row.checkOut.time, row.checkOut.timezone) : "—"}</dd></div>
+                      </dl>
+                      {row.lateMinutes > 0 && <p className="mobile-history-late"><UiIcon name="clock" size={15} /> Terlambat {row.lateMinutes} menit</p>}
+                    </li>;
+                  })}
+                </ul>
+              )}
             </section>
           ) : null}
           {step === "services" ? <EmployeeOperations /> : null}

@@ -157,9 +157,10 @@ paths:
         - mobileBearer: []
         - mobileCookie: []
       parameters:
-        - { name: periodStart, in: query, schema: { type: string, format: date } }
+        - { name: month, in: query, schema: { type: string, pattern: '^[1-9][0-9]{3}-(0[1-9]|1[0-2])$' }, description: Calendar month; defaults to the employee outlet’s current month. }
       responses:
-        "200": { description: Authenticated employee salary-period history }
+        "200": { description: Recorded days for the authenticated employee in the selected month, newest first }
+        "422": { $ref: "#/components/responses/Error" }
   /api/v1/mobile/attendance/submit:
     post:
       description: Requires a dated working roster; assigned outlet and shift are authoritative. Approved absence, open break on checkout, and locked payroll conflicts return 409.

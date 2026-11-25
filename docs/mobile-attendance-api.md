@@ -71,14 +71,14 @@ Optional `date=YYYY-MM-DD` is validated semantically. Without it, the server res
 
 The employee web app checks the current schedule when opening **Absensi**. It keeps the camera and submit controls hidden when check-in is blocked by a missing assignment, a scheduled day off, or an approved absence. **Periksa lagi** reloads the latest schedule without signing in again. An open check-in can still proceed to checkout.
 
-### Salary-period history
+### Monthly attendance history
 
 ```http
-GET /api/v1/mobile/attendance/history?periodStart=2026-07-29
+GET /api/v1/mobile/attendance/history?month=2026-07
 Authorization: Bearer <accessToken>
 ```
 
-`periodStart` must be a valid calendar date on day 14 or 29. Rows and approved absences are always scoped to the authenticated employee.
+`month` uses `YYYY-MM` and defaults to the current month in the employee’s home outlet timezone. Future months are rejected. The response returns `month` and `rows` for the authenticated employee only, newest `date` first. Empty days and future work dates are omitted. Each row includes `status` (`complete`, `missing-in`, `missing-out`, `rejected`, `leave`, `permission`, or `sick`), `lateMinutes`, and nullable `checkIn` and `checkOut` objects with `time` and `timezone`. This replaces `periodStart` for attendance history; payroll dates are unchanged.
 
 ### Submit
 

@@ -4,6 +4,16 @@ export function shiftDate(date: string, days: number) {
   return value.toISOString().slice(0, 10);
 }
 
+export function isCalendarMonth(value: unknown): value is string {
+  return typeof value === "string" && /^[1-9]\d{3}-(?:0[1-9]|1[0-2])$/.test(value);
+}
+
+export function shiftCalendarMonth(month: string, direction: -1 | 1) {
+  const date = new Date(`${month}-01T00:00:00Z`);
+  date.setUTCMonth(date.getUTCMonth() + direction);
+  return date.toISOString().slice(0, 7);
+}
+
 export function dateInZone(value: Date, timeZone: string) {
   return new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(value);
 }

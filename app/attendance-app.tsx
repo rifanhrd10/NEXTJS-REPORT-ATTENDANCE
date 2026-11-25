@@ -9,7 +9,6 @@ import {
   ADMIN_ACTIVE_TAB_STORAGE_KEY,
   ADMIN_REPORT_STATE_STORAGE_KEY,
   clearBrowserPreference,
-  isAttendanceReportMonth,
   persistBrowserPreference,
 } from "./admin-session";
 import type { AdminTabId } from "./admin-session";
@@ -21,7 +20,7 @@ import { DashboardPanel, type DashboardDestination } from "./operations/dashboar
 import { RosterAdminPanel } from "./operations/roster-panel";
 import { RequestsAdminPanel } from "./operations/requests-panel";
 import { PayrollAdminPanel } from "./operations/payroll-panel";
-import { dateInZone, formatDisplayDate, formatDisplayDateRange, shiftDate, zonedInstant } from "./operations/time";
+import { dateInZone, formatDisplayDate, formatDisplayDateRange, isCalendarMonth, shiftCalendarMonth, shiftDate, zonedInstant } from "./operations/time";
 import { UiIcon } from "./ui-icon";
 import type { UiIconName } from "./ui-icon";
 
@@ -339,12 +338,6 @@ function clockInputValue(value: string | undefined, timeZone: string) {
   return `${hour}:${minute}`;
 }
 
-
-function shiftReportMonth(month: string, direction: -1 | 1) {
-  const date = new Date(`${month}-01T00:00:00Z`);
-  date.setUTCMonth(date.getUTCMonth() + direction);
-  return date.toISOString().slice(0, 7);
-}
 
 const reportDayFormatter = new Intl.DateTimeFormat("id-ID", {
   weekday: "short", day: "numeric", month: "short", timeZone: "UTC",
@@ -2651,7 +2644,7 @@ function AttendanceReport({
   );
   const currentMonth = today.slice(0, 7);
   const changeMonth = (value: string) => {
-    if (isAttendanceReportMonth(value) && value <= currentMonth) {
+    if (isCalendarMonth(value) && value <= currentMonth) {
       setExportError("");
       onMonthChange(value);
     }
@@ -2691,9 +2684,9 @@ function AttendanceReport({
 
   const monthNavigation = <>
     <div className="report-month-nav" role="group" aria-label="Navigasi bulan laporan">
-      <button className="period-step" type="button" aria-label="Bulan sebelumnya" disabled={month === "1000-01"} onClick={() => changeMonth(shiftReportMonth(month, -1))}><UiIcon name="arrow-left" size={16} /></button>
+      <button className="period-step" type="button" aria-label="Bulan sebelumnya" disabled={month === "1000-01"} onClick={() => changeMonth(shiftCalendarMonth(month, -1))}><UiIcon name="arrow-left" size={16} /></button>
       <input aria-label="Bulan laporan" type="month" min="1000-01" max={currentMonth} value={month} onChange={(event) => changeMonth(event.target.value)} />
-      <button className="period-step" type="button" aria-label="Bulan berikutnya" disabled={month >= currentMonth} onClick={() => changeMonth(shiftReportMonth(month, 1))}><UiIcon name="arrow-right" size={16} /></button>
+      <button className="period-step" type="button" aria-label="Bulan berikutnya" disabled={month >= currentMonth} onClick={() => changeMonth(shiftCalendarMonth(month, 1))}><UiIcon name="arrow-right" size={16} /></button>
     </div>
     <span className="report-month-range" aria-live="polite">{range.label}</span>
   </>;

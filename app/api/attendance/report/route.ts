@@ -1,8 +1,7 @@
 import { listAdminMasterData, listAttendanceRecords } from "../../../../db/attendance-store";
 import { listApprovedAbsences } from "../../../../db/workforce-store";
-import { isAttendanceReportMonth } from "../../../admin-session";
 import { attendanceMonthBounds, type BulkAttendanceReport } from "../../../operations/attendance-report-model";
-import { dateInZone } from "../../../operations/time";
+import { dateInZone, isCalendarMonth } from "../../../operations/time";
 import { requireAdmin } from "../../_lib/admin-auth";
 import { ApiProblem, apiJson, handleApiError, requestId } from "../../_lib/http";
 
@@ -12,7 +11,7 @@ export async function GET(request: Request) {
     const admin = await requireAdmin(request);
     const params = new URL(request.url).searchParams;
     const month = params.get("month");
-    if (!isAttendanceReportMonth(month) || month > dateInZone(new Date(), "Asia/Jakarta").slice(0, 7)) {
+    if (!isCalendarMonth(month) || month > dateInZone(new Date(), "Asia/Jakarta").slice(0, 7)) {
       throw new ApiProblem(422, "INVALID_REPORT_MONTH", "Pilih bulan laporan yang valid.");
     }
     const { from, to } = attendanceMonthBounds(month);

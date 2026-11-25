@@ -27,6 +27,7 @@ import { faceVerificationRequired, verifyFaceEvidence } from "./verification";
 import { getRosterAssignment } from "../../../db/roster-store";
 import { getEmployeeAbsence, listApprovedAbsences } from "../../../db/workforce-store";
 import { assertNoOpenBreak, assertPayrollUnlocked } from "../../../db/payroll-store";
+import { attendanceDayPunches, attendanceMonthBounds } from "../../operations/attendance-report-model";
 import { shiftInterval } from "../../operations/time";
 
 export type ValidatedMobileSubmit = {
@@ -269,38 +270,56 @@ export async function todayResponse(employee: ApiEmployee, date: string) {
   };
 }
 
-export async function historyResponse(employee: ApiEmployee, periodStart: string) {
-  const period = salaryPeriodFromStartKey(periodStart);
-  const records = await listAttendanceRecords({
-    employeeId: employee.id,
-    fromWorkDate: period.startDate,
-    limit: 100,
-    toWorkDate: period.endDate,
-  });
-  const absences = (await listApprovedAbsences(period.startDate, period.endDate)).filter((value) => value.employeeId === employee.id);
-  const absenceByDate = new Map(absences.map((value) => [value.workDate, value]));
+type HistoryPunch = { time: string; timezone: string };
+type HistoryStatus = "complete" | "missing-in" | "missing-out" | "rejected" | "leave" | "permission" | "sick";
+type MobileHistoryDay = {
+  date: string;
+  status: HistoryStatus;
+  checkIn: HistoryPunch | null;
+  checkOut: HistoryPunch | null;
+  lateMinutes: number;
+};
+export type MobileAttendanceHistory = { month: string; rows: MobileHistoryDay[] };
+
+export async function historyResponse(
+  employeeId: string, month: string, today: string, context: MobileContext,
+): Promise<MobileAttendanceHistory> {
+  const { from, to } = attendanceMonthBounds(month);
+  const end = to < today ? to : today;
+  const [records, absences] = await Promise.all([
+    listAttendanceRecords({ employeeId, fromWorkDate: from, toWorkDate: end, limit: null }),
+    listApprovedAbsences(from, end, undefined, employeeId),
+  ]);
+  const absenceByDate = new Map(absences.map((absence) => [absence.workDate, absence]));
   const byDate = new Map<string, ApiAttendanceRecord[]>();
+  const outlets = new Map(context.outlets.map((outlet) => [outlet.id, outlet.timezone]));
+  const archivedOutletIds = new Set<string>();
   for (const record of records) {
-    const key = record.workDate ?? "";
-    byDate.set(key, [...(byDate.get(key) ?? []), record]);
+    if (!record.workDate) continue;
+    const row = byDate.get(record.workDate);
+    if (row) row.push(record);
+    else byDate.set(record.workDate, [record]);
+    if (!outlets.has(record.outletId)) archivedOutletIds.add(record.outletId);
   }
+  await Promise.all([...archivedOutletIds].map(async (id) => {
+    outlets.set(id, (await findOutletById(id))?.timezone);
+  }));
+  const punch = (record: ApiAttendanceRecord | undefined) => record
+    ? { time: record.time, timezone: outlets.get(record.outletId) ?? context.homeOutlet.timezone ?? "Asia/Jakarta" }
+    : null;
+  const dates = [...new Set([...byDate.keys(), ...absenceByDate.keys()])].sort().reverse();
   return {
-    period,
-    rows: period.days.map((day) => {
-      const dayRecords = (byDate.get(day.key) ?? []).sort(
-        (first, second) => new Date(first.time).getTime() - new Date(second.time).getTime(),
-      );
+    month,
+    rows: dates.map((date) => {
+      const { checkIn, checkOut, rejectedIn, rejectedOut, noteRecord } = attendanceDayPunches(byDate.get(date));
+      const absence = absenceByDate.get(date)?.kind ?? (noteRecord?.type === "Cuti" ? "leave" : noteRecord ? "permission" : null);
+      const rejected = (!checkIn && rejectedIn) || (!checkOut && rejectedOut);
       return {
-        absence: absenceByDate.get(day.key) ?? null,
-        checkIn: publicRecord(dayRecords.find((record) => record.type === "Masuk") ?? null),
-        checkOut: publicRecord(
-          [...dayRecords].reverse().find((record) => record.type === "Pulang") ?? null,
-        ),
-        date: day.key,
-        label: day.label,
-        note: publicRecord(
-          dayRecords.find((record) => record.type === "Izin" || record.type === "Cuti") ?? null,
-        ),
+        date,
+        status: absence ?? (rejected ? "rejected" : !checkIn ? "missing-in" : !checkOut ? "missing-out" : "complete"),
+        checkIn: punch(checkIn),
+        checkOut: punch(checkOut),
+        lateMinutes: checkIn?.lateMinutes ?? 0,
       };
     }),
   };

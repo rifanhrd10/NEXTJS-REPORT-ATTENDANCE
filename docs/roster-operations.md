@@ -10,13 +10,15 @@ Mutasi jadwal ditolak pada periode payroll terkunci, hari yang sudah memiliki ab
 
 Semua endpoint memerlukan cookie sesi admin. Mutasi memerlukan origin yang sama. Outlet Manager hanya melihat dan mengubah outlet cakupannya; Super Admin dan HR Admin dapat melakukan penugasan lintas outlet.
 
-Di **Jadwal Kerja → Tambah jadwal**, pilih satu karyawan dan outlet tugas. Pilih jenis hari di atas kalender, lalu klik tanggal: **Shift 1** biru, **Shift 2** kuning, **Libur** abu-abu. Jam kedua shift tampil otomatis dari **Outlet & Shift** dan tidak bisa diedit di form ini. Satu tanggal hanya memiliki satu jenis; menerapkan jenis lain mengganti pilihan sebelumnya di draf, bukan menambah jadwal kedua. Pilihan dapat dihapus dari daftar tanggal terpilih dan tetap ada saat berpindah bulan. Simpan semua jenis sekaligus. Filter **Dari/Sampai** hanya mengatur isi daftar.
+**Jadwal Kerja** menampilkan satu kartu per karyawan dalam minggu Senin–Minggu. Gunakan panah untuk pindah minggu, atau pilih tanggal dalam minggu yang ingin dilihat dari **Filter**. **Shift 1** biru, **Shift 2** kuning, **Libur** abu-abu, dan tanggal kosong memakai tanda **–**. Klik tanggal untuk melihat jam, outlet, dan aksi tanggal itu. Filter outlet menampilkan karyawan yang berasal dari atau bertugas di outlet itu pada minggu tersebut; jadwal mereka di cabang lain yang masih dalam cakupan admin tetap terlihat.
 
-Untuk jadwal yang sudah tersimpan, klik **Ubah beberapa tanggal** pada baris karyawan dan outlet yang ingin diatur. Pilih shift atau libur, terapkan pada tanggal yang sudah memiliki jadwal, lalu cek **Ringkasan perubahan** sebelum menyimpan. Pilihan tetap ada saat berpindah bulan dan bisa diurungkan per tanggal. Tanggal kosong tidak dapat dipilih; gunakan **Tambah jadwal**. Tanggal dengan absensi mobile, payroll terkunci, atau pertukaran aktif ditandai dan tidak dapat diubah.
+Di **Tambah jadwal**, pilih satu karyawan dan outlet tugas. Jam kedua shift otomatis mengikuti **Outlet & Shift**. Pilih jenis hari dan terapkan pada satu atau beberapa tanggal sebelum menyimpan. Satu tanggal hanya punya satu jenis. Pilihan tetap ada saat berpindah bulan dan bisa diurungkan dari draf.
 
-Untuk menghapus jadwal beberapa tanggal sekaligus, klik **Hapus beberapa tanggal** pada baris karyawan dan outlet yang sesuai. Pilih tanggal di kalender, cek daftar jadwal yang akan dihapus, isi alasan, lalu klik **Hapus N jadwal**. Pilihan tetap ada saat berpindah bulan; jadwal yang dilindungi tidak bisa dipilih. Setiap penghapusan tercatat di **Riwayat**.
+Dari **Aksi jadwal** pada kartu karyawan, pilih **Ubah beberapa tanggal**. Jika karyawan punya jadwal di beberapa outlet, pilih outlet tugas terlebih dahulu. Pilih shift atau libur dan terapkan pada tanggal yang sudah memiliki jadwal, lalu cek **Ringkasan perubahan** sebelum menyimpan. Pilihan tetap ada saat berpindah bulan dan bisa diurungkan per tanggal. Tanggal kosong menggunakan **Tambah jadwal**. Tanggal dengan absensi mobile, payroll terkunci, atau pertukaran aktif ditandai dan tidak dapat diubah.
 
-Di HP, daftar **Jadwal** dan **Pertukaran** tampil sebagai kartu. Buka **Aksi jadwal** pada kartu untuk mengubah atau menghapus jadwal. Tombol **Filter** membuka pilihan periode dan outlet yang tersedia; pilihan tetap terlihat saat filter ditutup. **Riwayat** menampilkan tanggal jadwal dan waktu pencatatan dalam WIB.
+Untuk menghapus jadwal sekaligus, pilih **Hapus beberapa tanggal** dari **Aksi jadwal**. Pilih tanggal di kalender, cek daftar jadwal yang akan dihapus, isi alasan, lalu klik **Hapus N jadwal**. Pilihan tetap ada saat berpindah bulan; jadwal yang dilindungi tidak bisa dipilih. Setiap penghapusan tercatat di **Riwayat**.
+
+Di HP, **Filter** dapat dilipat. **Pertukaran** tetap menjadi tab terpisah. **Riwayat** memiliki filter **Dari/Sampai** dan menampilkan waktu pencatatan dalam WIB.
 
 ### `GET /api/operations/roster`
 
@@ -33,7 +35,7 @@ Query: `from=YYYY-MM-DD`, `to=YYYY-MM-DD`, dan `outletId` opsional. Response suk
 }
 ```
 
-`options` memuat karyawan dan outlet yang bisa diakses oleh admin.
+`options` memuat karyawan dan outlet aktif sesuai cakupan admin. Parameter `outletId` membatasi hasil jadwal, pertukaran, dan riwayat, tetapi tidak mempersempit pilihan outlet yang bisa diakses admin.
 
 Dengan `employeeId` dan `outletId`, endpoint mengembalikan `{ok,days}` untuk kalender ubah atau hapus. Setiap hari memuat `id`, `version`, `workDate`, `slot`, `start`, `end`, dan `blockedReason` (null jika tidak diblokir).
 

@@ -9,15 +9,16 @@ const slotMarks: Record<RosterSlot, string> = { shift1: "1", shift2: "2", off: "
 
 export type RosterShiftOptions = Record<RosterSlot, { label: string; hours?: string }>;
 
-export function RosterDatePicker({ today, days, options, onPick, edit, disabled }: {
+export function RosterDatePicker({ today, initialDate = today, days, options, onPick, edit, disabled }: {
   today: string;
+  initialDate?: string;
   days: RosterPlanDay[];
   options: RosterShiftOptions;
   onPick: (workDate: string, slot: RosterSlot | null) => void;
   edit?: { month: string; onMonthChange: (month: string) => void; saved: ReadonlyMap<string, SavedRosterDay>; deleteMode: boolean };
   disabled?: boolean;
 }) {
-  const [createMonth, setCreateMonth] = useState(`${today.slice(0, 7)}-01`);
+  const [createMonth, setCreateMonth] = useState(`${initialDate.slice(0, 7)}-01`);
   const month = edit?.month ?? createMonth;
   const deleteMode = edit?.deleteMode;
   const [slot, setSlot] = useState<RosterSlot>("shift1");

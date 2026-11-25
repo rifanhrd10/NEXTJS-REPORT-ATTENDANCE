@@ -61,7 +61,7 @@ export async function GET(request: Request) {
       listRosterAssignmentDetails(from, to, outletId),
       listShiftSwaps({ outletId }),
       listRosterHistory(from, to, outletId),
-      listRosterOptions(outletId),
+      listRosterOptions(admin.role === "Outlet Manager" ? admin.outletScope : undefined),
     ]);
     const pendingSwapCount = swaps.filter((item) => item.status === "accepted").length;
     return apiJson({ ok: true, assignments, swaps, pendingSwapCount, history, options }, { requestId: id });

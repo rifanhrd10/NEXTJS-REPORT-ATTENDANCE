@@ -1,17 +1,16 @@
 "use client";
 
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
-import type { FormEvent, MouseEvent } from "react";
+import type { FormEvent } from "react";
 import { UiIcon } from "../ui-icon";
 import { AdminMetric, AdminOverview, AdminRefreshButton } from "./admin-overview";
 import { RosterBatchEditor } from "./roster-batch-editor";
 import { RosterDatePicker, type RosterShiftOptions } from "./roster-date-picker";
 import type { RosterDayUpdate, RosterPlanDay, RosterSlot, SavedRosterDay } from "./roster-plan";
-import { formatDisplayDate, formatDisplayDateRange } from "./time";
+import { RosterWeek, rosterWeekStart, type WeekAssignment as Assignment, type WeekEmployee as Employee } from "./roster-week";
+import { formatDisplayDate, formatDisplayDateRange, shiftDate } from "./time";
 import "./roster-panel.css";
 
-type Assignment = { id:string;employeeId:string;employeeName?:string;outletId:string;outletName?:string;workDate:string;shiftKey:"shift1"|"shift2";kind:"work"|"off";start:string;end:string;reason:string };
-type Employee = { id:string;name:string;code:string;outlet_id:string;position:string };
 type Outlet = { id:string;name:string;timezone:string;shift_1_name:string;shift_1_start:string;shift_1_end:string;shift_2_name:string;shift_2_start:string;shift_2_end:string };
 type Swap = { id:string;requesterEmployeeId:string;requesterName?:string;counterpartEmployeeId:string;counterpartName?:string;status:string;reason:string;createdAt:string };
 type History = { id:string;employee_name?:string;work_date?:string;action?:string;reason?:string;actor_type?:string;created_at?:string };
@@ -61,12 +60,21 @@ function shiftOptions(outlet?: Outlet): RosterShiftOptions {
 }
 
 export function RosterAdminPanel({ today }: { today: string }) {
-  const [from,setFrom]=useState(today);const [to,setTo]=useState(plusDays(today,13));const [outletFilter,setOutletFilter]=useState("");
+  const currentWeek = rosterWeekStart(today);
+  const [weekStart, setWeekStart] = useState(currentWeek);
+  const weekEnd = shiftDate(weekStart, 6);
+  const [historyFrom, setHistoryFrom] = useState(today);
+  const [historyTo, setHistoryTo] = useState(plusDays(today, 13));
+  const [outletFilter, setOutletFilter] = useState("");
+  const [employeeFilter, setEmployeeFilter] = useState("");
   const filterId = useId();
   const [showFilters, setShowFilters] = useState(false);
-  const [data,setData]=useState<AdminData|null>(null);const [loading,setLoading]=useState(true);const [error,setError]=useState("");const [saving,setSaving]=useState(false);
+  const [loaded, setLoaded] = useState<{ key: string; data: AdminData } | null>(null);
+  const [refresh, setRefresh] = useState(0);
+  const [loading,setLoading]=useState(true);const [error,setError]=useState("");const [saving,setSaving]=useState(false);
   const [section,setSection]=useState<AdminSection>("schedule");const [assignmentFormOpen,setAssignmentFormOpen]=useState(false);
   const [assignmentForm,setAssignmentForm]=useState(emptyAssignment);
+  const [createAnchor, setCreateAnchor] = useState(today);
   const [assignmentDays,setAssignmentDays]=useState<RosterPlanDay[]>([]);
   const [editingWorkDate,setEditingWorkDate]=useState("");
   const [editingAssignment,setEditingAssignment]=useState<Assignment|null>(null);
@@ -74,11 +82,38 @@ export function RosterAdminPanel({ today }: { today: string }) {
   const [assignmentError,setAssignmentError]=useState("");
   const [assignmentMessage,setAssignmentMessage]=useState("");
   const assignmentFormRef=useRef<HTMLFormElement>(null);
-  const load=useCallback(()=>{setLoading(true);const params=new URLSearchParams({from,to});if(outletFilter)params.set("outletId",outletFilter);return fetch(`/api/operations/roster?${params}`,{credentials:"same-origin"}).then(responseJson).then((payload)=>{setData(payload);setError("");}).catch((reason)=>setError(reason instanceof Error?reason.message:"Data roster gagal dimuat.")).finally(()=>setLoading(false));},[from,to,outletFilter]);
-  useEffect(()=>{void load();},[load]);
+  const latestLoad = useRef(0);
+  const params = new URLSearchParams({
+    from: section === "history" ? historyFrom : weekStart,
+    to: section === "history" ? historyTo : weekEnd,
+  });
+  if (outletFilter && section !== "schedule") params.set("outletId", outletFilter);
+  const query = params.toString();
+  const data = loaded?.key === query ? loaded.data : null;
+  const load = useCallback(async () => {
+    const request = ++latestLoad.current;
+    setLoading(true);
+    setError("");
+    try {
+      const payload = await responseJson(await fetch(`/api/operations/roster?${query}`, { credentials: "same-origin" }));
+      if (request === latestLoad.current) setLoaded({ key: query, data: payload });
+    } catch (failure) {
+      if (request === latestLoad.current) setError(failure instanceof Error ? failure.message : "Data roster gagal dimuat.");
+    } finally {
+      if (request === latestLoad.current) setLoading(false);
+    }
+  }, [query]);
+  useEffect(() => { void load(); }, [load, refresh]);
   useEffect(()=>{if(!assignmentFormOpen)return;const frame=requestAnimationFrame(()=>{assignmentFormRef.current?.scrollIntoView({behavior:"smooth",block:"start"});assignmentFormRef.current?.querySelector<HTMLElement>("select, input")?.focus({preventScroll:true});});return()=>cancelAnimationFrame(frame);},[assignmentFormOpen,editingAssignment?.id]);
-  const outlets=data?.options.outlets??[];const employees=data?.options.employees??[];
-  const outletsById = useMemo(() => new Map(data?.options.outlets.map((item) => [item.id, item])), [data]);
+  const master = loaded?.data.options;
+  const outlets = master?.outlets ?? [];
+  const employees = master?.employees ?? [];
+  const outletsById = useMemo(() => new Map(master?.outlets.map((item) => [item.id, item])), [master]);
+  const employeeChoices = useMemo(() => {
+    const options = new Map(master?.employees.map((employee) => [employee.id, employee.name]));
+    for (const item of loaded?.data.assignments ?? []) if (item.employeeName && !options.has(item.employeeId)) options.set(item.employeeId, item.employeeName);
+    return [...options].sort((a, b) => a[1].localeCompare(b[1], "id"));
+  }, [loaded, master]);
   const selectedOutlet=outlets.find((item)=>item.id===assignmentForm.outletId);
   const shiftHours = editingAssignment && editingAssignment.outletId === assignmentForm.outletId && editingAssignment.shiftKey === assignmentForm.shiftKey && editingAssignment.kind === assignmentForm.kind
     ? editingAssignment
@@ -93,7 +128,7 @@ export function RosterAdminPanel({ today }: { today: string }) {
     setAssignmentError("");
     setAssignmentFormOpen(false);
   }
-  async function submit(payload:Record<string,unknown>){setSaving(true);setError("");try{await adminPost(payload);await load();}catch(reason){setError(reason instanceof Error?reason.message:"Perubahan gagal disimpan.");}finally{setSaving(false);}}
+  async function submit(payload:Record<string,unknown>){setSaving(true);setError("");try{await adminPost(payload);setRefresh((version) => version + 1);}catch(reason){setError(reason instanceof Error?reason.message:"Perubahan gagal disimpan.");}finally{setSaving(false);}}
   async function saveAssignment(event: FormEvent) {
     event.preventDefault();
     if (saving || !(editingAssignment ? editingWorkDate : assignmentDays.length)) return;
@@ -109,7 +144,7 @@ export function RosterAdminPanel({ today }: { today: string }) {
       }
       setAssignmentMessage(editingAssignment ? "Jadwal diperbarui." : `Jadwal disimpan untuk ${assignmentDays.length} tanggal.`);
       resetAssignment();
-      await load();
+      setRefresh((version) => version + 1);
     } catch (reason) {
       setAssignmentError(reason instanceof Error ? reason.message : "Jadwal gagal disimpan.");
     } finally {
@@ -131,11 +166,14 @@ export function RosterAdminPanel({ today }: { today: string }) {
       : { action: "assignment.update-many", employeeId, outletId, reason, updates });
     setBatchAssignment(null);
     setAssignmentMessage(`Jadwal ${mode === "delete" ? "dihapus" : "diperbarui"} untuk ${updates.length} tanggal.`);
-    await load();
+    setRefresh((version) => version + 1);
   }
-  function openNewAssignment() {
+  function openNewAssignment(employee?: Employee, date = today >= weekStart && today <= weekEnd ? today : weekStart) {
     setSection("schedule");
     resetAssignment();
+    setCreateAnchor(date);
+    const outletId = outletFilter || employee?.outlet_id || "";
+    setAssignmentForm({ ...emptyAssignment(), employeeId: employee?.id ?? "", outletId: outletsById.has(outletId) ? outletId : "" });
     setAssignmentMessage("");
     setAssignmentFormOpen(true);
   }
@@ -154,34 +192,14 @@ export function RosterAdminPanel({ today }: { today: string }) {
     setBatchAssignment({ target: item, mode });
   }
 
-  function shiftName(outletId: string, shiftKey: Assignment["shiftKey"]) {
-    const outlet = outletsById.get(outletId);
-    return (shiftKey === "shift1" ? outlet?.shift_1_name : outlet?.shift_2_name) || SHIFT_LABEL[shiftKey];
+  function shiftName(item: Assignment) {
+    if (item.kind === "off") return "Libur";
+    const outlet = outletsById.get(item.outletId);
+    return (item.shiftKey === "shift1" ? outlet?.shift_1_name : outlet?.shift_2_name) || SHIFT_LABEL[item.shiftKey];
   }
-  function assignmentBadge(item: Assignment) {
-    return <span className="badge roster-slot-badge" data-slot={item.kind === "off" ? "off" : item.shiftKey}>
-      {item.kind === "off" ? "Libur" : `${shiftName(item.outletId, item.shiftKey)} · ${item.start}–${item.end}`}
-    </span>;
-  }
-  function assignmentActions(item: Assignment) {
-    const disabled = saving || Boolean(batchAssignment);
-    const action = (event: MouseEvent<HTMLButtonElement>, run: () => void) => {
-      const menu = event.currentTarget.closest("details");
-      if (menu) {
-        menu.open = false;
-        menu.querySelector("summary")?.focus({ preventScroll: true });
-      }
-      run();
-    };
-    return <div className="roster-actions">
-      <button className="ghost-button" type="button" disabled={disabled} onClick={(event) => action(event, () => editAssignment(item))}>Ubah</button>
-      <button className="ghost-button" type="button" disabled={disabled} onClick={(event) => action(event, () => openBatchAssignment(item, "update"))}>Ubah beberapa tanggal</button>
-      <button className="ghost-button" type="button" disabled={disabled} onClick={(event) => action(event, () => {
-        const reason = window.prompt("Alasan penghapusan jadwal:");
-        if (reason) void submit({action: "assignment.delete", id: item.id, reason});
-      })}>Hapus</button>
-      <button className="ghost-button roster-delete-action" type="button" disabled={disabled} onClick={(event) => action(event, () => openBatchAssignment(item, "delete"))}>Hapus beberapa tanggal</button>
-    </div>;
+  function deleteAssignment(item: Assignment) {
+    const reason = window.prompt("Alasan penghapusan jadwal:");
+    if (reason) void submit({action: "assignment.delete", id: item.id, reason});
   }
   function swapActions(item: Swap) {
     if (item.status !== "accepted") return null;
@@ -196,10 +214,7 @@ export function RosterAdminPanel({ today }: { today: string }) {
       }}>Tolak</button>
     </div>;
   }
-  if(loading&&!data)return <section className="roster-panel roster-loading" aria-busy="true"><UiIcon name="refresh" size={20}/><p>Memuat roster…</p></section>;
-  const assignmentRows = section === "schedule" ? data?.assignments.map((item) => ({
-    item, dateLabel: formatDisplayDate(item.workDate), badge: assignmentBadge(item),
-  })) : undefined;
+  if (loading && !loaded) return <section className="roster-panel roster-loading" aria-busy="true"><UiIcon name="refresh" size={20}/><p>Memuat roster…</p></section>;
   return <section className="roster-panel" aria-label="Pengelolaan roster">
     <AdminOverview title="Jadwal dan pertukaran"
       actions={<AdminRefreshButton label="Perbarui jadwal" loading={loading} onClick={() => void load()} />}
@@ -211,29 +226,37 @@ export function RosterAdminPanel({ today }: { today: string }) {
       </div>
       {section === "schedule" && (
         <div className="section-toolbar roster-section-heading">
-          <h3>Jadwal</h3>
-          {!assignmentFormOpen && !batchAssignment && <button className="primary-button" type="button" onClick={openNewAssignment}>Tambah jadwal</button>}
+          <h3>Jadwal mingguan</h3>
+          {!assignmentFormOpen && !batchAssignment && <button className="primary-button" type="button" onClick={() => openNewAssignment()}>Tambah jadwal</button>}
         </div>
       )}
       {error?<p className="form-error" role="alert">{error}</p>:null}
       <div className="roster-mobile-filter">
         <div className="roster-mobile-filter-copy">
-          {section !== "swaps" && <strong>{from && to && from <= to ? formatDisplayDateRange(from, to) : "Periode belum valid"}</strong>}
           <span>{outletsById.get(outletFilter)?.name ?? "Semua outlet"}</span>
+          {section === "schedule" && employeeFilter && <span>{employeeChoices.find(([id]) => id === employeeFilter)?.[1] ?? "Karyawan terpilih"}</span>}
         </div>
         <button className="secondary-button" type="button" aria-controls={filterId} aria-expanded={showFilters} onClick={() => setShowFilters(!showFilters)}>
           Filter <UiIcon name="chevron-down" size={16} />
         </button>
       </div>
       <div className="roster-filters roster-admin-filters" id={filterId} role="group" aria-label="Filter jadwal" data-expanded={showFilters}>
-        {section !== "swaps" && <>
-          <label>Dari<input type="date" value={from} onChange={(e)=>setFrom(e.target.value)}/></label>
-          <label>Sampai<input type="date" value={to} onChange={(e)=>setTo(e.target.value)}/></label>
+        {section === "schedule" && <>
+          <label>Minggu berisi tanggal<input type="date" value={weekStart} onChange={(e) => { if (e.target.value) setWeekStart(rosterWeekStart(e.target.value)); }} /></label>
+          <label>Karyawan<select value={employeeFilter} onChange={(e) => setEmployeeFilter(e.target.value)}><option value="">Semua karyawan</option>
+            {employeeChoices.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+            {employeeFilter && !employeeChoices.some(([id]) => id === employeeFilter) && <option value={employeeFilter}>Karyawan terpilih</option>}
+          </select></label>
+        </>}
+        {section === "history" && <>
+          <label>Dari<input type="date" value={historyFrom} onChange={(e)=>setHistoryFrom(e.target.value)}/></label>
+          <label>Sampai<input type="date" value={historyTo} onChange={(e)=>setHistoryTo(e.target.value)}/></label>
         </>}
         <label>Outlet<select value={outletFilter} onChange={(e)=>setOutletFilter(e.target.value)}><option value="">Semua outlet dalam cakupan</option>{outlets.map((item)=><option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
       </div>
       <div className="admin-summary-grid roster-admin-summary" aria-label="Ringkasan jadwal">
-        <AdminMetric label="Jadwal" value={data?.assignments.length ?? 0} icon="calendar" />
+        <AdminMetric label="Jadwal dalam pilihan" value={data?.assignments.filter((item) =>
+          section !== "schedule" || ((!outletFilter || item.outletId === outletFilter) && (!employeeFilter || item.employeeId === employeeFilter))).length ?? 0} icon="calendar" />
         <AdminMetric label="Pertukaran menunggu" value={data?.pendingSwapCount ?? 0} icon="refresh" />
       </div>
     </AdminOverview>
@@ -243,6 +266,12 @@ export function RosterAdminPanel({ today }: { today: string }) {
         loadDays={loadSavedDays} onSave={saveBatchAssignment} onCancel={() => setBatchAssignment(null)} />
     </div>}
     {section==="schedule"?<>
+      <div className="roster-week-navigation" aria-label="Navigasi minggu jadwal">
+        <button className="secondary-button" type="button" aria-label="Minggu sebelumnya" onClick={() => setWeekStart(shiftDate(weekStart, -7))}><UiIcon name="arrow-left" size={16} /></button>
+        <strong aria-live="polite">{formatDisplayDateRange(weekStart, weekEnd)}</strong>
+        <button className="secondary-button" type="button" aria-label="Minggu berikutnya" onClick={() => setWeekStart(shiftDate(weekStart, 7))}><UiIcon name="arrow-right" size={16} /></button>
+        {weekStart !== currentWeek && <button className="ghost-button roster-week-reset" type="button" onClick={() => setWeekStart(currentWeek)}>Minggu ini</button>}
+      </div>
       {assignmentMessage && <p className="roster-card" role="status">{assignmentMessage}</p>}
       {assignmentFormOpen?<form ref={assignmentFormRef} className="roster-card form-grid roster-edit-form" onSubmit={saveAssignment}><h3 tabIndex={-1}>{editingAssignment?"Ubah jadwal":"Tambah jadwal"}</h3>
         <label>Karyawan<select required value={assignmentForm.employeeId} onChange={(e)=>setAssignmentForm((current)=>({...current,employeeId:e.target.value}))}><option value="">Pilih karyawan</option>{employees.map((item)=><option key={item.id} value={item.id}>{item.name} · {item.position}</option>)}</select></label>
@@ -258,46 +287,15 @@ export function RosterAdminPanel({ today }: { today: string }) {
         </>}
         {editingAssignment
           ? <label>Tanggal kerja<input required type="date" value={editingWorkDate} onChange={(e)=>setEditingWorkDate(e.target.value)}/></label>
-          : <RosterDatePicker today={today} days={assignmentDays} onPick={pickAssignmentDay} options={shiftOptions(selectedOutlet)} />}
+          : <RosterDatePicker key={createAnchor} today={today} initialDate={createAnchor} days={assignmentDays} onPick={pickAssignmentDay} options={shiftOptions(selectedOutlet)} />}
         <label className="roster-span">Alasan<input required value={assignmentForm.reason} maxLength={500} onChange={(e)=>setAssignmentForm((current)=>({...current,reason:e.target.value}))} placeholder={assignmentForm.kind==="off"?"Alasan libur terjadwal":"Penugasan lintas outlet, rotasi, atau perubahan"}/></label>
         {assignmentError && <p className="form-error roster-span" role="alert">{assignmentError}</p>}
         <div className="button-row roster-span"><button className="primary-button" disabled={saving || !(editingAssignment ? editingWorkDate : assignmentDays.length)} type="submit">Simpan jadwal</button><button className="ghost-button" disabled={saving} type="button" onClick={resetAssignment}>Batal</button></div>
       </form>:null}
-      <div className="roster-card roster-schedule-results">{assignmentRows?.length ? (
-        <>
-        <div className="table-wrap roster-desktop-table" role="region" aria-label="Daftar jadwal" tabIndex={0}>
-          <table>
-            <thead><tr><th>Karyawan / tanggal</th><th>Outlet</th><th>Jadwal</th><th>Alasan</th><th className="table-action">Aksi</th></tr></thead>
-            <tbody>{assignmentRows.map(({ item, dateLabel, badge }) => (
-              <tr key={item.id}>
-                <td><strong>{item.employeeName ?? item.employeeId}</strong><small><time dateTime={item.workDate}>{dateLabel}</time></small></td>
-                <td>{item.outletName ?? item.outletId}</td>
-                <td>{badge}</td>
-                <td>{item.reason}</td>
-                <td className="table-action">{assignmentActions(item)}</td>
-              </tr>
-            ))}</tbody>
-          </table>
-        </div>
-        <ul className="roster-mobile-list" aria-label="Daftar jadwal">
-          {assignmentRows.map(({ item, dateLabel, badge }) => <li className="roster-mobile-card" key={item.id}>
-            <div className="roster-mobile-heading">
-              <strong>{item.employeeName ?? item.employeeId}</strong>
-              <time dateTime={item.workDate}>{dateLabel}</time>
-            </div>
-            <p className="roster-mobile-meta">{item.outletName ?? item.outletId}</p>
-            {badge}
-            {item.reason && <p className="roster-mobile-meta">{item.reason}</p>}
-            <details className="roster-mobile-menu" name={`${filterId}-row-actions`}>
-              <summary aria-label={`Aksi jadwal ${item.employeeName ?? item.employeeId}, ${dateLabel}`}>
-                Aksi jadwal <UiIcon name="chevron-down" size={16} />
-              </summary>
-              {assignmentActions(item)}
-            </details>
-          </li>)}
-        </ul>
-        </>
-      ) : loading ? <p role="status">Memuat jadwal…</p> : <p className="empty-state">Belum ada jadwal pada periode ini.</p>}</div>
+      {data ? <RosterWeek key={weekStart} start={weekStart} today={today} employees={employees} assignments={data.assignments}
+        outletId={outletFilter} employeeId={employeeFilter} outletName={(id) => outletsById.get(id)?.name} shiftName={shiftName}
+        disabled={saving || Boolean(batchAssignment)} onAdd={openNewAssignment} onEdit={editAssignment} onDelete={deleteAssignment} onBatch={openBatchAssignment} />
+        : !error && <p role="status">Memuat jadwal…</p>}
     </>:null}
     {section === "swaps" && <section className="roster-card">
       <h3>Pertukaran ({data?.pendingSwapCount ?? 0} menunggu)</h3>

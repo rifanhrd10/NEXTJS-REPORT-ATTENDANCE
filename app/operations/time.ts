@@ -30,3 +30,15 @@ export function shiftInterval(date: string, start: string, end: string, timeZone
     end: zonedInstant(end <= start ? shiftDate(date, 1) : date, end, timeZone),
   };
 }
+
+const displayDateFormatter = new Intl.DateTimeFormat("id-ID", {
+  day: "numeric", month: "short", year: "numeric", timeZone: "UTC",
+});
+
+export function formatDisplayDate(date: string) {
+  return displayDateFormatter.format(new Date(`${date}T00:00:00Z`));
+}
+
+export function formatDisplayDateRange(from: string, to: string) {
+  return displayDateFormatter.formatRange(new Date(`${from}T00:00:00Z`), new Date(`${to}T00:00:00Z`));
+}

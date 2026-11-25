@@ -116,7 +116,7 @@ export function DashboardPanel({ onNavigate }: DashboardPanelProps) {
             <h2 id="dashboard-actions-title">Perlu tindakan</h2>
             {data ? <p>{formatDate(data.date)} · {formatUpdatedAt(data.generatedAt)}</p> : null}
           </div>
-          <button className="dashboard-panel__refresh" type="button" aria-label="Perbarui dashboard" onClick={retry} disabled={loading}>
+          <button className="secondary-button dashboard-panel__refresh" type="button" aria-label="Perbarui dashboard" onClick={retry} disabled={loading}>
             <UiIcon name="refresh" size={16} />
             <span>{loading && data ? "Memperbarui…" : "Perbarui"}</span>
           </button>
@@ -133,7 +133,7 @@ export function DashboardPanel({ onNavigate }: DashboardPanelProps) {
           <div className="dashboard-panel__error" role="alert">
             <UiIcon name="shield" size={18} />
             <div><strong>Pembaruan gagal</strong><span>{error}{data ? " Data sebelumnya tetap ditampilkan." : ""}</span></div>
-            <button type="button" onClick={retry} disabled={loading}>Coba lagi</button>
+            <button className="secondary-button" type="button" onClick={retry} disabled={loading}>Coba lagi</button>
           </div>
         ) : null}
 
@@ -173,7 +173,7 @@ export function DashboardPanel({ onNavigate }: DashboardPanelProps) {
                 {data.attendance.scheduled > 0 ? <><strong>{data.attendance.checkedIn}<span> / {data.attendance.scheduled}</span></strong><p>karyawan terjadwal sudah masuk</p></>
                   : <p>Belum ada jadwal kerja hari ini.</p>}
               </div>
-              <button type="button" onClick={() => onNavigate({ tab: "kalender", date: data.date })}>Lihat kalender <UiIcon name="arrow-right" size={16} /></button>
+              <button className="secondary-button" type="button" onClick={() => onNavigate({ tab: "kalender", date: data.date })}>Lihat kalender <UiIcon name="arrow-right" size={16} /></button>
             </div>
             <div className="dashboard-panel__attendance-states" aria-label="Rincian status kehadiran">
               <article className="dashboard-panel__state dashboard-panel__state--upcoming"><span><UiIcon name="clock" size={17} />Belum waktunya</span><strong>{data.attendance.notStarted}</strong><small>shift belum mulai</small></article>
@@ -189,7 +189,7 @@ export function DashboardPanel({ onNavigate }: DashboardPanelProps) {
               <span>{data.outlets.length} outlet</span>
             </header>
             {data.outlets.length === 0 ? (
-              <div className="dashboard-panel__empty"><UiIcon name="store" size={21} /><p><strong>Belum ada outlet</strong><span>Tidak ada outlet dalam cakupan akses Anda.</span></p></div>
+              <div className="empty-state"><UiIcon name="store" size={21} /><p><strong>Belum ada outlet</strong><span>Tidak ada outlet dalam cakupan akses Anda.</span></p></div>
             ) : (
               <div className="dashboard-panel__outlet-list">
                 <div className="dashboard-panel__outlet-labels" aria-hidden="true"><span>#</span><span>Outlet dan kehadiran</span><span>Perlu perhatian</span><span /></div>
@@ -208,10 +208,10 @@ export function DashboardPanel({ onNavigate }: DashboardPanelProps) {
           <section className="dashboard-panel__activity" aria-labelledby="dashboard-activity-title">
             <header className="dashboard-panel__section-heading">
               <div><h2 id="dashboard-activity-title">Aktivitas hari ini</h2></div>
-              <button type="button" aria-label="Buka laporan" onClick={() => onNavigate({ tab: "laporan" })}><span>Buka laporan</span><UiIcon name="arrow-right" size={16} /></button>
+              <button className="secondary-button" type="button" aria-label="Buka laporan" onClick={() => onNavigate({ tab: "laporan" })}><span>Buka laporan</span><UiIcon name="arrow-right" size={16} /></button>
             </header>
             {data.activity.length === 0 ? (
-              <div className="dashboard-panel__empty"><UiIcon name="clock" size={21} /><p><strong>Belum ada aktivitas hari ini</strong></p></div>
+              <div className="empty-state"><UiIcon name="clock" size={21} /><p><strong>Belum ada aktivitas hari ini</strong></p></div>
             ) : (
               <div className="dashboard-panel__activity-list">
                 {data.activity.map((item) => (

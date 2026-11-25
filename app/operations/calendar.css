@@ -16,9 +16,9 @@
 .calendar-heading h3 {
   margin: 0;
   color: var(--foreground);
-  font-size: 15px;
-  font-weight: 600;
-  line-height: 1.3;
+  font-size: var(--ui-panel-title-size);
+  font-weight: var(--ui-panel-title-weight);
+  line-height: var(--ui-panel-title-line);
 }
 
 .calendar-icon-button,
@@ -334,14 +334,6 @@
 }
 
 .calendar-detail table { min-width: 42rem; }
-
-.calendar-empty {
-  margin: 0;
-  padding: 24px 12px;
-  color: var(--muted);
-  text-align: center;
-  font-size: var(--ui-label-size);
-}
 
 .employee-operations { display: grid; gap: 16px; min-width: 0; }
 .employee-operations-tabs { display: flex; flex-wrap: wrap; gap: 6px; }

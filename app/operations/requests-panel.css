@@ -44,15 +44,7 @@
 .requests-panel__metric strong { color: var(--foreground); font-size: 26px; line-height: 1.1; font-variant-numeric: tabular-nums; }
 .requests-panel__metric--pending > span { color: var(--warning); }
 
-.requests-panel > .requests-panel__actions {
-  justify-content: space-between;
-  padding: 10px 12px;
-  border: 1px solid var(--line);
-  border-radius: var(--ui-card-radius);
-  background: #fff;
-}
-
-.requests-panel > .requests-panel__actions > span { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.requests-panel > .report-period { margin: 0; }
 .requests-panel__grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; min-width: 0; }
 
 .requests-panel__card {
@@ -66,8 +58,8 @@
   background: #fff;
 }
 
-.requests-panel__card > h3 { margin: 0; color: var(--foreground); font-size: 15px; font-weight: 600; line-height: 1.4; }
-.requests-panel__create-actions { padding: 12px; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
+.requests-panel__card > h3 { margin: 0; color: var(--foreground); font-size: var(--ui-panel-title-size); font-weight: var(--ui-panel-title-weight); line-height: var(--ui-panel-title-line); }
+.requests-panel__create-actions { padding: 12px; border: 1px solid var(--line); border-radius: var(--ui-card-radius); background: var(--panel); }
 .requests-panel__create-actions > span { margin-right: auto; color: var(--muted); font-size: var(--ui-label-size); font-weight: 600; }
 .requests-panel__advanced { grid-column: 1 / -1; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--background); }
 .requests-panel__advanced summary { cursor: pointer; color: var(--foreground); font-size: var(--ui-label-size); font-weight: 600; }
@@ -116,8 +108,6 @@
 @media (max-width: 620px) {
   .requests-panel__metrics { gap: 8px; }
   .requests-panel__metric { padding: 11px; }
-  .requests-panel > .requests-panel__actions { justify-content: center; text-align: center; }
-  .requests-panel > .requests-panel__actions > span { order: -1; width: 100%; }
   .requests-panel__form { grid-template-columns: 1fr; }
   .requests-panel__form > * { grid-column: 1 !important; }
   .requests-panel__actions > button,

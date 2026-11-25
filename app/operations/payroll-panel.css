@@ -1,6 +1,7 @@
 .payroll-panel { display: grid; gap: var(--ui-section-gap); min-width: 0; color: var(--foreground); }
 .payroll-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; min-width: 0; }
-.payroll-heading h4, .payroll-card h4, .payroll-card h5 { margin: 0; color: var(--foreground); font-size: 15px; font-weight: 600; line-height: 1.4; }
+.payroll-heading h4, .payroll-card h4 { margin: 0; color: var(--foreground); font-size: var(--ui-panel-title-size); font-weight: var(--ui-panel-title-weight); line-height: var(--ui-panel-title-line); }
+.payroll-card h5 { margin: 0; color: var(--foreground); font-size: var(--ui-text-size); font-weight: 600; line-height: 1.4; }
 .payroll-heading p, .payroll-mobile-row p, .payroll-slip-card p { margin: 5px 0 0; }
 .payroll-icon-button { display: flex; align-items: center; justify-content: center; gap: 7px; }
 .payroll-chips { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -21,7 +22,6 @@
 .payroll-period-create .payroll-heading { grid-column: 1 / -1; }
 .payroll-period-create > button { min-width: 10rem; }
 .payroll-preview { border-color: color-mix(in srgb, var(--primary) 30%, var(--line)); }
-.payroll-card > h4 { font-size: 15px; font-weight: 600; line-height: 1.4; }
 .payroll-card label, .payroll-adjustment label, .payroll-decision label { display: grid; gap: 6px; min-width: 0; color: var(--muted); font-size: var(--ui-label-size); font-weight: 600; }
 .payroll-card :is(input, select, textarea), .payroll-adjustment :is(input, select, textarea), .payroll-decision :is(input, select, textarea) { width: 100%; min-width: 0; min-height: var(--ui-control-height); padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: #fff; color: var(--foreground); font: inherit; font-size: var(--ui-field-size); }
 .payroll-card textarea, .payroll-decision textarea { min-height: 82px; resize: vertical; }
@@ -47,6 +47,7 @@
 .payroll-card table { min-width: 45rem; }
 .payroll-card .payroll-period-table, .payroll-card .payroll-slip-table { min-width: 53rem; }
 .table-wrap :is(.payroll-period-table, .payroll-slip-table) :is(th, td) { padding-inline: 10px; }
+.payroll-period-table td time { display: block; white-space: nowrap; }
 .payroll-card tr.is-selected > * { background: var(--primary-soft); }
 .payroll-card tr.is-selected > *:first-child { box-shadow: inset 3px 0 0 var(--primary); }
 .payroll-card th small { display: block; color: #586780; font-size: .75rem; font-weight: 500; }

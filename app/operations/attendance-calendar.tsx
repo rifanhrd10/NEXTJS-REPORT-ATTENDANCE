@@ -4,14 +4,13 @@ import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 
 import { MONITOR_STATUS } from "./monitor-model";
 import type { MonitorData, MonitorRow, MonitorStatus } from "./monitor-model";
 import { dashboardRowIsIncomplete, dashboardRowNeedsAttention } from "./dashboard-data";
-import { dateInZone, shiftDate } from "./time";
+import { dateInZone, formatDisplayDate, formatDisplayDateRange, shiftDate } from "./time";
 import { UiIcon } from "../ui-icon";
 import "./calendar.css";
 
 const alertStatuses: Partial<Record<MonitorStatus, true>> = {waiting: true, absent: true, incomplete: true, late: true, early: true, rejected: true, unplanned: true};
 const todayKey = () => dateInZone(new Date(), "Asia/Jakarta");
 const dateLabel = (date: string) => new Intl.DateTimeFormat("id-ID", {dateStyle: "long", timeZone: "UTC"}).format(new Date(`${date}T00:00:00Z`));
-const weekDateFormatter = new Intl.DateTimeFormat("id-ID", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 const weekdays = ["Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu", "Minggu"];
 const phoneCalendarQuery = "(max-width: 720px)";
 function subscribeToPhoneCalendar(onChange: () => void) {
@@ -125,13 +124,14 @@ export function AttendanceCalendar({ initialDate, initialOutletId = "", initialA
     setAnchor(next); setSelectedDate(next);
   }, [anchor, view]);
   function renderTable(values: MonitorRow[]) {
+    if (!values.length) return <p className="empty-state">Tidak ada data untuk pilihan ini.</p>;
     return <div className="table-wrap" role="region" aria-label="Rincian kalender kehadiran" tabIndex={0}><table className="calendar-detail-table"><thead><tr><th>Karyawan / tanggal</th><th>Outlet / shift</th><th>Jadwal</th><th>Aktual</th><th>Status</th></tr></thead><tbody>{values.map((row) => <tr key={row.id}>
-      <td><strong>{row.employeeName}</strong><small>{row.date} · {row.position}</small></td>
+      <td><strong>{row.employeeName}</strong><small>{formatDisplayDate(row.date)} · {row.position}</small></td>
       <td>{row.outletName}<small>{row.shift} · {row.timezone}</small>{row.crossOutlet ? <small>Bantuan lintas outlet</small> : null}</td>
       <td>{clock(row.scheduledStart, row.timezone)} – {clock(row.scheduledEnd, row.timezone)}</td>
       <td>{clock(row.checkIn, row.timezone)} – {clock(row.checkOut, row.timezone)}{row.corrected ? <small>Penyesuaian tercatat</small> : null}</td>
       <td><span className={`calendar-status status-${row.status}`}>{MONITOR_STATUS[row.status]}</span>{row.lateMinutes > 0 ? <small>Terlambat {row.lateMinutes} menit</small> : null}{row.earlyMinutes > 0 ? <small>Pulang awal {row.earlyMinutes} menit</small> : null}</td>
-    </tr>)}</tbody></table>{values.length === 0 ? <p className="calendar-empty">Tidak ada data untuk pilihan ini.</p> : null}</div>;
+    </tr>)}</tbody></table></div>;
   }
   const alertsPanel = <section className="calendar-detail calendar-alerts">
     <div className="calendar-heading">
@@ -143,7 +143,7 @@ export function AttendanceCalendar({ initialDate, initialOutletId = "", initialA
     {showAlerts && (loading ? <p role="status">Memuat absensi…</p> : data ? renderTable(visibleAlerts) : null)}
   </section>;
   return <section className="attendance-calendar" aria-label="Kalender monitoring absensi">
-    <div className="section-toolbar calendar-toolbar-status"><div className="calendar-sync"><span className={error ? "sync-error" : "sync-live"}>{error ? "Pembaruan gagal" : loading ? "Memperbarui…" : "Terkini"}</span>{data ? <small>{new Intl.DateTimeFormat("id-ID", {dateStyle: "short", timeStyle: "short"}).format(new Date(data.generatedAt))}</small> : null}</div><button className="ghost-button calendar-icon-button" type="button" disabled={loading} onClick={() => setRefresh((value) => value + 1)}><UiIcon name="refresh" size={16}/>Perbarui</button></div>
+    <div className="section-toolbar calendar-toolbar-status"><div className="calendar-sync"><span className={error ? "sync-error" : "sync-live"}>{error ? "Pembaruan gagal" : loading ? "Memperbarui…" : "Terkini"}</span>{data ? <small>{dateLabel(today)} · {clock(data.generatedAt, "Asia/Jakarta")} WIB</small> : null}</div><button className="secondary-button calendar-icon-button" type="button" disabled={loading} onClick={() => setRefresh((value) => value + 1)}><UiIcon name="refresh" size={16}/>Perbarui</button></div>
     {error ? <p className="form-error" role="alert">{error}{data ? " Data sebelumnya tetap ditampilkan." : ""}</p> : null}
     {initialAlertFocus && alertsPanel}
     <div className="calendar-metrics">{metrics.map(([label, count, icon], index) => <article className={index === 3 && count > 0 ? "calendar-metric-attention" : ""} key={label}><span className="calendar-metric-icon"><UiIcon name={icon} size={16}/></span><div><span>{label}</span><strong>{count}</strong></div></article>)}</div>
@@ -154,7 +154,7 @@ export function AttendanceCalendar({ initialDate, initialOutletId = "", initialA
         <button className="ghost-button" type="button" onClick={() => {const date = todayKey(); setAnchor(date); setSelectedDate(date);}}>Hari ini</button>
         <button className="secondary-button calendar-nav-button" type="button" aria-label="Periode berikutnya" onClick={() => move(1)}><span>Berikutnya</span><UiIcon name="arrow-right" size={16}/></button>
       </div>
-      <h3>{view === "week" ? weekDateFormatter.formatRange(new Date(`${range.from}T00:00:00Z`), new Date(`${range.to}T00:00:00Z`)) : new Intl.DateTimeFormat("id-ID", {month: "long", year: "numeric", timeZone: "UTC"}).format(new Date(`${range.from}T00:00:00Z`))}</h3>
+      <h3>{view === "week" ? formatDisplayDateRange(range.from, range.to) : new Intl.DateTimeFormat("id-ID", {month: "long", year: "numeric", timeZone: "UTC"}).format(new Date(`${range.from}T00:00:00Z`))}</h3>
       <div className="calendar-view-switch" role="group" aria-label="Tampilan kalender">
         {([["month", "Bulan"], ["week", "Minggu"], ["report", "Rekap"]] as const).map(([key, label]) =>
           <button type="button" key={key} aria-pressed={view === key} onClick={() => {setAnchor(selectedDate); setViewChoice(key);}}>{label}</button>)}

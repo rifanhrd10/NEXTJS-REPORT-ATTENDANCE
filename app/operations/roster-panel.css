@@ -36,6 +36,11 @@
   background: var(--panel);
 }
 
+.roster-admin-filters {
+  grid-template-columns: repeat(3, minmax(0, 1fr)) max-content;
+  align-items: end;
+}
+
 .roster-filters label,
 .roster-card label {
   display: grid;
@@ -134,31 +139,26 @@
   background: var(--panel);
 }
 
-.roster-card > h3 {
+.roster-card > h3,
+.roster-section-heading > h3 {
   margin: 0;
   color: var(--foreground);
-  font-size: 15px;
-  font-weight: 600;
-  line-height: 1.3;
+  font-size: var(--ui-panel-title-size);
+  font-weight: var(--ui-panel-title-weight);
+  line-height: var(--ui-panel-title-line);
 }
 
 .roster-section-heading {
   gap: 12px;
 }
 
-.roster-section-heading > h3 {
-  margin: 0;
-  color: var(--foreground);
-  font-size: 17px;
-  font-weight: 600;
-}
 
 .roster-edit-form {
   scroll-margin-top: 20px;
   border-color: color-mix(in srgb, var(--primary) 32%, var(--line));
 }
 
-.roster-card > p,
+.roster-card > p:not(.empty-state),
 .roster-help {
   margin: 0;
   color: var(--muted);

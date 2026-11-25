@@ -16,7 +16,7 @@ import { DashboardPanel, type DashboardDestination } from "./operations/dashboar
 import { RosterAdminPanel } from "./operations/roster-panel";
 import { RequestsAdminPanel } from "./operations/requests-panel";
 import { PayrollAdminPanel } from "./operations/payroll-panel";
-import { dateInZone, shiftDate, zonedInstant } from "./operations/time";
+import { dateInZone, formatDisplayDate, formatDisplayDateRange, shiftDate, zonedInstant } from "./operations/time";
 import { UiIcon } from "./ui-icon";
 import type { UiIconName } from "./ui-icon";
 
@@ -373,15 +373,15 @@ function shiftSalaryPeriodStartKey(startKey: string, direction: -1 | 1) {
   return direction === -1 ? currentSalaryPeriodStartKey(shiftDate(startKey, -1)) : shiftDate(salaryPeriodEndKey(startKey), 1);
 }
 
-const reportRangeFormatter = new Intl.DateTimeFormat("id-ID", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 const reportDayFormatter = new Intl.DateTimeFormat("id-ID", { day: "2-digit", month: "short", timeZone: "UTC" });
 
 function attendanceReportPeriod(startKey: string) {
   const start = new Date(`${startKey}T00:00:00Z`);
-  const end = new Date(`${salaryPeriodEndKey(startKey)}T00:00:00Z`);
+  const endKey = salaryPeriodEndKey(startKey);
+  const end = new Date(`${endKey}T00:00:00Z`);
   const dayCount = Math.round((end.getTime() - start.getTime()) / 86_400_000) + 1;
   return {
-    label: reportRangeFormatter.formatRange(start, end),
+    label: formatDisplayDateRange(startKey, endKey),
     days: Array.from({ length: dayCount }, (_, index) => {
       const day = new Date(start.getTime() + index * 86_400_000);
       return { key: day.toISOString().slice(0, 10), label: reportDayFormatter.format(day) };
@@ -1547,14 +1547,14 @@ export function AttendanceApp({
               actions={
                 <div className="master-list-actions">
                   <MasterStatusFilter label="Status karyawan" value={employeeStatusView} onChange={setEmployeeStatusView} includeAll={false} inactiveCount={inactiveEmployeeCount} />
-                  <button className="secondary-button" onClick={() => openEmployeeModal()} type="button">
+                  <button className="primary-button" onClick={() => openEmployeeModal()} type="button">
                     <UiIcon name="plus" size={16} />Tambah karyawan
                   </button>
                 </div>
               }
               title={`${listedEmployees.length} karyawan`}
             >
-              <div className="table-wrap" role="region" aria-label="Daftar karyawan" tabIndex={0}>
+              {listedEmployees.length > 0 ? <div className="table-wrap" role="region" aria-label="Daftar karyawan" tabIndex={0}>
                 <table className="master-table master-table--employees">
                   <thead>
                     <tr>
@@ -1600,8 +1600,7 @@ export function AttendanceApp({
                     })}
                   </tbody>
                 </table>
-              </div>
-              {listedEmployees.length === 0 && <p className="empty-state">{employeeStatusView === "inactive" ? "Tidak ada karyawan nonaktif." : "Belum ada karyawan aktif."}</p>}
+              </div> : <p className="empty-state">{employeeStatusView === "inactive" ? "Tidak ada karyawan nonaktif." : "Belum ada karyawan aktif."}</p>}
             </DataPanel>
           </section>
         ) : null}
@@ -1610,13 +1609,13 @@ export function AttendanceApp({
           <section className="content-grid">
             <DataPanel
               actions={
-                <button className="secondary-button" onClick={() => openRegionModal()} type="button">
+                <button className="primary-button" onClick={() => openRegionModal()} type="button">
                   <UiIcon name="plus" size={16} />Tambah wilayah
                 </button>
               }
               title={`${activeRegions.length} wilayah`}
             >
-              <div className="table-wrap" role="region" aria-label="Daftar wilayah" tabIndex={0}>
+              {activeRegions.length > 0 ? <div className="table-wrap" role="region" aria-label="Daftar wilayah" tabIndex={0}>
                 <table className="master-table">
                   <thead>
                     <tr>
@@ -1663,7 +1662,7 @@ export function AttendanceApp({
                     })}
                   </tbody>
                 </table>
-              </div>
+              </div> : <p className="empty-state">Belum ada wilayah.</p>}
             </DataPanel>
           </section>
         ) : null}
@@ -1674,14 +1673,14 @@ export function AttendanceApp({
               actions={
                 <div className="master-list-actions">
                   <MasterStatusFilter label="Status posisi" value={positionStatusView} onChange={setPositionStatusView} inactiveCount={positions.length - activePositions.length} />
-                  <button className="secondary-button" onClick={() => openPositionModal()} type="button">
+                  <button className="primary-button" onClick={() => openPositionModal()} type="button">
                     <UiIcon name="plus" size={16} />Tambah posisi
                   </button>
                 </div>
               }
               title={`${listedPositions.length} posisi`}
             >
-              <div className="table-wrap" role="region" aria-label="Daftar posisi" tabIndex={0}>
+              {listedPositions.length > 0 ? <div className="table-wrap" role="region" aria-label="Daftar posisi" tabIndex={0}>
                 <table className="master-table">
                   <thead>
                     <tr>
@@ -1729,8 +1728,7 @@ export function AttendanceApp({
                     })}
                   </tbody>
                 </table>
-              </div>
-              {listedPositions.length === 0 && <p className="empty-state">Belum ada posisi{positionStatusView === "current" ? " aktif" : positionStatusView === "inactive" ? " nonaktif" : ""}.</p>}
+              </div> : <p className="empty-state">Belum ada posisi{positionStatusView === "current" ? " aktif" : positionStatusView === "inactive" ? " nonaktif" : ""}.</p>}
             </DataPanel>
           </section>
         ) : null}
@@ -1739,13 +1737,13 @@ export function AttendanceApp({
           <section className="content-grid">
             <DataPanel
               actions={
-                <button className="secondary-button" onClick={() => openOutletModal()} type="button">
+                <button className="primary-button" onClick={() => openOutletModal()} type="button">
                   <UiIcon name="plus" size={16} />Tambah outlet
                 </button>
               }
               title={`${activeOutlets.length} outlet`}
             >
-              <div className="outlet-list">
+              {activeOutlets.length > 0 ? <div className="outlet-list">
                 {activeOutlets.map((outlet) => (
                   <article className="outlet-row" key={outlet.id}>
                     <div>
@@ -1782,7 +1780,7 @@ export function AttendanceApp({
                     />
                   </article>
                 ))}
-              </div>
+              </div> : <p className="empty-state">Belum ada outlet.</p>}
             </DataPanel>
           </section>
         ) : null}
@@ -1791,13 +1789,13 @@ export function AttendanceApp({
           <section className="content-grid">
             <DataPanel
               actions={
-                <button className="secondary-button" onClick={() => openAdminModal()} type="button">
+                <button className="primary-button" onClick={() => openAdminModal()} type="button">
                   <UiIcon name="plus" size={16} />Tambah admin
                 </button>
               }
               title={`${activeAdmins.length} admin`}
             >
-              <div className="table-wrap" role="region" aria-label="Daftar admin" tabIndex={0}>
+              {activeAdmins.length > 0 ? <div className="table-wrap" role="region" aria-label="Daftar admin" tabIndex={0}>
                 <table className="master-table">
                   <thead>
                     <tr>
@@ -1839,7 +1837,7 @@ export function AttendanceApp({
                     ))}
                   </tbody>
                 </table>
-              </div>
+              </div> : <p className="empty-state">Belum ada admin.</p>}
             </DataPanel>
           </section>
         ) : null}
@@ -2534,7 +2532,7 @@ export function AttendanceApp({
       {crudModal?.type === "attendance" ? (
         <CrudModalShell
           title={attendanceEditDraft.noteType ? `Ajukan ${attendanceEditDraft.noteType.toLowerCase()}` : "Koreksi absensi"}
-          description={`${employees.find((employee) => employee.id === attendanceEditDraft.employeeId)?.name ?? attendanceEditDraft.employeeId} · ${reportRangeFormatter.format(new Date(`${attendanceEditDraft.workDate}T00:00:00Z`))}`}
+          description={`${employees.find((employee) => employee.id === attendanceEditDraft.employeeId)?.name ?? attendanceEditDraft.employeeId} · ${formatDisplayDate(attendanceEditDraft.workDate)}`}
           onClose={closeCrudModal}
           error={uiError}
           footer={<>
@@ -2797,7 +2795,7 @@ function AttendanceReport({
     <section className="content-grid">
       {!reportEmployeeDetailId ? (
         <DataPanel title="Pilih karyawan" actions={<button className="ghost-button report-payroll-link" type="button" onClick={onOpenPayroll}><UiIcon name="wallet" size={17} />Buka Payroll</button>}>
-          <div className="table-wrap" role="region" aria-label="Karyawan dalam laporan" tabIndex={0}>
+          {employees.length > 0 ? <div className="table-wrap" role="region" aria-label="Karyawan dalam laporan" tabIndex={0}>
             <table className="employee-report-table">
               <thead>
                 <tr>
@@ -2832,8 +2830,7 @@ function AttendanceReport({
                 ))}
               </tbody>
             </table>
-          </div>
-          {employees.length === 0 && <p className="empty-state">Belum ada karyawan.</p>}
+          </div> : <p className="empty-state">Belum ada karyawan.</p>}
         </DataPanel>
       ) : (
         <DataPanel

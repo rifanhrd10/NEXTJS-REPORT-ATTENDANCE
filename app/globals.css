@@ -23,6 +23,9 @@
   --ui-text-size: .9375rem;
   --ui-label-size: .875rem;
   --ui-field-size: var(--ui-text-size);
+  --ui-panel-title-size: 1.25rem;
+  --ui-panel-title-weight: 650;
+  --ui-panel-title-line: 1.3;
 }
 
 @theme inline {
@@ -126,6 +129,10 @@ button {
 label { display: grid; gap: 8px; color: #46546c; font-size: var(--ui-label-size); font-weight: 500; }
 input, select, textarea { width: 100%; min-height: var(--ui-control-height); border: 1px solid var(--line); border-radius: 8px; background: white; color: var(--foreground); padding: 10px 12px; outline: none; font-size: var(--ui-field-size); transition: border-color 150ms, box-shadow 150ms; }
 input:focus, select:focus, textarea:focus { border-color: #7da3e6; box-shadow: 0 0 0 3px #2869d810; }
+.app-shell :is(input:not([type="checkbox"], [type="radio"], [type="file"]), select, textarea):not(:disabled) {
+  min-width: 0;
+  background: var(--background);
+}
 input[type="checkbox"], input[type="radio"] { width: 16px; height: 16px; min-height: 0; accent-color: var(--primary); }
 input[type="file"] { font-size: 12px; padding: 8px; }
 input[type="file"]::file-selector-button { border: 0; border-radius: 6px; background: var(--primary-soft); color: var(--primary-dark); padding: 6px 10px; margin-right: 10px; cursor: pointer; }
@@ -218,8 +225,26 @@ input:disabled, select:disabled, textarea:disabled { cursor: not-allowed; backgr
 .navigation-toggle, .sidebar-close, .navigation-scrim { display: none; }
 
 .section-toolbar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; margin: 0; }
-.section-heading { margin: 0; font-size: 20px; font-weight: 600; line-height: 1.3; }
-.empty-state { display: grid; place-items: center; min-height: 140px; margin: 0; padding: 24px; color: var(--muted); text-align: center; font-size: var(--ui-label-size); }
+.section-heading { margin: 0; font-size: var(--ui-panel-title-size); font-weight: var(--ui-panel-title-weight); line-height: var(--ui-panel-title-line); }
+.empty-state {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 92px;
+  margin: 0;
+  padding: 16px;
+  border: 1px dashed var(--line);
+  border-radius: var(--ui-card-radius);
+  background: var(--background);
+  color: var(--muted);
+  text-align: center;
+  font-size: var(--ui-label-size);
+  line-height: 1.5;
+}
+.empty-state > svg { flex-shrink: 0; }
+.empty-state > p { display: grid; margin: 0; }
+.empty-state strong { color: var(--foreground); }
 .employee-identity { display: flex; align-items: center; gap: 12px; }
 .employee-initials { display: grid; place-items: center; width: 37px; height: 37px; flex-shrink: 0; border-radius: 12px; background: #edf2fb; color: #6d87ad; font-size: 11px; font-weight: 600; }
 .employee-roster-label { display: inline-flex; align-items: center; gap: 7px; color: #7e91ac; font-size: 11px; }
@@ -247,9 +272,9 @@ input:disabled, select:disabled, textarea:disabled { cursor: not-allowed; backgr
 
 .section-title h3 {
   margin: 0;
-  font-size: 15px;
-  font-weight: 600;
-  letter-spacing: -.025em;
+  font-size: var(--ui-panel-title-size);
+  font-weight: var(--ui-panel-title-weight);
+  line-height: var(--ui-panel-title-line);
 }
 
 .master-list-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
@@ -1262,6 +1287,7 @@ input:disabled, select:disabled, textarea:disabled { cursor: not-allowed; backgr
 
 @media (max-width: 720px) {
   :root { --ui-card-padding: 16px; --ui-section-gap: 16px; --ui-control-height: 44px; }
+  .app-shell { --ui-panel-title-size: 1.125rem; }
   .outlet-list { grid-template-columns: 1fr; }
   .workspace { padding: 0 16px 28px; }
   .topbar { gap: 10px; padding: 14px 12px; }

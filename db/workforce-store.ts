@@ -395,6 +395,7 @@ export async function listApprovedAbsences(
   from: string,
   to: string,
   outletIds?: string[],
+  employeeId?: string,
 ): Promise<ApprovedAbsence[]> {
   workforceDateKeys(from, to);
   if (outletIds && !outletIds.length) return [];
@@ -406,9 +407,9 @@ export async function listApprovedAbsences(
   const { results = [] } = await db.prepare(`
     SELECT id, employee_id, outlet_id, work_date, kind, paid
     FROM workforce_absences
-    WHERE work_date >= ? AND work_date <= ?${outletScope}
+    WHERE work_date >= ? AND work_date <= ?${outletScope}${employeeId ? " AND employee_id=?" : ""}
     ORDER BY work_date,id
-  `).bind(from, to, ...(outletIds ?? [])).all<{
+  `).bind(from, to, ...(outletIds ?? []), ...(employeeId ? [employeeId] : [])).all<{
     id: string; employee_id: string; outlet_id: string; work_date: string; kind: AbsenceKind; paid: number;
   }>();
   return results.map((row) => ({

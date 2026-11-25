@@ -3,15 +3,17 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { FormEvent, MouseEvent } from "react";
 import type { AdminPrincipal } from "../db/auth-store";
+import type { ApprovedAbsence } from "../db/workforce-store";
 
 import {
   ADMIN_ACTIVE_TAB_STORAGE_KEY,
   ADMIN_REPORT_STATE_STORAGE_KEY,
   clearBrowserPreference,
+  isAttendanceReportMonth,
   persistBrowserPreference,
 } from "./admin-session";
 import type { AdminTabId } from "./admin-session";
-import { AdminOverview } from "./operations/admin-overview";
+import { AdminMetric, AdminOverview } from "./operations/admin-overview";
 import { AttendanceCalendar } from "./operations/attendance-calendar";
 import { DashboardPanel, type DashboardDestination } from "./operations/dashboard-panel";
 import { RosterAdminPanel } from "./operations/roster-panel";
@@ -322,22 +324,22 @@ function dateKey(value: string) {
   return `${year}-${month}-${day}`;
 }
 
-function clockOnlyLabel(value?: string) {
+function clockOnlyLabel(value: string | undefined, timeZone: string) {
   if (!value) return "-";
   return new Intl.DateTimeFormat("id-ID", {
     hour: "2-digit",
     minute: "2-digit",
-    timeZone: "Asia/Jakarta",
+    timeZone,
   }).format(new Date(value));
 }
 
-function clockInputValue(value?: string) {
+function clockInputValue(value: string | undefined, timeZone: string) {
   if (!value) return "";
   const parts = new Intl.DateTimeFormat("en-GB", {
     hour: "2-digit",
     hour12: false,
     minute: "2-digit",
-    timeZone: "Asia/Jakarta",
+    timeZone,
   }).formatToParts(new Date(value));
   const hour = parts.find((part) => part.type === "hour")?.value ?? "00";
   const minute = parts.find((part) => part.type === "minute")?.value ?? "00";
@@ -345,84 +347,65 @@ function clockInputValue(value?: string) {
 }
 
 
-function minutesFromIso(value: string) {
-  const parts = new Intl.DateTimeFormat("en-GB", {
-    hour: "2-digit",
-    hour12: false,
-    minute: "2-digit",
-    timeZone: "Asia/Jakarta",
-  }).formatToParts(new Date(value));
-  const hour = Number(parts.find((part) => part.type === "hour")?.value ?? 0);
-  const minute = Number(parts.find((part) => part.type === "minute")?.value ?? 0);
-  return hour * 60 + minute;
+function shiftReportMonth(month: string, direction: -1 | 1) {
+  const date = new Date(`${month}-01T00:00:00Z`);
+  date.setUTCMonth(date.getUTCMonth() + direction);
+  return date.toISOString().slice(0, 7);
 }
 
-function currentSalaryPeriodStartKey(date: string) {
-  const [year, month, day] = date.split("-").map(Number);
-  if (day <= 13) return new Date(Date.UTC(year, month - 2, 29)).toISOString().slice(0, 10);
-  return `${date.slice(0, 8)}${day <= 28 ? "14" : "29"}`;
-}
+const reportDayFormatter = new Intl.DateTimeFormat("id-ID", {
+  weekday: "short", day: "numeric", month: "short", timeZone: "UTC",
+});
 
-function salaryPeriodEndKey(startKey: string) {
-  const [year, month, day] = startKey.split("-").map(Number);
-  if (day === 14) return `${startKey.slice(0, 8)}28`;
-  // When February has no 29th, the first period starts on March 1.
-  return new Date(Date.UTC(year, day === 1 ? month - 1 : month, 13)).toISOString().slice(0, 10);
-}
+type ReportMonth = { from: string; to: string; label: string; days: Array<{ key: string; label: string }> };
+const reportAbsenceLabels = { leave: "Cuti", permission: "Izin", sick: "Sakit" };
+const noReportAbsences: ApprovedAbsence[] = [];
 
-function shiftSalaryPeriodStartKey(startKey: string, direction: -1 | 1) {
-  return direction === -1 ? currentSalaryPeriodStartKey(shiftDate(startKey, -1)) : shiftDate(salaryPeriodEndKey(startKey), 1);
-}
-
-const reportDayFormatter = new Intl.DateTimeFormat("id-ID", { day: "2-digit", month: "short", timeZone: "UTC" });
-
-function attendanceReportPeriod(startKey: string) {
-  const start = new Date(`${startKey}T00:00:00Z`);
-  const endKey = salaryPeriodEndKey(startKey);
-  const end = new Date(`${endKey}T00:00:00Z`);
-  const dayCount = Math.round((end.getTime() - start.getTime()) / 86_400_000) + 1;
+function attendanceReportMonth(month: string): ReportMonth {
+  const from = `${month}-01`;
+  const end = new Date(`${from}T00:00:00Z`);
+  end.setUTCMonth(end.getUTCMonth() + 1, 0);
+  const to = end.toISOString().slice(0, 10);
   return {
-    label: formatDisplayDateRange(startKey, endKey),
-    days: Array.from({ length: dayCount }, (_, index) => {
-      const day = new Date(start.getTime() + index * 86_400_000);
-      return { key: day.toISOString().slice(0, 10), label: reportDayFormatter.format(day) };
+    from,
+    to,
+    label: formatDisplayDateRange(from, to),
+    days: Array.from({ length: end.getUTCDate() }, (_, index) => {
+      const key = `${month}-${String(index + 1).padStart(2, "0")}`;
+      return { key, label: reportDayFormatter.format(new Date(`${key}T00:00:00Z`)) };
     }),
   };
 }
 
-function minutesFromTime(time: string) {
-  const [hour, minute] = time.split(":").map(Number);
-  return hour * 60 + minute;
-}
-
-function minutesFromDate(value: Date) {
-  const parts = new Intl.DateTimeFormat("en-GB", {
-    hour: "2-digit",
-    hour12: false,
-    minute: "2-digit",
-    timeZone: "Asia/Jakarta",
-  }).formatToParts(value);
-  const hour = Number(parts.find((part) => part.type === "hour")?.value ?? 0);
-  const minute = Number(parts.find((part) => part.type === "minute")?.value ?? 0);
-  return hour * 60 + minute;
-}
-
-function getLateMinutes(now: Date, shift: Shift) {
-  const nowMinutes = minutesFromDate(now);
-  const startMinutes = minutesFromTime(shift.start);
-  return Math.max(0, nowMinutes - startMinutes);
-}
-
-function attendanceLateMinutes(record: AttendanceRecord | undefined, outlet: Outlet | undefined) {
-  if (!record || record.type !== "Masuk") return 0;
+function attendanceLateMinutes(record: AttendanceRecord | undefined, outlet: Outlet | undefined, workDate: string) {
+  if (!record) return 0;
   if (record.lateMinutes > 0) return record.lateMinutes;
+  const start = record.shiftStart ?? outlet?.shifts[record.shiftKey].start;
+  if (!start) return 0;
+  const expected = zonedInstant(workDate, start, outlet?.timezone ?? "Asia/Jakarta");
+  return Math.max(0, Math.floor((Date.parse(record.time) - expected) / 60_000));
+}
 
-  if (record.shiftStart) {
-    return Math.max(0, minutesFromDate(new Date(record.time)) - minutesFromTime(record.shiftStart));
+function attendanceDayPunches(records: AttendanceRecord[] | undefined) {
+  let checkIn: AttendanceRecord | undefined;
+  let checkOut: AttendanceRecord | undefined;
+  let rejectedIn: AttendanceRecord | undefined;
+  let rejectedOut: AttendanceRecord | undefined;
+  let noteRecord: AttendanceRecord | undefined;
+  if (records) for (const record of records) {
+    if (record.type === "Masuk") {
+      if (record.status === "Ditolak") {
+        if (!rejectedIn || Date.parse(record.time) < Date.parse(rejectedIn.time)) rejectedIn = record;
+      } else if (!checkIn || Date.parse(record.time) < Date.parse(checkIn.time)) checkIn = record;
+    } else if (record.type === "Pulang") {
+      if (record.status === "Ditolak") {
+        if (!rejectedOut || Date.parse(record.time) > Date.parse(rejectedOut.time)) rejectedOut = record;
+      } else if (!checkOut || Date.parse(record.time) > Date.parse(checkOut.time)) checkOut = record;
+    } else if (record.status !== "Ditolak" && (!noteRecord || Date.parse(record.time) < Date.parse(noteRecord.time))) {
+      noteRecord = record;
+    }
   }
-
-  const shift = outlet?.shifts[record.shiftKey];
-  return shift ? getLateMinutes(new Date(record.time), shift) : 0;
+  return { checkIn, checkOut, rejectedIn, rejectedOut, noteRecord };
 }
 
 
@@ -529,6 +512,8 @@ function statusTone(status: string) {
   }
 
   if (
+    status === "Belum tiba" ||
+    status === "Sakit" ||
     status.includes("Tidak masuk") ||
     status.includes("Belum ada absensi") ||
     status.includes("Izin")
@@ -536,7 +521,7 @@ function statusTone(status: string) {
     return "absent";
   }
 
-  if (status.includes("Belum absen pulang") || status.includes("Belum")) {
+  if (status === "Absen belum lengkap" || status.includes("Belum")) {
     return "pending";
   }
 
@@ -630,13 +615,13 @@ export function AttendanceApp({
   initialAdmin,
   initialNow,
   initialReportEmployeeDetailId = null,
-  initialReportSalaryPeriodStartKey = null,
+  initialReportMonth = null,
 }: {
   initialActiveTab?: AdminTabId;
   initialAdmin: AdminPrincipal | null;
   initialNow: number;
   initialReportEmployeeDetailId?: string | null;
-  initialReportSalaryPeriodStartKey?: string | null;
+  initialReportMonth?: string | null;
 }) {
   const [currentAdmin, setCurrentAdmin] = useState(initialAdmin);
   const isLoggedIn = currentAdmin !== null;
@@ -669,7 +654,7 @@ export function AttendanceApp({
   const [positions, setPositions] = useState(positionsSeed);
   const [employees, setEmployees] = useState(employeesSeed);
   const [admins, setAdmins] = useState(adminsSeed);
-  const [reportAttendance, setReportAttendance] = useState<{ query: string; records: AttendanceRecord[]; error?: string } | null>(null);
+  const [reportAttendance, setReportAttendance] = useState<{ query: string; records: AttendanceRecord[]; absences: ApprovedAbsence[]; error?: string } | null>(null);
   const [employeeStatusView, setEmployeeStatusView] = useState<MasterStatusView>("current");
   const [positionStatusView, setPositionStatusView] = useState<MasterStatusView>("current");
   const [employeeDraft, setEmployeeDraft] =
@@ -693,9 +678,11 @@ export function AttendanceApp({
   const [reportEmployeeDetailId, setReportEmployeeDetailId] = useState<string | null>(
     initialReportEmployeeDetailId,
   );
-  const [reportSalaryPeriodStartKey, setReportSalaryPeriodStartKey] = useState(
-    () => initialReportSalaryPeriodStartKey ?? currentSalaryPeriodStartKey(initialDates.jakarta),
+  const currentMonth = initialDates.jakarta.slice(0, 7);
+  const [reportMonth, setReportMonth] = useState(
+    () => initialReportMonth && initialReportMonth <= currentMonth ? initialReportMonth : currentMonth,
   );
+  const reportRange = useMemo(() => attendanceReportMonth(reportMonth), [reportMonth]);
   const [outletLocationNote, setOutletLocationNote] = useState("");
   const [outletLocationTone, setOutletLocationTone] =
     useState<"error" | "info" | "success">("info");
@@ -792,24 +779,25 @@ export function AttendanceApp({
   const reportAttendanceQuery = useMemo(() => {
     if (!isLoggedIn || visibleTab !== "laporan" || !reportEmployeeDetailId) return null;
     return new URLSearchParams({
-      from: reportSalaryPeriodStartKey,
-      to: salaryPeriodEndKey(reportSalaryPeriodStartKey),
+      from: reportRange.from,
+      to: reportRange.to,
       employeeId: reportEmployeeDetailId,
+      includeAbsences: "1",
     }).toString();
-  }, [isLoggedIn, visibleTab, reportEmployeeDetailId, reportSalaryPeriodStartKey]);
+  }, [isLoggedIn, visibleTab, reportEmployeeDetailId, reportRange]);
   const currentReport = reportAttendance?.query === reportAttendanceQuery ? reportAttendance : null;
   const attendance = currentReport?.records ?? attendanceSeed;
 
   useEffect(() => {
     if (!reportAttendanceQuery) return;
     const controller = new AbortController();
-    void adminApiRequest<{ records: AttendanceRecord[] }>(`/api/attendance?${reportAttendanceQuery}`, { signal: controller.signal })
-      .then(({ records }) => {
-        if (!controller.signal.aborted) setReportAttendance({ query: reportAttendanceQuery, records });
+    void adminApiRequest<{ records: AttendanceRecord[]; absences: ApprovedAbsence[] }>(`/api/attendance?${reportAttendanceQuery}`, { signal: controller.signal })
+      .then(({ records, absences }) => {
+        if (!controller.signal.aborted) setReportAttendance({ query: reportAttendanceQuery, records, absences });
       })
       .catch((error) => {
         if (!controller.signal.aborted) setReportAttendance({
-          query: reportAttendanceQuery, records: [], error: error instanceof Error ? error.message : "Laporan absensi gagal dimuat.",
+          query: reportAttendanceQuery, records: [], absences: [], error: error instanceof Error ? error.message : "Laporan absensi gagal dimuat.",
         });
       });
     return () => controller.abort();
@@ -819,7 +807,7 @@ export function AttendanceApp({
     if (!isLoggedIn) return;
     const reportState = JSON.stringify({
       employeeDetailId: reportEmployeeDetailId,
-      salaryPeriodStartKey: reportSalaryPeriodStartKey,
+      month: reportMonth,
     });
 
     window.localStorage.setItem(ADMIN_REPORT_STATE_STORAGE_KEY, reportState);
@@ -828,7 +816,7 @@ export function AttendanceApp({
       reportState,
       60 * 60 * 24 * 30,
     );
-  }, [isLoggedIn, reportEmployeeDetailId, reportSalaryPeriodStartKey]);
+  }, [isLoggedIn, reportEmployeeDetailId, reportMonth]);
 
   async function handleLogin(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -865,7 +853,7 @@ export function AttendanceApp({
     setPositionStatusView("current");
     setActiveTab("kalender");
     setReportEmployeeDetailId(null);
-    setReportSalaryPeriodStartKey(currentSalaryPeriodStartKey(initialDates.jakarta));
+    setReportMonth(currentMonth);
   }
 
   function closeNavigation() {
@@ -1038,37 +1026,26 @@ export function AttendanceApp({
 
   function openAttendanceEditModal(employeeId: string, workDate: string) {
     const employee = employees.find((item) => item.id === employeeId);
-    const dayRecords = attendance
-      .filter(
-        (record) =>
-          record.employeeId === employeeId &&
-          (record.workDate ?? dateKey(record.time)) === workDate,
-      )
-      .sort(
-        (first, second) =>
-          new Date(first.time).getTime() - new Date(second.time).getTime(),
-      );
-    const inRecord = dayRecords.find((record) => record.type === "Masuk");
-    const outRecord = [...dayRecords]
-      .reverse()
-      .find((record) => record.type === "Pulang");
-    const noteRecord = dayRecords.find(
-      (record) => record.type === "Izin" || record.type === "Cuti",
+    const dayRecords = attendance.filter(
+      (record) => record.employeeId === employeeId && (record.workDate ?? dateKey(record.time)) === workDate,
     );
-    const baseRecord = inRecord ?? outRecord ?? noteRecord;
+    const { checkIn, checkOut, rejectedIn, rejectedOut, noteRecord } = attendanceDayPunches(dayRecords);
+    const inRecord = checkIn ?? rejectedIn;
+    const outRecord = checkOut ?? rejectedOut;
+    const baseRecord = checkIn ?? checkOut ?? noteRecord ?? rejectedIn ?? rejectedOut;
+    const outletId = baseRecord?.outletId ?? employee?.outletId ?? outlets[0]?.id ?? "outlet-1";
+    const outlet = outlets.find((item) => item.id === outletId);
+    const timeZone = outlet?.timezone ?? "Asia/Jakarta";
 
     setAttendanceEditDraft({
       employeeId,
       workDate,
-      outletId: baseRecord?.outletId ?? employee?.outletId ?? outlets[0]?.id ?? "outlet-1",
+      outletId,
       shiftKey: baseRecord?.shiftKey ?? employee?.shiftKey ?? "shift1",
-      checkIn: clockInputValue(inRecord?.time),
-      checkOut: clockInputValue(outRecord?.time),
+      checkIn: clockInputValue(inRecord?.time, timeZone),
+      checkOut: clockInputValue(outRecord?.time, timeZone),
       status: baseRecord?.status ?? "Tepat waktu",
-      lateMinutes: attendanceLateMinutes(
-        inRecord,
-        outlets.find((outlet) => outlet.id === (baseRecord?.outletId ?? employee?.outletId)),
-      ),
+      lateMinutes: attendanceLateMinutes(inRecord, outlet, workDate),
       noteType:
         noteRecord?.type === "Izin" || noteRecord?.type === "Cuti"
           ? noteRecord.type
@@ -1527,6 +1504,7 @@ export function AttendanceApp({
 
         {visibleTab === "laporan" ? (
           <AttendanceReport
+            absences={currentReport?.absences ?? noReportAbsences}
             attendance={attendance}
             attendanceLoading={Boolean(reportAttendanceQuery && !currentReport)}
             attendanceError={currentReport?.error}
@@ -1535,9 +1513,11 @@ export function AttendanceApp({
             onEditAttendanceDay={openAttendanceEditModal}
             outlets={outlets}
             reportEmployeeDetailId={reportEmployeeDetailId}
-            reportSalaryPeriodStartKey={reportSalaryPeriodStartKey}
+            month={reportMonth}
+            range={reportRange}
+            today={initialDates.jakarta}
             setReportEmployeeDetailId={setReportEmployeeDetailId}
-            setReportSalaryPeriodStartKey={setReportSalaryPeriodStartKey}
+            onMonthChange={setReportMonth}
           />
         ) : null}
 
@@ -2669,6 +2649,7 @@ function tabTitle(tab: string) {
 
 
 function AttendanceReport({
+  absences,
   attendance,
   attendanceLoading,
   attendanceError,
@@ -2677,10 +2658,13 @@ function AttendanceReport({
   onEditAttendanceDay,
   outlets,
   reportEmployeeDetailId,
-  reportSalaryPeriodStartKey,
+  month,
+  range,
+  today,
   setReportEmployeeDetailId,
-  setReportSalaryPeriodStartKey,
+  onMonthChange,
 }: {
+  absences: ApprovedAbsence[];
   attendance: AttendanceRecord[];
   attendanceLoading: boolean;
   attendanceError?: string;
@@ -2689,143 +2673,131 @@ function AttendanceReport({
   onEditAttendanceDay: (employeeId: string, workDate: string) => void;
   outlets: Outlet[];
   reportEmployeeDetailId: string | null;
-  reportSalaryPeriodStartKey: string;
+  month: string;
+  range: ReportMonth;
+  today: string;
   setReportEmployeeDetailId: (value: string | null) => void;
-  setReportSalaryPeriodStartKey: (
-    value: string | ((currentValue: string) => string),
-  ) => void;
+  onMonthChange: (value: string) => void;
 }) {
   const [showArchive, setShowArchive] = useState(false);
-  const listedEmployees = employees.filter((employee) => employee.status === (showArchive ? "Nonaktif" : "Aktif"));
-  const salaryPeriodStartKey = reportSalaryPeriodStartKey;
-  const setSalaryPeriodStartKey = setReportSalaryPeriodStartKey;
+  const [search, setSearch] = useState("");
+  const term = search.trim().toLocaleLowerCase("id");
+  const listedEmployees = employees.filter((employee) =>
+    employee.status === (showArchive ? "Nonaktif" : "Aktif") &&
+    (!term || `${employee.name} ${employee.code} ${employee.position}`.toLocaleLowerCase("id").includes(term)),
+  );
   const selectedReportEmployee = employees.find(
     (employee) => employee.id === reportEmployeeDetailId,
   );
-  const selectedSalaryPeriod = useMemo(
-    () => attendanceReportPeriod(salaryPeriodStartKey),
-    [salaryPeriodStartKey],
-  );
+  const currentMonth = today.slice(0, 7);
+  const changeMonth = (value: string) => {
+    if (isAttendanceReportMonth(value) && value <= currentMonth) onMonthChange(value);
+  };
 
-  const employeeDetailRows = useMemo(() => {
-    if (!reportEmployeeDetailId) return [];
+  const report = useMemo(() => {
+    const totals = { present: 0, late: 0, early: 0, excused: 0 };
+    if (!reportEmployeeDetailId) return { totals, rows: [] };
     const groups = new Map<string, AttendanceRecord[]>();
+    for (const record of attendance) {
+      if (record.employeeId !== reportEmployeeDetailId) continue;
+      const key = record.workDate ?? dateKey(record.time);
+      const records = groups.get(key);
+      if (records) records.push(record);
+      else groups.set(key, [record]);
+    }
+    const absenceByDate = new Map(absences.map((absence) => [absence.workDate, absence]));
 
-    attendance
-      .filter((record) => record.employeeId === reportEmployeeDetailId)
-      .forEach((record) => {
-        const key = record.workDate ?? dateKey(record.time);
-        groups.set(key, [...(groups.get(key) ?? []), record]);
-      });
-
-    return selectedSalaryPeriod.days.map((day) => {
-      const records = groups.get(day.key) ?? [];
-      if (!records.length) {
+    const rows = range.days.map((day) => {
+      const records = groups.get(day.key);
+      const absence = absenceByDate.get(day.key);
+      if (!records && !absence) {
         return {
-          date: day.label,
-          dateKey: day.key,
-          earlyLeaveMinutes: null,
-          inRecord: undefined,
-          inTime: "-",
-          lateMinutes: null,
-          note: "Belum ada absensi",
-          outRecord: undefined,
-          outletName: "-",
-          outTime: "-",
-          shiftName: "-",
+          date: day.label, dateKey: day.key, hasRecords: false,
+          inRecord: undefined, outRecord: undefined, inTime: "-", outTime: "-",
+          earlyLeaveMinutes: null, lateMinutes: null, outletName: "-", shiftName: "-",
+          status: day.key > today ? "Belum tiba" : "Belum ada absensi", note: "",
         };
       }
 
-      const sortedRecords = [...records].sort(
-        (first, second) =>
-          new Date(first.time).getTime() - new Date(second.time).getTime(),
-      );
-      const inRecord = sortedRecords.find((record) => record.type === "Masuk");
-      const outRecord = [...sortedRecords]
-        .reverse()
-        .find((record) => record.type === "Pulang");
-      const noteRecord = sortedRecords.find(
-        (record) => record.type === "Izin" || record.type === "Cuti",
-      );
-      const baseRecord = inRecord ?? outRecord ?? noteRecord ?? sortedRecords[0];
-      const outlet = outlets.find((item) => item.id === baseRecord.outletId);
-      const shift = outlet?.shifts[baseRecord.shiftKey];
-      const shiftStart = shift ? minutesFromTime(shift.start) : 0;
-      let shiftEnd = shift ? minutesFromTime(shift.end) : 0;
-      let outMinutes = outRecord ? minutesFromIso(outRecord.time) : 0;
+      const { checkIn, checkOut, rejectedIn, rejectedOut, noteRecord } = attendanceDayPunches(records);
+      const inRecord = checkIn ?? rejectedIn;
+      const outRecord = checkOut ?? rejectedOut;
+      const baseRecord = checkIn ?? checkOut ?? noteRecord ?? records?.[0];
+      const outlet = outlets.find((item) => item.id === (baseRecord?.outletId ?? absence?.outletId));
+      const shift = baseRecord && outlet?.shifts[baseRecord.shiftKey];
+      const timeZone = outlet?.timezone ?? "Asia/Jakarta";
+      const excusedStatus = absence ? reportAbsenceLabels[absence.kind] : noteRecord?.type;
+      const lateMinutes = !excusedStatus && checkIn ? attendanceLateMinutes(checkIn, outlet, day.key) : null;
+      let earlyLeaveMinutes: number | null = null;
+      const startTime = checkOut?.shiftStart ?? shift?.start;
+      const endTime = checkOut?.shiftEnd ?? shift?.end;
+      if (!excusedStatus && checkOut && startTime && endTime) {
+        const endDate = endTime <= startTime ? shiftDate(day.key, 1) : day.key;
+        earlyLeaveMinutes = Math.max(0, Math.floor((zonedInstant(endDate, endTime, timeZone) - Date.parse(checkOut.time)) / 60_000));
+      }
+      if (excusedStatus) totals.excused++;
+      else {
+        if (checkIn) totals.present++;
+        if (lateMinutes) totals.late++;
+        if (earlyLeaveMinutes) totals.early++;
+      }
 
-      if (shift && shiftEnd <= shiftStart) shiftEnd += 24 * 60;
-      if (outRecord && outMinutes < shiftStart) outMinutes += 24 * 60;
-
-      const earlyLeaveMinutes = outRecord
-        ? Math.max(0, shiftEnd - outMinutes)
-        : null;
-      const rejectedRecord = sortedRecords.find(
-        (record) => record.status === "Ditolak",
-      );
-      const lateMinutes = attendanceLateMinutes(inRecord, outlet);
-      const note = noteRecord
-        ? noteRecord.attendanceNote
-          ? `${noteRecord.type}: ${noteRecord.attendanceNote}`
-          : noteRecord.type
-        : rejectedRecord
-          ? rejectedRecord.faceStatus
-          : !outRecord
-            ? "Belum absen pulang"
-            : earlyLeaveMinutes && earlyLeaveMinutes > 0
-              ? "Pulang cepat"
-              : lateMinutes > 0
-                ? "Terlambat"
-                : "Lengkap";
-
+      const rejected = (!checkIn && rejectedIn) || (!checkOut && rejectedOut);
+      const status = excusedStatus ?? (rejected ? "Ditolak"
+        : !checkIn || !checkOut ? "Absen belum lengkap"
+        : earlyLeaveMinutes ? "Pulang cepat"
+        : lateMinutes ? "Terlambat" : "Lengkap");
       return {
-        date: day.label,
-        dateKey: day.key,
-        earlyLeaveMinutes: noteRecord ? null : earlyLeaveMinutes,
-        inRecord,
-        inTime: noteRecord ? "-" : clockOnlyLabel(inRecord?.time),
-        lateMinutes: noteRecord ? null : lateMinutes,
-        note,
-        outRecord,
+        date: day.label, dateKey: day.key, hasRecords: true,
+        inRecord, outRecord,
+        inTime: clockOnlyLabel(checkIn?.time, timeZone),
+        outTime: clockOnlyLabel(checkOut?.time, timeZone),
+        lateMinutes, earlyLeaveMinutes,
         outletName: outlet?.name ?? "-",
-        outTime: noteRecord ? "-" : clockOnlyLabel(outRecord?.time),
-        shiftName: noteRecord ? "-" : attendanceShiftLabel(baseRecord.shiftKey),
+        shiftName: shift?.name || attendanceShiftLabel(baseRecord?.shiftKey),
+        status, note: noteRecord?.attendanceNote ?? (rejected ? rejected.faceStatus : ""),
       };
     });
-  }, [attendance, outlets, reportEmployeeDetailId, selectedSalaryPeriod.days]);
+    return { totals, rows };
+  }, [absences, attendance, outlets, reportEmployeeDetailId, range.days, today]);
 
   return (
     <section className="content-grid">
       {!reportEmployeeDetailId ? (
-        <AdminOverview eyebrow="Laporan absensi" title={showArchive ? "Arsip karyawan" : "Pilih karyawan"} actions={
+        <AdminOverview eyebrow="Laporan bulanan" title={showArchive ? "Arsip karyawan" : "Pilih karyawan"} actions={
           <div className="master-list-actions">
             {(showArchive || employees.some((employee) => employee.status === "Nonaktif")) && (
-              <button className="secondary-button" type="button" onClick={() => setShowArchive(!showArchive)}>
+              <button className="secondary-button" type="button" onClick={() => { setShowArchive(!showArchive); setSearch(""); }}>
                 {showArchive ? "Karyawan aktif" : "Arsip karyawan"}
               </button>
             )}
-            <button className="secondary-button report-payroll-link" type="button" onClick={onOpenPayroll}><UiIcon name="wallet" size={17} />Buka Payroll</button>
+            <button className="secondary-button" type="button" onClick={onOpenPayroll}><UiIcon name="wallet" size={17} />Buka Payroll</button>
           </div>
         }>
+          <div className="report-list-toolbar">
+            <label className="report-search">
+              <UiIcon name="search" size={18} />
+              <input aria-label="Cari karyawan" type="search" placeholder="Cari nama, kode, atau posisi" value={search} onChange={(event) => setSearch(event.target.value)} />
+            </label>
+            <span>{listedEmployees.length} karyawan</span>
+          </div>
           {listedEmployees.length > 0 ? <div className="table-wrap" role="region" aria-label={showArchive ? "Karyawan dalam arsip" : "Karyawan dalam laporan"} tabIndex={0}>
             <table className="employee-report-table">
               <thead>
                 <tr>
-                  <th className="table-number">No.</th>
                   <th>Nama Karyawan</th>
-                  <th>Status</th>
+                  <th className="report-employee-status">Status</th>
                   <th className="table-action">Aksi</th>
                 </tr>
               </thead>
               <tbody>
-                {listedEmployees.map((employee, index) => (
+                {listedEmployees.map((employee) => (
                   <tr key={employee.id}>
-                    <td className="table-number">{index + 1}</td>
                     <td>
                       <strong>{employee.name}</strong>
-                      <small>{employee.code} | {employee.position}</small>
+                      <small>{employee.code} · {employee.position}</small>
                     </td>
-                    <td><span className={`badge ${statusTone(employee.status)}`}>{employee.status}</span></td>
+                    <td className="report-employee-status"><span className={`badge ${statusTone(employee.status)}`}>{employee.status}</span></td>
                     <td className="table-action">
                       <button
                         aria-label={`Detail absensi ${employee.name}`}
@@ -2842,119 +2814,100 @@ function AttendanceReport({
                 ))}
               </tbody>
             </table>
-          </div> : <p className="empty-state">{showArchive ? "Tidak ada karyawan nonaktif." : "Belum ada karyawan aktif."}</p>}
+          </div> : <p className="empty-state">{term ? "Tidak ada karyawan yang cocok." : showArchive ? "Tidak ada karyawan nonaktif." : "Belum ada karyawan aktif."}</p>}
         </AdminOverview>
       ) : (
-        <AdminOverview eyebrow="Laporan absensi"
-          actions={<button className="ghost-button report-detail-actions" onClick={() => setReportEmployeeDetailId(null)} type="button">Kembali ke daftar</button>}
-          title={`Absensi ${selectedReportEmployee?.name ?? "karyawan"}`}
+        <AdminOverview eyebrow="Laporan bulanan"
+          actions={<button className="secondary-button" onClick={() => {
+            setShowArchive(selectedReportEmployee?.status === "Nonaktif");
+            setReportEmployeeDetailId(null);
+          }} type="button"><UiIcon name="arrow-left" size={16} />Kembali</button>}
+          title={selectedReportEmployee?.name ?? "Absensi karyawan"}
+          meta={selectedReportEmployee && `${selectedReportEmployee.code} · ${selectedReportEmployee.position}${selectedReportEmployee.status === "Nonaktif" ? " · Nonaktif" : ""}`}
         >
-          <div className="report-period" role="group" aria-label="Periode absensi">
-            <button className="period-step" type="button" aria-label="Periode sebelumnya" onClick={() => setSalaryPeriodStartKey((start) => shiftSalaryPeriodStartKey(start, -1))}>‹</button>
-            <div aria-live="polite">
-              <span>Periode absensi</span>
-              <strong>{selectedSalaryPeriod.label}</strong>
+          <div className="report-month-toolbar">
+            <div className="report-month-nav" role="group" aria-label="Navigasi bulan laporan">
+              <button className="period-step" type="button" aria-label="Bulan sebelumnya" disabled={month === "1000-01"} onClick={() => changeMonth(shiftReportMonth(month, -1))}><UiIcon name="arrow-left" size={16} /></button>
+              <input aria-label="Bulan laporan" type="month" min="1000-01" max={currentMonth} value={month} onChange={(event) => changeMonth(event.target.value)} />
+              <button className="period-step" type="button" aria-label="Bulan berikutnya" disabled={month >= currentMonth} onClick={() => changeMonth(shiftReportMonth(month, 1))}><UiIcon name="arrow-right" size={16} /></button>
             </div>
-            <button className="period-step" type="button" aria-label="Periode berikutnya" onClick={() => setSalaryPeriodStartKey((start) => shiftSalaryPeriodStartKey(start, 1))}>›</button>
+            <span className="report-month-range" aria-live="polite">{range.label}</span>
           </div>
           {attendanceLoading && <p className="empty-state" role="status">Memuat riwayat absensi…</p>}
           {attendanceError && <p className="form-error" role="alert">{attendanceError}</p>}
           {!attendanceLoading && !attendanceError && <>
-          <div className="table-wrap report-desktop" role="region" aria-label="Riwayat absensi karyawan" tabIndex={0}>
-            <table className="report-table">
-              <thead>
-                <tr>
-                  <th>Tanggal</th>
-                  <th>Outlet</th>
-                  <th>Shift</th>
-                  <th>Masuk</th>
-                  <th>Bukti masuk</th>
-                  <th>Pulang</th>
-                  <th>Bukti pulang</th>
-                  <th className="table-number">Terlambat</th>
-                  <th className="table-number">Pulang cepat</th>
-                  <th>Keterangan</th>
-                  <th className="table-action">Aksi</th>
-                </tr>
-              </thead>
-              <tbody>
-                {employeeDetailRows.map((row) => (
-                  <tr key={row.dateKey}>
-                    <td>{row.date}</td>
-                    <td>{row.outletName}</td>
-                    <td>{row.shiftName}</td>
-                    <td>{row.inTime}</td>
-                    <td>
-                      <AttendanceEvidence record={row.inRecord} />
-                    </td>
-                    <td>{row.outTime}</td>
-                    <td>
-                      <AttendanceEvidence record={row.outRecord} />
-                    </td>
-                    <td className="table-number">{row.lateMinutes === null ? "—" : `${row.lateMinutes} menit`}</td>
-                    <td className="table-number">
-                      {row.earlyLeaveMinutes === null
-                        ? "-"
-                        : `${row.earlyLeaveMinutes} menit`}
-                    </td>
-                    <td>
-                      <span className={`badge ${statusTone(row.note)}`}>
-                        {row.note}
-                      </span>
-                    </td>
-                    <td className="table-action">
-                      <button
-                        className="mini-button"
-                        onClick={() =>
-                          reportEmployeeDetailId
-                            ? onEditAttendanceDay(reportEmployeeDetailId, row.dateKey)
-                            : undefined
-                        }
-                        type="button"
-                      >
-                        Koreksi
-                      </button>
-                    </td>
+            <div className="admin-summary-grid admin-summary-grid--compact report-totals" role="group" aria-label="Ringkasan bulanan">
+              <AdminMetric label="Hari hadir" value={report.totals.present} icon="check" tone="good" />
+              <AdminMetric label="Terlambat" value={report.totals.late} icon="clock" tone="warn" />
+              <AdminMetric label="Pulang cepat" value={report.totals.early} icon="logout" tone="warn" />
+              <AdminMetric label="Cuti, izin, sakit" value={report.totals.excused} icon="file" />
+            </div>
+            <h3 className="section-heading report-daily-title">Rincian harian</h3>
+            <div className="table-wrap report-desktop" role="region" aria-label="Riwayat absensi karyawan" tabIndex={0}>
+              <table className="report-table">
+                <thead>
+                  <tr>
+                    <th>Tanggal</th>
+                    <th>Outlet / shift</th>
+                    <th>Masuk</th>
+                    <th>Pulang</th>
+                    <th>Status</th>
+                    <th className="table-action">Aksi</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          <ul className="report-day-list" aria-label="Riwayat absensi karyawan">
-            {employeeDetailRows.map((row) => (
-              <li className="report-day-card" key={row.dateKey}>
-                <div className="report-day-heading">
-                  <time dateTime={row.dateKey}>{row.date}</time>
-                  <span className={`badge ${statusTone(row.note)}`}>{row.note}</span>
-                </div>
-                <dl className="report-day-timing">
-                  <div><dt>Masuk</dt><dd>{row.inTime}</dd></div>
-                  <div><dt>Pulang</dt><dd>{row.outTime}</dd></div>
-                </dl>
-                <button
-                  className="mini-button"
-                  aria-label={`Koreksi absensi ${row.date}`}
-                  onClick={() => onEditAttendanceDay(reportEmployeeDetailId, row.dateKey)}
-                  type="button"
-                >
-                  Koreksi
-                </button>
-                {(row.inRecord || row.outRecord || row.outletName !== "-") && (
-                  <details className="report-day-details">
-                    <summary>Rincian absensi</summary>
-                    <dl>
-                      <div className="report-day-location"><dt>Outlet</dt><dd>{row.outletName}</dd></div>
-                      <div className="report-day-location"><dt>Shift</dt><dd>{row.shiftName}</dd></div>
-                      <div><dt>Terlambat</dt><dd>{row.lateMinutes === null ? "—" : `${row.lateMinutes} menit`}</dd></div>
-                      <div><dt>Pulang cepat</dt><dd>{row.earlyLeaveMinutes === null ? "—" : `${row.earlyLeaveMinutes} menit`}</dd></div>
-                      <div><dt>Bukti masuk</dt><dd><AttendanceEvidence record={row.inRecord} /></dd></div>
-                      <div><dt>Bukti pulang</dt><dd><AttendanceEvidence record={row.outRecord} /></dd></div>
+                </thead>
+                <tbody>
+                  {report.rows.map((row) => (
+                    <tr key={row.dateKey}>
+                      <th scope="row"><time dateTime={row.dateKey}>{row.date}</time></th>
+                      <td>{row.outletName}{row.hasRecords && <small>{row.shiftName}</small>}</td>
+                      <td>
+                        <strong>{row.inTime}</strong>
+                        {!!row.lateMinutes && <small>Terlambat {row.lateMinutes} menit</small>}
+                        <AttendanceEvidence record={row.inRecord} showEmpty={false} />
+                      </td>
+                      <td>
+                        <strong>{row.outTime}</strong>
+                        {!!row.earlyLeaveMinutes && <small>Lebih awal {row.earlyLeaveMinutes} menit</small>}
+                        <AttendanceEvidence record={row.outRecord} showEmpty={false} />
+                      </td>
+                      <td>
+                        <span className={`badge ${statusTone(row.status)}`}>{row.status}</span>
+                        {row.note && <small>{row.note}</small>}
+                      </td>
+                      <td className="table-action">
+                        {row.dateKey <= today && <button className="mini-button" aria-label={`Koreksi absensi ${row.date}`} onClick={() => onEditAttendanceDay(reportEmployeeDetailId, row.dateKey)} type="button">Koreksi</button>}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <ul className="report-day-list" aria-label="Riwayat absensi karyawan">
+              {report.rows.map((row) => (
+                <li className={`report-day-card${row.hasRecords ? "" : " report-day-card--empty"}`} key={row.dateKey}>
+                  <div className="report-day-heading">
+                    <time dateTime={row.dateKey}>{row.date}</time>
+                    <span className={`badge ${statusTone(row.status)}`}>{row.status}</span>
+                  </div>
+                  {row.hasRecords && <>
+                    <dl className="report-day-timing">
+                      <div><dt>Masuk</dt><dd>{row.inTime}</dd>{!!row.lateMinutes && <small>Terlambat {row.lateMinutes} mnt</small>}</div>
+                      <div><dt>Pulang</dt><dd>{row.outTime}</dd>{!!row.earlyLeaveMinutes && <small>Lebih awal {row.earlyLeaveMinutes} mnt</small>}</div>
                     </dl>
-                  </details>
-                )}
-              </li>
-            ))}
-          </ul>
+                    <details className="report-day-details">
+                      <summary>Rincian absensi</summary>
+                      <dl>
+                        <div className="report-day-location"><dt>Outlet / shift</dt><dd>{row.outletName} · {row.shiftName}</dd></div>
+                        {row.note && <div className="report-day-location"><dt>Catatan</dt><dd>{row.note}</dd></div>}
+                        <div><dt>Bukti masuk</dt><dd><AttendanceEvidence record={row.inRecord} /></dd></div>
+                        <div><dt>Bukti pulang</dt><dd><AttendanceEvidence record={row.outRecord} /></dd></div>
+                      </dl>
+                    </details>
+                  </>}
+                  {row.dateKey <= today && <button className="mini-button report-day-correction" aria-label={`Koreksi absensi ${row.date}`} onClick={() => onEditAttendanceDay(reportEmployeeDetailId, row.dateKey)} type="button">Koreksi</button>}
+                </li>
+              ))}
+            </ul>
           </>}
         </AdminOverview>
       )}
@@ -2962,13 +2915,13 @@ function AttendanceReport({
   );
 }
 
-function AttendanceEvidence({ record }: { record?: AttendanceRecord }) {
-  if (!record) return <span className="evidence-empty">-</span>;
+function AttendanceEvidence({ record, showEmpty = true }: { record?: AttendanceRecord; showEmpty?: boolean }) {
+  if (!record) return showEmpty ? <span className="evidence-empty">-</span> : null;
   const hasFaceEvidence = Boolean(
     record.evidenceKey || record.facePhoto || record.biometricStatus,
   );
   if (!hasFaceEvidence && evidenceLocationLabel(record) === "-") {
-    return <span className="evidence-empty">-</span>;
+    return showEmpty ? <span className="evidence-empty">-</span> : null;
   }
 
   return (

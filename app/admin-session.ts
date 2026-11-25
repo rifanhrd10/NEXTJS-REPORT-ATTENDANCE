@@ -18,31 +18,34 @@ export const ADMIN_TAB_IDS = ADMIN_TAB_ITEMS.map(([id]) => id);
 export type AdminTabId = (typeof ADMIN_TAB_IDS)[number];
 export type AdminReportState = {
   employeeDetailId: string | null;
-  salaryPeriodStartKey?: string | null;
+  month: string | null;
 };
 
 export function isAdminTabId(value: string | null): value is AdminTabId {
   return ADMIN_TAB_IDS.includes(value as AdminTabId);
 }
 
+export function isAttendanceReportMonth(value: unknown): value is string {
+  return typeof value === "string" && /^[1-9]\d{3}-(?:0[1-9]|1[0-2])$/.test(value);
+}
 
 export function parseAdminReportState(value: string | null): AdminReportState | null {
   if (!value) return null;
 
   try {
-    const parsedState = JSON.parse(value) as Partial<AdminReportState>;
+    const parsedState = JSON.parse(value) as Partial<AdminReportState> & { salaryPeriodStartKey?: unknown };
+    const legacyMonth = typeof parsedState.salaryPeriodStartKey === "string" &&
+      /^[1-9]\d{3}-\d{2}-(?:01|14|29)$/.test(parsedState.salaryPeriodStartKey)
+      ? parsedState.salaryPeriodStartKey.slice(0, 7)
+      : null;
     return {
       employeeDetailId:
         typeof parsedState.employeeDetailId === "string"
           ? parsedState.employeeDetailId
           : null,
-      salaryPeriodStartKey:
-        typeof parsedState.salaryPeriodStartKey === "string" &&
-          /^[1-9]\d{3}-\d{2}-(?:01|14|29)$/.test(parsedState.salaryPeriodStartKey) &&
-          Number.isFinite(Date.parse(`${parsedState.salaryPeriodStartKey}T00:00:00Z`)) &&
-          new Date(`${parsedState.salaryPeriodStartKey}T00:00:00Z`).toISOString().startsWith(parsedState.salaryPeriodStartKey)
-          ? parsedState.salaryPeriodStartKey
-          : null,
+      month: isAttendanceReportMonth(parsedState.month)
+        ? parsedState.month
+        : isAttendanceReportMonth(legacyMonth) ? legacyMonth : null,
     };
   } catch {
     return null;

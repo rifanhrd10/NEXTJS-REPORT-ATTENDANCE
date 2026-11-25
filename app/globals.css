@@ -418,7 +418,22 @@ button.admin-metric:hover { border-color: #b1c6eb; background: var(--primary-sof
 .workflow-switch button:hover { background: var(--background); }
 .workflow-switch button[aria-pressed="true"] { background: var(--primary-soft); color: var(--primary-dark); font-weight: 650; }
 
-.report-payroll-link { display: inline-flex; align-items: center; gap: 7px; }
+.report-list-toolbar, .report-month-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 16px;
+  margin-bottom: 16px;
+}
+.report-list-toolbar > span, .report-month-range { color: var(--muted); font-size: var(--ui-label-size); }
+.report-search { display: grid; flex: 0 1 22rem; min-width: 0; align-items: center; }
+.report-search > * { grid-area: 1 / 1; }
+.report-search svg { margin-inline-start: 12px; color: var(--muted); pointer-events: none; z-index: 1; }
+.report-search input { padding-inline-start: 38px; }
+.report-month-nav { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 8px; align-items: center; }
+.report-month-nav input { min-width: 0; }
+.report-month-nav .period-step:disabled { cursor: not-allowed; opacity: .45; }
+.report-daily-title { margin: 20px 0 10px; }
 .report-period {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
@@ -449,8 +464,12 @@ button.admin-metric:hover { border-color: #b1c6eb; background: var(--primary-sof
 
 .master-table { min-width: 34rem; }
 .master-table--employees { min-width: 42rem; }
-.report-table { min-width: 54rem; }
-.employee-report-table { min-width: 28rem; }
+.report-table { min-width: 40rem; }
+.report-table time { white-space: nowrap; }
+.report-table .attendance-evidence { min-width: 0; margin-top: 6px; }
+.report-table .badge { white-space: normal; }
+.employee-report-table { table-layout: auto; }
+.employee-report-table .table-action { width: 1%; }
 .report-day-list { display: none; }
 
 .icon-button {
@@ -1345,6 +1364,9 @@ button.admin-metric:hover { border-color: #b1c6eb; background: var(--primary-sof
   .crud-modal--pinned-actions > .modal-form { min-height: 0; overflow-y: auto; overscroll-behavior: contain; scroll-padding: 12px; }
   .crud-modal--pinned-actions > :not(.modal-form) { flex-shrink: 0; }
   .crud-modal--pinned-actions > .modal-footer { padding: 10px var(--ui-card-padding); border-top: 1px solid var(--line); }
+  .report-list-toolbar, .report-month-toolbar { gap: 8px; }
+  .report-search, .report-month-nav { width: 100%; flex: 1 1 100%; }
+  .employee-report-table .report-employee-status { display: none; }
   .report-desktop { display: none; }
   .report-day-list { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
   .report-day-card { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 10px; min-width: 0; padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
@@ -1355,6 +1377,11 @@ button.admin-metric:hover { border-color: #b1c6eb; background: var(--primary-sof
   .report-day-card dl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin: 0; }
   .report-day-card dt { color: var(--muted); font-size: .8125rem; }
   .report-day-card dd { margin: 2px 0 0; overflow-wrap: anywhere; font-size: var(--ui-text-size); font-variant-numeric: tabular-nums; }
+  .report-day-timing small { color: var(--muted); font-size: .75rem; }
+  .report-day-correction { grid-column: 2; grid-row: 2; }
+  .report-day-card--empty { padding-block: 5px; background: var(--background); }
+  .report-day-card--empty .report-day-heading { grid-column: 1; align-items: center; justify-content: flex-start; flex-wrap: wrap; min-height: 44px; }
+  .report-day-card--empty .report-day-correction { grid-row: 1; }
   .report-day-details { border-top: 1px solid var(--line); }
   .report-day-location { grid-column: 1 / -1; }
   .report-day-details > summary { color: var(--primary-dark); font-size: var(--ui-label-size); font-weight: 600; cursor: pointer; }
@@ -1377,8 +1404,6 @@ button.admin-metric:hover { border-color: #b1c6eb; background: var(--primary-sof
   .workspace .table-action :is(button, a) { min-width: 44px; min-height: 44px; padding-inline: 8px; }
   .workspace .payroll-card tr.is-selected > .table-action { background: var(--primary-soft); }
   .workspace .table-wrap tbody tr:has(> .table-action) > td:first-child { min-width: 8rem; max-width: 9rem; overflow-wrap: break-word; }
-  .employee-report-table .table-number { display: none; }
-  .employee-report-table tbody tr:has(> .table-action) > td:nth-child(2) { min-width: 8rem; max-width: 9rem; overflow-wrap: break-word; }
   .employee-identity .employee-initials { display: none; }
   .employee-identity > div { min-width: 0; }
 

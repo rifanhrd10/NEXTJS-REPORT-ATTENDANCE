@@ -1,4 +1,5 @@
 import { listAttendanceRecords } from "../../../db/attendance-store";
+import { listApprovedAbsences } from "../../../db/workforce-store";
 import { requireAdmin } from "../_lib/admin-auth";
 import { ApiProblem, apiJson, handleApiError, requestId } from "../_lib/http";
 import { dateKeyField } from "../_lib/validation";
@@ -46,14 +47,13 @@ export async function GET(request: Request) {
     ) {
       throw new ApiProblem(403, "OUTLET_FORBIDDEN", "Outlet berada di luar cakupan admin.");
     }
-    const records = await listAttendanceRecords({
-      employeeId: requestedEmployee,
-      fromWorkDate: from,
-      limit: 10_000,
-      outletId,
-      toWorkDate: to,
-    });
-    return apiJson({ from, ok: true, records, to }, { requestId: id });
+    const [records, absences] = await Promise.all([
+      listAttendanceRecords({ employeeId: requestedEmployee, fromWorkDate: from, limit: 10_000, outletId, toWorkDate: to }),
+      requestedEmployee && url.searchParams.get("includeAbsences") === "1"
+        ? listApprovedAbsences(from, to, outletId ? [outletId] : undefined, requestedEmployee)
+        : undefined,
+    ]);
+    return apiJson({ from, ok: true, records, to, ...(absences && { absences }) }, { requestId: id });
   } catch (error) {
     return handleApiError(error, id);
   }

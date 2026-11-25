@@ -24,22 +24,6 @@ export type RosterAssignmentDetail = RosterAssignment & {
   position?: string;
 };
 
-export type StaffingRequirement = {
-  id: string;
-  outletId: string;
-  shiftKey: "shift1" | "shift2";
-  position: string;
-  minimum: number;
-};
-
-export type StaffingCoverage = StaffingRequirement & {
-  workDate: string;
-  scheduled: number;
-  approvedAbsences: number;
-  available: number;
-  deficit: number;
-};
-
 export type ShiftSwapRequest = {
   id: string;
   requesterEmployeeId: string;
@@ -62,7 +46,6 @@ type AssignmentRow = {
   start: string; end: string; start_at: number; end_at: number; reason: string; actor_admin_id: string; version: number;
   employee_name?: string; outlet_name?: string; position?: string;
 };
-type RequirementRow = { id: string; outlet_id: string; shift_key: StaffingRequirement["shiftKey"]; position: string; minimum: number };
 type SwapRow = {
   id: string; requester_employee_id: string; requester_name?: string; counterpart_employee_id: string;
   counterpart_name?: string; requester_assignment_id: string; counterpart_assignment_id: string;
@@ -85,9 +68,6 @@ function assignment(row: AssignmentRow): RosterAssignmentDetail {
     actorAdminId: row.actor_admin_id, version: row.version, employeeName: row.employee_name,
     outletName: row.outlet_name, position: row.position };
 }
-function requirement(row: RequirementRow): StaffingRequirement {
-  return { id: row.id, outletId: row.outlet_id, shiftKey: row.shift_key, position: row.position, minimum: row.minimum };
-}
 function swap(row: SwapRow): ShiftSwapRequest {
   return { id: row.id, requesterEmployeeId: row.requester_employee_id, requesterName: row.requester_name,
     counterpartEmployeeId: row.counterpart_employee_id, counterpartName: row.counterpart_name,
@@ -107,9 +87,6 @@ function validRange(from: string, to: string) {
   if (from > to) throw new ApiProblem(422, "INVALID_RANGE", "Rentang tanggal terbalik.");
   const days = Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000);
   if (days > 366) throw new ApiProblem(422, "RANGE_TOO_LARGE", "Rentang maksimum 366 hari.");
-}
-function dateOffset(date: string, amount: number) {
-  const value = new Date(`${date}T00:00:00Z`); value.setUTCDate(value.getUTCDate() + amount); return value.toISOString().slice(0, 10);
 }
 function overlaps(leftStart: number, leftEnd: number, rightStart: number, rightEnd: number) {
   return leftStart < rightEnd && rightStart < leftEnd;
@@ -252,12 +229,6 @@ export function ensureRosterSchema(): Promise<void> {
         FOREIGN KEY(employee_id) REFERENCES employees(id), FOREIGN KEY(outlet_id) REFERENCES outlets(id), FOREIGN KEY(actor_admin_id) REFERENCES admins(id))`),
       db.prepare("CREATE UNIQUE INDEX IF NOT EXISTS roster_employee_date_uidx ON roster_assignments(employee_id,work_date)"),
       db.prepare("CREATE INDEX IF NOT EXISTS roster_outlet_date_idx ON roster_assignments(outlet_id,work_date,shift_key)"),
-      db.prepare(`CREATE TABLE IF NOT EXISTS staffing_requirements (
-        id TEXT PRIMARY KEY NOT NULL, outlet_id TEXT NOT NULL, shift_key TEXT NOT NULL CHECK (shift_key IN ('shift1','shift2')),
-        position TEXT NOT NULL DEFAULT '*', minimum INTEGER NOT NULL CHECK (minimum >= 0), created_by_admin_id TEXT NOT NULL,
-        created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-        FOREIGN KEY(outlet_id) REFERENCES outlets(id), FOREIGN KEY(created_by_admin_id) REFERENCES admins(id),
-        UNIQUE(outlet_id,shift_key,position))`),
       db.prepare(`CREATE TABLE IF NOT EXISTS shift_swap_requests (
         id TEXT PRIMARY KEY NOT NULL, requester_employee_id TEXT NOT NULL, counterpart_employee_id TEXT NOT NULL,
         requester_assignment_id TEXT NOT NULL, counterpart_assignment_id TEXT NOT NULL,
@@ -355,74 +326,6 @@ export async function listSavedRosterDays(from: string, to: string, employeeId: 
     start: row.start, end: row.end, blockedReason: row.blocked ? rosterEditBlockMessages[row.blocked] : null,
   }));
 }
-
-async function absenceSet(db: D1DatabaseLike, from: string, to: string) {
-  if (!(await tableExists(db, "workforce_absences"))) return new Set<string>();
-  const { results = [] } = await db.prepare("SELECT employee_id,work_date FROM workforce_absences WHERE work_date BETWEEN ? AND ?")
-    .bind(from, to).all<{ employee_id: string; work_date: string }>();
-  return new Set(results.map((row) => `${row.employee_id}|${row.work_date}`));
-}
-export async function listStaffingCoverage(from: string, to: string, outletId?: string): Promise<StaffingCoverage[]> {
-  validRange(from, to); await ensureRosterSchema(); const db = await getD1();
-  const { results: reqRows = [] } = await db.prepare(`SELECT id,outlet_id,shift_key,position,minimum FROM staffing_requirements
-    ${outletId ? "WHERE outlet_id=?" : ""} ORDER BY outlet_id,shift_key,position`).bind(...(outletId ? [outletId] : [])).all<RequirementRow>();
-  if (!reqRows.length) return [];
-  const { results: rows = [] } = await db.prepare(`SELECT r.employee_id,r.outlet_id,r.work_date,r.shift_key,e.position FROM roster_assignments r
-    JOIN employees e ON e.id=r.employee_id WHERE r.kind='work' AND r.work_date BETWEEN ? AND ? ${outletId ? "AND r.outlet_id=?" : ""}`)
-    .bind(from, to, ...(outletId ? [outletId] : [])).all<{ employee_id: string; outlet_id: string; work_date: string; shift_key: string; position: string }>();
-  const absent = await absenceSet(db, from, to); const answer: StaffingCoverage[] = [];
-  for (let date = from; date <= to; date = dateOffset(date, 1)) for (const raw of reqRows) {
-    const req = requirement(raw); const matching = rows.filter((row) => row.work_date === date && row.outlet_id === req.outletId && row.shift_key === req.shiftKey && (req.position === "*" || row.position === req.position));
-    const approvedAbsences = matching.filter((row) => absent.has(`${row.employee_id}|${date}`)).length;
-    const available = matching.length - approvedAbsences;
-    answer.push({ ...req, workDate: date, scheduled: matching.length, approvedAbsences, available, deficit: Math.max(0, req.minimum - available) });
-  }
-  return answer;
-}
-
-export async function assertStaffingAllowsAbsence(employeeId: string, workDates: string[]) {
-  const unique = [...new Set(workDates)]; if (!unique.length) return; unique.forEach((date) => validDate(date));
-  await ensureRosterSchema(); const db = await getD1(); const from = unique.sort()[0]; const to = unique[unique.length - 1];
-  const assignments = await Promise.all(unique.map((date) => getRosterAssignment(employeeId, date)));
-  const affected = assignments.filter((item): item is RosterAssignment => Boolean(item && item.kind === "work"));
-  if (!affected.length) return;
-  const outletIds = [...new Set(affected.map((item) => item.outletId))];
-  for (const outletId of outletIds) {
-    const coverage = await listStaffingCoverage(from, to, outletId);
-    const { position } = await db.prepare("SELECT position FROM employees WHERE id=?").bind(employeeId).first<{ position: string }>() ?? { position: "" };
-    const blocked = coverage.find((item) => unique.includes(item.workDate) && affected.some((slot) => slot.workDate === item.workDate && slot.outletId === item.outletId && slot.shiftKey === item.shiftKey) && (item.position === "*" || item.position === position) && item.available - 1 < item.minimum);
-    if (blocked) throw new ApiProblem(409, "STAFFING_MINIMUM", `Persetujuan membuat staf ${blocked.workDate} di bawah minimum.`, { coverage: blocked });
-  }
-}
-async function assertSwapStaffing(db: D1DatabaseLike, first: AssignmentRow, second: AssignmentRow) {
-  const dates = [...new Set([first.work_date, second.work_date])].sort();
-  const { results: requirementRows = [] } = await db.prepare(`SELECT id,outlet_id,shift_key,position,minimum
-    FROM staffing_requirements WHERE outlet_id IN (?,?)`).bind(first.outlet_id, second.outlet_id).all<RequirementRow>();
-  if (!requirementRows.length) return;
-  const { results: rosterRows = [] } = await db.prepare(`SELECT r.id,r.employee_id,r.outlet_id,r.work_date,r.shift_key,e.position
-    FROM roster_assignments r JOIN employees e ON e.id=r.employee_id
-    WHERE r.kind='work' AND r.work_date IN (?,?)`).bind(dates[0], dates[1] ?? dates[0])
-    .all<{ id:string;employee_id:string;outlet_id:string;work_date:string;shift_key:string;position:string }>();
-  const absent = await absenceSet(db, dates[0], dates[1] ?? dates[0]);
-  const projected = rosterRows.map((row) => {
-    if (row.id === first.id) return { ...row, outlet_id: second.outlet_id, work_date: second.work_date, shift_key: second.shift_key };
-    if (row.id === second.id) return { ...row, outlet_id: first.outlet_id, work_date: first.work_date, shift_key: first.shift_key };
-    return row;
-  });
-  for (const workDate of dates) for (const raw of requirementRows) {
-    const item = requirement(raw);
-    const available = projected.filter((row) =>
-      row.work_date === workDate && row.outlet_id === item.outletId && row.shift_key === item.shiftKey &&
-      (item.position === "*" || row.position === item.position) && !absent.has(`${row.employee_id}|${workDate}`),
-    ).length;
-    if (available < item.minimum) {
-      throw new ApiProblem(409, "STAFFING_MINIMUM", `Pertukaran membuat staf ${workDate} di bawah minimum.`, {
-        available, minimum: item.minimum, outletId: item.outletId, position: item.position, shiftKey: item.shiftKey, workDate,
-      });
-    }
-  }
-}
-
 
 async function assertNoAbsence(db: D1DatabaseLike, employeeId: string, workDate: string, kind: RosterAssignment["kind"]) {
   if (kind === "off" || !(await tableExists(db, "workforce_absences"))) return;
@@ -660,41 +563,6 @@ export async function deleteRosterAssignments(admin: AdminPrincipal, input: Assi
   return count;
 }
 
-export async function listStaffingRequirements(outletId?: string) {
-  await ensureRosterSchema(); const db=await getD1(); const {results=[]}=await db.prepare(`SELECT id,outlet_id,shift_key,position,minimum FROM staffing_requirements ${outletId?"WHERE outlet_id=?":""} ORDER BY outlet_id,shift_key,position`).bind(...(outletId?[outletId]:[])).all<RequirementRow>(); return results.map(requirement);
-}
-export async function saveStaffingRequirement(admin: AdminPrincipal,input:{id?:string;outletId:string;shiftKey:"shift1"|"shift2";position:string;minimum:number}) {
-  if(!canAccess(admin,input.outletId)) throw new ApiProblem(403,"OUTLET_FORBIDDEN","Outlet di luar cakupan admin.");
-  if(!Number.isSafeInteger(input.minimum)||input.minimum<0||input.minimum>999) throw new ApiProblem(422,"INVALID_MINIMUM","Minimum harus bilangan 0–999.");
-  const position=input.position.trim()||"*"; await ensureRosterSchema(); const db=await getD1();
-  const previous=input.id
-    ? await db.prepare("SELECT outlet_id FROM staffing_requirements WHERE id=?").bind(input.id).first<{outlet_id:string}>()
-    : null;
-  if(input.id&&!previous) throw new ApiProblem(404,"REQUIREMENT_NOT_FOUND","Aturan minimum tidak ditemukan.");
-  if(previous&&!canAccess(admin,previous.outlet_id)) throw new ApiProblem(403,"OUTLET_FORBIDDEN","Aturan minimum di luar cakupan admin.");
-  const outlet=await db.prepare("SELECT id FROM outlets WHERE id=? AND status='Aktif'").bind(input.outletId).first();
-  if(!outlet) throw new ApiProblem(422,"OUTLET_INVALID","Outlet aktif tidak ditemukan.");
-  const id=input.id??crypto.randomUUID();
-  const duplicate=await db.prepare("SELECT id FROM staffing_requirements WHERE outlet_id=? AND shift_key=? AND position=? AND id<>?")
-    .bind(input.outletId,input.shiftKey,position,id).first();
-  if(duplicate) throw new ApiProblem(409,"REQUIREMENT_CONFLICT","Aturan minimum untuk outlet, shift, dan posisi tersebut sudah ada.");
-  try {
-    if(input.id) {
-      const result=await db.prepare("UPDATE staffing_requirements SET outlet_id=?,shift_key=?,position=?,minimum=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(input.outletId,input.shiftKey,position,input.minimum,id).run();
-      if(!changed(result)) throw new ApiProblem(404,"REQUIREMENT_NOT_FOUND","Aturan minimum tidak ditemukan.");
-    }
-    else await db.prepare("INSERT INTO staffing_requirements(id,outlet_id,shift_key,position,minimum,created_by_admin_id) VALUES(?,?,?,?,?,?)").bind(id,input.outletId,input.shiftKey,position,input.minimum,admin.id).run();
-  } catch(error) {
-    const message=error instanceof Error?error.message:String(error);
-    if(message.includes("UNIQUE constraint failed")||message.includes("staffing_requirement_scope_uidx")) {
-      throw new ApiProblem(409,"REQUIREMENT_CONFLICT","Aturan minimum untuk outlet, shift, dan posisi tersebut sudah ada.");
-    }
-    throw error;
-  }
-  return {id,outletId:input.outletId,shiftKey:input.shiftKey,position,minimum:input.minimum};
-}
-export async function deleteStaffingRequirement(admin:AdminPrincipal,id:string) { await ensureRosterSchema(); const db=await getD1(); const row=await db.prepare("SELECT outlet_id FROM staffing_requirements WHERE id=?").bind(id).first<{outlet_id:string}>(); if(!row) throw new ApiProblem(404,"REQUIREMENT_NOT_FOUND","Aturan minimum tidak ditemukan."); if(!canAccess(admin,row.outlet_id)) throw new ApiProblem(403,"OUTLET_FORBIDDEN","Outlet di luar cakupan admin."); await db.prepare("DELETE FROM staffing_requirements WHERE id=?").bind(id).run(); }
-
 export async function listShiftSwaps(options:{employeeId?:string;outletId?:string}={}) { await ensureRosterSchema(); const db=await getD1();
   const clauses:string[]=[]; const binds:string[]=[]; if(options.employeeId){clauses.push("(s.requester_employee_id=? OR s.counterpart_employee_id=?)");binds.push(options.employeeId,options.employeeId);} if(options.outletId){clauses.push("(ra.outlet_id=? OR ca.outlet_id=?)");binds.push(options.outletId,options.outletId);}
   const {results=[]}=await db.prepare(`SELECT s.*,re.name requester_name,ce.name counterpart_name FROM shift_swap_requests s JOIN employees re ON re.id=s.requester_employee_id JOIN employees ce ON ce.id=s.counterpart_employee_id JOIN roster_assignments ra ON ra.id=s.requester_assignment_id JOIN roster_assignments ca ON ca.id=s.counterpart_assignment_id ${clauses.length?`WHERE ${clauses.join(" AND ")}`:""} ORDER BY s.created_at DESC`).bind(...binds).all<SwapRow>(); return results.map(swap);
@@ -726,7 +594,6 @@ export async function decideShiftSwap(admin:AdminPrincipal,swapId:string,approve
   await assertNoAbsence(db,first.employee_id,second.work_date,"work");await assertNoAbsence(db,second.employee_id,first.work_date,"work");
   const nextFirst={...publicAssignment(first),outletId:second.outlet_id,workDate:second.work_date,shiftKey:second.shift_key,start:second.start,end:second.end}; const nextSecond={...publicAssignment(second),outletId:first.outlet_id,workDate:first.work_date,shiftKey:first.shift_key,start:first.start,end:first.end};
   await assertNoOverlap(db,first.employee_id,second.start_at,second.end_at,first.id);
-  await assertSwapStaffing(db,first,second);
   await assertNoOverlap(db,second.employee_id,first.start_at,first.end_at,second.id);
   const common=`EXISTS(SELECT 1 FROM shift_swap_requests s WHERE s.id=? AND s.status='accepted' AND s.requester_assignment_version=? AND s.counterpart_assignment_version=?) AND EXISTS(SELECT 1 FROM roster_assignments x WHERE x.id=? AND x.version=?) AND EXISTS(SELECT 1 FROM roster_assignments y WHERE y.id=? AND y.version=?)`;
   const results=await rosterMutationBatch(db, [

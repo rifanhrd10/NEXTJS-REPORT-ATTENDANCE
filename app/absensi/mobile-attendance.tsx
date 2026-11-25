@@ -271,7 +271,7 @@ function attendanceBlockReason(today: TodayState | null) {
   if (today.phase === "sudah_pulang") return "Absensi hari ini sudah lengkap.";
   if (today.absence) return "Ada cuti, izin, atau sakit yang sudah disetujui untuk tanggal ini.";
   if (today.assignment?.kind === "off") return "Hari ini dijadwalkan libur.";
-  if (!today.assignment) return "Belum ada jadwal kerja. Minta kepala toko atau admin menambahkan jadwal di menu Jadwal & Kebutuhan Staf.";
+  if (!today.assignment) return "Belum ada jadwal kerja. Minta kepala toko atau admin menambahkannya di menu Jadwal Kerja.";
   return null;
 }
 

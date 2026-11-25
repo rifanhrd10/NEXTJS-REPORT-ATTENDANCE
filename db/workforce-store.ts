@@ -9,7 +9,7 @@ import {
 import type { ApiAttendanceRecord } from "./attendance-store";
 import { shiftInterval, dateInZone, shiftDate } from "../app/operations/time";
 import { getD1 } from "./runtime";
-import { assertStaffingAllowsAbsence, ensureRosterSchema, getRosterAssignment } from "./roster-store";
+import { ensureRosterSchema, getRosterAssignment } from "./roster-store";
 import type { RosterAssignment } from "./roster-store";
 import { assertPayrollUnlocked } from "./payroll-store";
 
@@ -42,7 +42,6 @@ export type WorkforceRequest = {
   decidedByAdminId: string | null;
   decidedAt: string | null;
   decisionNote: string | null;
-  capacityOverrideReason: string | null;
   approvedDays: number;
   chargedDays: number;
   hasAttachment: boolean;
@@ -96,7 +95,6 @@ type RequestRow = {
   decided_by_admin_id: string | null;
   decided_at: string | null;
   decision_note: string | null;
-  capacity_override_reason: string | null;
   approved_days: number;
   attachment_key: string | null;
   attachment_name: string | null;
@@ -144,41 +142,9 @@ const APPROVAL_SOURCE_TOKEN_SQL = `(
     ORDER BY ra.work_date, ra.id
   )), '') || '#' ||
   COALESCE((SELECT group_concat(value, '|') FROM (
-    SELECT rac.id || ':' || rac.version || ':' || rac.employee_id || ':' || rac.work_date || ':' || rac.kind || ':' || rac.outlet_id || ':' || rac.shift_key AS value
-    FROM roster_assignments rac
-    WHERE rac.work_date BETWEEN r.start_date AND r.end_date
-      AND rac.outlet_id IN (
-        SELECT DISTINCT rat.outlet_id FROM roster_assignments rat
-        WHERE rat.employee_id = r.employee_id AND rat.work_date BETWEEN r.start_date AND r.end_date
-      )
-    ORDER BY rac.work_date, rac.id
-  )), '') || '#' ||
-  COALESCE((SELECT group_concat(value, '|') FROM (
-    SELECT sr.id || ':' || sr.minimum || ':' || sr.updated_at AS value
-    FROM staffing_requirements sr
-    WHERE sr.outlet_id IN (
-      SELECT DISTINCT ra2.outlet_id FROM roster_assignments ra2
-      WHERE ra2.employee_id = r.employee_id AND ra2.work_date BETWEEN r.start_date AND r.end_date
-    )
-    ORDER BY sr.id
-  )), '') || '#' ||
-  COALESCE((SELECT group_concat(value, '|') FROM (
-    SELECT e.id || ':' || e.position || ':' || e.status || ':' || e.outlet_id || ':' || e.updated_at AS value
-    FROM employees e
-    WHERE e.outlet_id IN (
-      SELECT DISTINCT rae.outlet_id FROM roster_assignments rae
-      WHERE rae.employee_id = r.employee_id AND rae.work_date BETWEEN r.start_date AND r.end_date
-    )
-    ORDER BY e.id
-  )), '') || '#' ||
-  COALESCE((SELECT group_concat(value, '|') FROM (
     SELECT wa.id || ':' || wa.employee_id || ':' || wa.work_date || ':' || wa.kind || ':' || wa.paid AS value
     FROM workforce_absences wa
-    WHERE wa.work_date BETWEEN r.start_date AND r.end_date
-      AND wa.outlet_id IN (
-        SELECT DISTINCT ra3.outlet_id FROM roster_assignments ra3
-        WHERE ra3.employee_id = r.employee_id AND ra3.work_date BETWEEN r.start_date AND r.end_date
-      )
+    WHERE wa.employee_id = r.employee_id AND wa.work_date BETWEEN r.start_date AND r.end_date
     ORDER BY wa.work_date, wa.id
   )), '') || '#' ||
   COALESCE((SELECT group_concat(value, '|') FROM (
@@ -212,7 +178,6 @@ function mapRequest(row: RequestRow): WorkforceRequest {
     attachmentName: row.attachment_name,
     attachmentSize: row.attachment_size,
     attachmentType: row.attachment_type,
-    capacityOverrideReason: row.capacity_override_reason,
     correctionRecords: parseJsonRecords(row.correction_records_json),
     correctionSnapshot: parseJsonRecords(row.correction_snapshot_json),
     createdAt: row.created_at,
@@ -299,7 +264,6 @@ async function initializeWorkforceSchema() {
       decided_by_admin_id TEXT REFERENCES admins(id),
       decided_at TEXT,
       decision_note TEXT,
-      capacity_override_reason TEXT,
       approved_days INTEGER NOT NULL DEFAULT 0 CHECK (approved_days >= 0),
       attachment_key TEXT,
       attachment_name TEXT,
@@ -868,7 +832,7 @@ function databaseProblem(error: unknown): never {
     throw new ApiProblem(409, "INSUFFICIENT_BALANCE", "Saldo berbayar berubah dan tidak lagi cukup.");
   }
   if (message.includes("APPROVAL_SOURCE_STALE")) {
-    throw new ApiProblem(409, "APPROVAL_SOURCE_STALE", "Roster, kapasitas, absensi, atau data kehadiran berubah saat persetujuan. Tinjau ulang permohonan.");
+    throw new ApiProblem(409, "APPROVAL_SOURCE_STALE", "Jadwal atau data absensi berubah saat persetujuan. Tinjau ulang permohonan.");
   }
   if (message.includes("ACTIVE_ATTENDANCE")) {
     throw new ApiProblem(409, "ACTIVE_ATTENDANCE", "Ketidakhadiran tidak dapat disetujui karena sudah ada absensi aktif.");
@@ -884,7 +848,6 @@ function databaseProblem(error: unknown): never {
 
 export async function decideWorkforceRequest(input: {
   actor: AdminPrincipal;
-  capacityOverrideReason?: string;
   decision: "approve" | "reject";
   decisionNote: string;
   paid?: boolean;
@@ -933,19 +896,6 @@ export async function decideWorkforceRequest(input: {
     assignments.forEach(([workDate, assignment]) => rosterByDate.set(workDate, assignment));
     scheduledWorkDates = assignments.filter(([, assignment]) => assignment?.kind === "work").map(([workDate]) => workDate);
   }
-  let capacityOverrideReason: string | null = null;
-  if (request.kind !== "correction") {
-    try {
-      await assertStaffingAllowsAbsence(request.employeeId, workDates);
-    } catch (error) {
-      if (!(error instanceof ApiProblem) || error.code !== "STAFFING_MINIMUM") throw error;
-      const override = input.capacityOverrideReason?.trim() ?? "";
-      if (override.length < 12 || override.length > 1000) {
-        throw new ApiProblem(409, "STAFFING_OVERRIDE_REQUIRED", "Kebutuhan staf minimum tidak terpenuhi. Override wajib disertai alasan 12–1000 karakter.", error.details);
-      }
-      capacityOverrideReason = override;
-    }
-  }
   const allocation = await entitlementAllocation({ ...request, paid: approvedPaid }, scheduledWorkDates);
   const sourceRow = await db.prepare(`SELECT ${APPROVAL_SOURCE_TOKEN_SQL} AS token FROM workforce_requests r WHERE r.id=?`)
     .bind(request.id).first<{ token:string }>();
@@ -984,9 +934,9 @@ export async function decideWorkforceRequest(input: {
   }
   statements.push(db.prepare(`
     UPDATE workforce_requests SET status='approved',paid=?,decided_by_admin_id=?,decided_at=CURRENT_TIMESTAMP,
-      decision_note=?,capacity_override_reason=?,approved_days=?,updated_at=CURRENT_TIMESTAMP
+      decision_note=?,approved_days=?,updated_at=CURRENT_TIMESTAMP
     WHERE id=? AND status='pending'
-  `).bind(approvedPaid ? 1 : 0,input.actor.id,note,capacityOverrideReason,request.kind === "correction" ? 0 : scheduledWorkDates.length,request.id));
+  `).bind(approvedPaid ? 1 : 0,input.actor.id,note,request.kind === "correction" ? 0 : scheduledWorkDates.length,request.id));
   try {
     await db.batch(statements);
   } catch (error) {

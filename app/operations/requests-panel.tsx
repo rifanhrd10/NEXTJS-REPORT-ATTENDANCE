@@ -12,7 +12,7 @@ type RequestItem = {
   kind:"leave"|"permission"|"sick"|"correction"; startDate:string; endDate:string;
   reason:string; paid:boolean; status:"pending"|"approved"|"rejected"|"cancelled";
   hasAttachment:boolean; attachmentName:string|null; decisionNote:string|null;
-  capacityOverrideReason:string|null; chargedDays:number; createdAt:string;
+  chargedDays:number; createdAt:string;
 };
 type Balance = { id:string; kind:"leave"|"permission"|"sick"; grantedDays:number; remainingDays:number; validFrom:string; expiresOn:string; note:string };
 type Delegation = { id:string; principalAdminId:string; delegateAdminId:string; outletId:string; validFrom:string; validTo:string; reason:string };
@@ -43,7 +43,6 @@ export function RequestsAdminPanel({ initialDate }: { initialDate: string }) {
   const [message,setMessage]=useState("");
   const [loading,setLoading]=useState(true);
   const [decisionNotes,setDecisionNotes]=useState<Record<string,string>>({});
-  const [overrides,setOverrides]=useState<Record<string,string>>({});
   const [paid,setPaid]=useState<Record<string,boolean>>({});
   const [delegations,setDelegations]=useState<Delegation[]>([]);
   const [adminBalances,setAdminBalances]=useState<Balance[]>([]);
@@ -89,7 +88,7 @@ export function RequestsAdminPanel({ initialDate }: { initialDate: string }) {
     if(await mutate({action:"create",employeeId:correction.employeeId,kind:"correction",startDate:correction.workDate,endDate:correction.workDate,reason:correction.reason,paid:false,records},"Koreksi absensi berhasil diajukan.")) setCompose(null);
   }
   async function decide(item:RequestItem,decision:"approve"|"reject") {
-    await mutate({action:"decide",requestId:item.id,decision,decisionNote:decisionNotes[item.id]??"Ditinjau dan diputuskan admin",capacityOverrideReason:overrides[item.id]||undefined,paid:paid[item.id]??item.paid});
+    await mutate({action:"decide",requestId:item.id,decision,decisionNote:decisionNotes[item.id]??"Ditinjau dan diputuskan admin",paid:paid[item.id]??item.paid});
   }
   async function grantBalance(event:FormEvent) {
     event.preventDefault(); setError(""); setMessage("");
@@ -160,7 +159,25 @@ export function RequestsAdminPanel({ initialDate }: { initialDate: string }) {
           <label>Alasan<textarea required minLength={8} value={create.reason} onChange={e=>setCreate({...create,reason:e.target.value})}/></label><label><input type="checkbox" checked={create.paid} onChange={e=>setCreate({...create,paid:e.target.checked})}/> Ajukan sebagai berbayar</label><div className="requests-panel__actions"><button className="primary-button" type="submit">Ajukan {LABEL[compose].toLowerCase()}</button><button className="ghost-button" onClick={()=>setCompose(null)} type="button">Batal</button></div>
         </form>}
       </section>:null}
-      <section className="requests-panel__card"><h3>Menunggu keputusan</h3>{loading?<p role="status">Memuat…</p>:pending.length===0?<p className="empty-state">Tidak ada permohonan yang perlu diputuskan.</p>:<div className="requests-panel__list">{pending.map(item=><article className="requests-panel__item" key={item.id}><header><strong>{item.employeeName} · {LABEL[item.kind]}</strong><span className="requests-panel__badge requests-panel__badge--pending">Menunggu</span></header><p>{formatDisplayDateRange(item.startDate, item.endDate)} · {master.outlets.find(outlet=>outlet.id===item.outletId)?.name??item.outletId}</p><p>{item.reason}</p>{item.hasAttachment?<a href={`/api/operations/requests/${item.id}/attachment`}>Unduh {item.attachmentName??"lampiran"}</a>:null}<div className="requests-panel__form"><label>Catatan keputusan<textarea value={decisionNotes[item.id]??""} onChange={e=>setDecisionNotes({...decisionNotes,[item.id]:e.target.value})} placeholder="Minimal 4 karakter"/></label>{item.kind!=="correction"?<label><input type="checkbox" checked={paid[item.id]??item.paid} onChange={e=>setPaid({...paid,[item.id]:e.target.checked})}/> Setujui berbayar (memotong saldo)</label>:null}<details className="requests-panel__advanced"><summary>Opsi kapasitas lanjutan</summary><label>Alasan persetujuan saat staf kurang<textarea value={overrides[item.id]??""} onChange={e=>setOverrides({...overrides,[item.id]:e.target.value})} placeholder="Isi hanya bila peringatan kapasitas muncul"/></label></details></div><div className="requests-panel__actions"><button className="primary-button" onClick={()=>void decide(item,"approve")} type="button">Setujui</button><button className="mini-button danger" onClick={()=>void decide(item,"reject")} type="button">Tolak</button><button className="ghost-button" onClick={()=>void mutate({action:"cancel",requestId:item.id})} type="button">Batalkan</button></div></article>)}</div>}</section>
+      <section className="requests-panel__card">
+        <h3>Menunggu keputusan</h3>
+        {loading ? <p role="status">Memuat…</p> : pending.length === 0 ? <p className="empty-state">Tidak ada permohonan yang perlu diputuskan.</p> :
+          <div className="requests-panel__list">{pending.map((item) => <article className="requests-panel__item" key={item.id}>
+            <header><strong>{item.employeeName} · {LABEL[item.kind]}</strong><span className="requests-panel__badge requests-panel__badge--pending">Menunggu</span></header>
+            <p>{formatDisplayDateRange(item.startDate, item.endDate)} · {master.outlets.find(outlet => outlet.id === item.outletId)?.name ?? item.outletId}</p>
+            <p>{item.reason}</p>
+            {item.hasAttachment && <a href={`/api/operations/requests/${item.id}/attachment`}>Unduh {item.attachmentName ?? "lampiran"}</a>}
+            <div className="requests-panel__form">
+              <label>Catatan keputusan<textarea value={decisionNotes[item.id] ?? ""} onChange={e => setDecisionNotes({...decisionNotes, [item.id]: e.target.value})} placeholder="Minimal 4 karakter" /></label>
+              {item.kind !== "correction" && <label><input type="checkbox" checked={paid[item.id] ?? item.paid} onChange={e => setPaid({...paid, [item.id]: e.target.checked})} /> Setujui berbayar (memotong saldo)</label>}
+            </div>
+            <div className="requests-panel__actions">
+              <button className="primary-button" onClick={() => void decide(item, "approve")} type="button">Setujui</button>
+              <button className="mini-button danger" onClick={() => void decide(item, "reject")} type="button">Tolak</button>
+              <button className="ghost-button" onClick={() => void mutate({action:"cancel", requestId:item.id})} type="button">Batalkan</button>
+            </div>
+          </article>)}</div>}
+      </section>
       {pending.length>0?<section className="requests-panel__card"><h3>Lampiran permohonan</h3>{pending.filter(item=>!item.hasAttachment).map(item=><div className="requests-panel__actions" key={`admin-upload-${item.id}`}><span>{item.employeeName} · {LABEL[item.kind]} {item.startDate}</span><input accept="application/pdf,image/jpeg,image/png" type="file" aria-label={`Lampiran ${item.employeeName} · ${LABEL[item.kind]} ${item.startDate}`} onChange={event=>setAdminFiles({...adminFiles,[item.id]:event.target.files?.[0]??null})}/><button className="secondary-button" disabled={!adminFiles[item.id]} onClick={()=>void uploadAdminAttachment(item.id)} type="button">Unggah</button></div>)}{pendingWithAttachment.length>0?<RequestList requests={pendingWithAttachment} attachmentBase="/api/operations/requests" onDeleteAttachment={id=>void deleteAdminAttachment(id)}/>:null}</section>:null}
       <section className="requests-panel__card"><h3>Riwayat</h3><RequestList requests={requests.filter(x=>x.status!=="pending")} attachmentBase="/api/operations/requests" onDeleteAttachment={id=>void deleteAdminAttachment(id)}/></section>
     </>:null}

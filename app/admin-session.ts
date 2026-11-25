@@ -3,7 +3,7 @@ export const ADMIN_REPORT_STATE_STORAGE_KEY = "attendance-admin-report-state";
 export const ADMIN_TAB_ITEMS = [
   ["dashboard", "Dashboard"],
   ["kalender", "Kalender Kehadiran"],
-  ["roster", "Jadwal & Kebutuhan Staf"],
+  ["roster", "Jadwal Kerja"],
   ["pengajuan", "Cuti & Persetujuan"],
   ["payroll", "Lembur & Payroll"],
   ["laporan", "Laporan Absensi"],

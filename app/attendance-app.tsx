@@ -154,7 +154,7 @@ const ADMIN_NAV_GROUPS: Array<{
     items: [
       ["dashboard", "Dashboard"],
       ["kalender", "Kalender Kehadiran"],
-      ["roster", "Jadwal & Kebutuhan Staf"],
+      ["roster", "Jadwal Kerja"],
       ["pengajuan", "Cuti & Persetujuan"],
       ["payroll", "Lembur & Payroll"],
       ["laporan", "Laporan Absensi"],
@@ -2654,7 +2654,7 @@ function tabTitle(tab: string) {
   const titles: Record<string, string> = {
     dashboard: "Dashboard",
     kalender: "Kalender kehadiran",
-    roster: "Jadwal & kebutuhan staf",
+    roster: "Jadwal kerja",
     pengajuan: "Cuti & persetujuan",
     payroll: "Lembur & payroll",
     laporan: "Laporan absensi",

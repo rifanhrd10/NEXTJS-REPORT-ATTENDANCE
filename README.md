@@ -55,7 +55,7 @@ No default password or signing secret exists. Create each employee PIN through t
 
 - **Dashboard** surfaces incomplete attendance after shift end, pending leave/permission/sick requests, and ended payroll previews awaiting review. Each action opens its operational page. The attendance snapshot compares accepted check-ins with dated rosters, distinguishes upcoming shifts from overdue arrivals, and ranks active outlets by issues. Dates follow each outlet's timezone. Review payroll deductions in **Lembur & Payroll**, not on the attendance dashboard.
 - **Kalender Kehadiran** opens in **Minggu** on phones and **Bulan** on desktop. The phone week fits all seven days without horizontal scrolling; tap a date for status details, or switch to **Bulan** or **Rekap**. On phones, **Filter** opens the filters and shows how many outlet, employee, or status filters are active; desktop filters stay visible. Visible pages refresh every 30 seconds.
-- **Jadwal & Kebutuhan Staf** opens the schedule list. **Tambah jadwal** and **Tambah aturan** appear below their workflow tabs and before filters. Use the separate **Pertukaran** and **Riwayat** sections for swaps and changes.
+- **Jadwal Kerja** opens the schedule list. Use **Tambah jadwal** to assign shifts or days off and **Pertukaran** and **Riwayat** to review swaps and changes.
 - **Cuti & Persetujuan** opens the approval queue. Open only the form you need for leave, permission, sick leave, or attendance correction. **Saldo** and **Pengganti penyetuju** are separate. Requesters cannot approve their own requests; paid entitlement usage excludes roster off days.
 - **Lembur & Payroll** opens **Periode** for previews, locked slips, and adjustments. Review overtime in **Lembur** and configure monthly salaries, overtime rates, and deduction percentages in **Pengaturan**.
 - Employees use **Layanan** under `/absensi` for schedules, swaps, requests, corrections, overtime, and breaks. In **Layanan → Gaji**, **Lihat slip** jumps to their private printable slips when available.
@@ -67,7 +67,7 @@ Detailed contracts: [roster](docs/roster-operations.md), [requests and approvals
 
 Apply all pending migrations through `0013_employee_active_inactive.sql` before deploying. Provision dated rosters before reopening employee attendance: check-in no longer guesses the nearest outlet/shift and rejects employees without a working assignment. Existing attendance evidence and locked payroll slips are retained.
 
-Grant real leave entitlements and configure staffing requirements; no automatic annual entitlement is invented. In **Lembur & Payroll**, set the monthly base salary and hourly overtime rate for each employee, then review the outlet's attendance deduction percentages. Lock only finished periods with configured salaries and resolved requests.
+Grant real leave entitlements; no automatic annual entitlement is invented. In **Lembur & Payroll**, set the monthly base salary and hourly overtime rate for each employee, then review the outlet's attendance deduction percentages. Lock only finished periods with configured salaries and resolved requests.
 
 Direct `POST /api/attendance` corrections are removed. All callers must create a correction through `/api/operations/requests` and obtain approval. Approved corrections append immutable snapshots; subsequent corrections append new approvals rather than editing history. Locked payroll sources cannot be corrected; use an audited payroll adjustment.
 
@@ -151,7 +151,7 @@ npm audit
 ```
 
 `npm test` builds the Worker and runs isolated API integration tests with
-in-memory D1/R2. CRUD coverage includes master data, dated rosters, staffing,
+in-memory D1/R2. CRUD coverage includes master data, dated rosters, shift swaps,
 leave approvals, private attachments, overtime, and locked payroll workflows.
 Master-data deletion is deactivation: historical references are preserved.
 Changes to multiple master tables are committed in one D1 batch, so a duplicate

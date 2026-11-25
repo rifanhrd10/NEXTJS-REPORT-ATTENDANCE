@@ -9,6 +9,14 @@ class Statement {
   async run() { return { meta: { changes: Number(this.db.prepare(this.sql).run(...this.values).changes) } }; }
 }
 
+export function seedLegacyStaffingRule({ db, outlets }) {
+  db.exec(`CREATE TABLE staffing_requirements (
+    id TEXT PRIMARY KEY, outlet_id TEXT, shift_key TEXT, position TEXT, minimum INTEGER, updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+  )`);
+  db.prepare("INSERT INTO staffing_requirements(id,outlet_id,shift_key,position,minimum) VALUES (?,?,?,?,?)")
+    .run("legacy-staffing-rule", outlets[0].id, "shift1", "*", 20);
+}
+
 export async function createHarness() {
   const db = new DatabaseSync(":memory:");
   db.exec("PRAGMA foreign_keys = ON");

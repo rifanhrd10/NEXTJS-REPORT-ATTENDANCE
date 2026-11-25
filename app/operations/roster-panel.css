@@ -120,13 +120,6 @@
   font-variant-numeric: tabular-nums;
 }
 
-.roster-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 16px;
-  min-width: 0;
-}
-
 .roster-card {
   display: grid;
   gap: 16px;
@@ -248,7 +241,7 @@
 
 .roster-mobile-list,
 .roster-mobile-filter { display: none; }
-.roster-staffing { align-items: start; }
+.roster-panel .admin-summary-grid.roster-admin-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 
 .roster-list.roster-history li {
   display: grid;
@@ -317,14 +310,15 @@
   .roster-mobile-filter-copy span { color: var(--muted); }
   .roster-mobile-filter button { display: flex; align-items: center; gap: 4px; min-height: 44px; flex-shrink: 0; }
   .roster-admin-filters[data-expanded="false"] { display: none; }
-  .roster-admin-summary { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+  .roster-panel .workflow-switch { grid-template-columns: minmax(0, 1fr) minmax(0, 1.65fr) minmax(0, 1fr); }
+  .roster-panel .workflow-switch button { padding-inline: 3px; overflow-wrap: normal; }
+  .roster-admin-summary { gap: 6px; }
   .roster-admin-summary .admin-metric { grid-template-columns: auto 1fr; align-content: start; gap: 4px; min-height: 0; padding: 7px; }
   .roster-admin-summary .admin-metric-icon { width: 22px; height: 22px; border-radius: 6px; }
   .roster-admin-summary .admin-metric-icon svg { width: 14px; height: 14px; }
   .roster-admin-summary .admin-metric-copy { grid-column: 1 / -1; grid-row: 2; }
   .roster-admin-summary .admin-metric-copy strong { font-size: .6875rem; }
   .roster-admin-summary .admin-metric > b { font-size: 1rem; }
-  .roster-list.roster-coverage li { gap: 3px; padding: 8px 10px; }
 }
 
 .roster-list,
@@ -365,13 +359,6 @@
   line-height: 1.45;
 }
 
-.roster-list .roster-alert {
-  border-color: color-mix(in srgb, var(--danger) 32%, var(--line));
-  background: var(--danger-soft);
-}
-
-.roster-list .roster-alert strong { color: var(--danger); }
-
 .roster-notices { background: color-mix(in srgb, var(--primary-soft) 30%, var(--panel)); }
 
 .roster-schedule { grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); }
@@ -403,10 +390,6 @@
   background: var(--danger-soft);
   color: var(--danger);
   font-size: var(--ui-label-size);
-}
-
-@media (max-width: 860px) {
-  .roster-grid { grid-template-columns: 1fr; }
 }
 
 @media (max-width: 620px) {

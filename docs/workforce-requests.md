@@ -8,10 +8,9 @@ Fitur ini menangani cuti, izin, sakit, dan koreksi absensi. Semua tanggal menggu
 - Saldo tidak memiliki default hukum. HR/Super Admin memberi grant bertanggal (`validFrom`–`expiresOn`). Persetujuan berbayar mengalokasikan grant yang paling cepat kedaluwarsa dan mengurangi saldo secara atomik.
 - Employee selalu mengajukan tanpa menentukan status berbayar. Approver menetapkan `paid` saat menyetujui.
 - Rentang absence tetap menyimpan satu row kalender per tanggal untuk blok check-in dan kalender. Persetujuan wajib memiliki roster lengkap; hanya tanggal `kind=work` yang berstatus paid dan mengurangi saldo. Hari `off` tetap tercatat tetapi `paid=false`. `chargedDays`/`approvedDays` pada respons adalah jumlah hari kerja yang dibebankan.
-- Sebelum approval, staffing minimum untuk roster kerja diperiksa. Kekurangan staf hanya dapat dioverride dengan alasan eksplisit 12–1000 karakter yang tersimpan bersama keputusan.
 - Payroll terkunci menghasilkan `PAYROLL_LOCKED`; trigger database menutup race approval/lock. Absence tidak dapat disetujui bila ada Masuk/Pulang aktif (`ACTIVE_ATTENDANCE`), sedangkan check-in mobile ditolak bila sudah ada absence (`ABSENCE_CONFLICT`).
 - Koreksi hanya satu tanggal, hanya Masuk/Pulang, dan menyimpan snapshot efektif absensi saat pengajuan. Outlet, shift, tanggal lokal (termasuk Pulang shift overnight), keterlambatan, potongan dari `penalty_rules`, status, region, dan upah harian dihitung server dari roster/outlet. Persetujuan gagal dengan `CORRECTION_SNAPSHOT_STALE` bila sumber berubah, lalu menambahkan satu `attendance_adjustments` immutable dalam batch keputusan.
-- Approval membuat token sumber dari roster seluruh staf outlet terkait, requirements, posisi/status employee, absence, attendance, dan adjustment. Claim batch hanya tersimpan bila token masih sama; perubahan konkuren membatalkan seluruh batch dengan `APPROVAL_SOURCE_STALE`.
+- Approval membuat token sumber dari roster, ketidakhadiran disetujui, absensi, dan koreksi karyawan terkait. Claim batch hanya tersimpan bila token masih sama; perubahan konkuren membatalkan seluruh batch dengan `APPROVAL_SOURCE_STALE`.
 - Pembuat admin tidak dapat menyetujui permohonannya sendiri (`SELF_APPROVAL_FORBIDDEN`). Delegasi memiliki principal, delegate, outlet, dan rentang tanggal. Outlet Manager hanya melihat outlet sendiri atau delegasi aktif.
 - Lampiran privat disimpan di binding R2 `EVIDENCE`. Hanya PDF/JPEG/PNG, maksimal 10 MiB, dan hanya requester atau approver berscope yang dapat membaca.
 - Permohonan tidak memiliki operasi hapus: permohonan `pending` dibatalkan agar jejak audit tetap utuh, sedangkan keputusan dan adjustment koreksi bersifat immutable. Hanya lampiran permohonan `pending` yang dapat dihapus.
@@ -43,10 +42,10 @@ Membuat koreksi (nilai finansial dari client diabaikan):
 Memutus:
 
 ```json
-{"action":"decide","requestId":"uuid","decision":"approve","decisionNote":"Dokumen dan jadwal diperiksa","paid":true,"capacityOverrideReason":"Disetujui karena ada tenaga pengganti lintas shift"}
+{"action":"decide","requestId":"uuid","decision":"approve","decisionNote":"Dokumen dan jadwal diperiksa","paid":true}
 ```
 
-`capacityOverrideReason` dihilangkan bila kapasitas cukup. Untuk menolak gunakan `decision: "reject"`. Membatalkan pending: `{"action":"cancel","requestId":"uuid"}`.
+Untuk menolak gunakan `decision: "reject"`. Membatalkan pending: `{"action":"cancel","requestId":"uuid"}`.
 
 ## Saldo
 

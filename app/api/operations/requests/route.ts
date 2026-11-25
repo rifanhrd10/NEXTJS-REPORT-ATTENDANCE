@@ -143,13 +143,12 @@ export async function POST(request: Request) {
     const decision = enumField(payload, "decision", ["approve", "reject"] as const);
     const decided = await decideWorkforceRequest({
       actor: admin,
-      capacityOverrideReason: stringField(payload, "capacityOverrideReason", { max: 1000, optional: true }),
       decision,
       decisionNote: stringField(payload, "decisionNote", { min: 4, max: 1000 }),
       paid: booleanField(payload, "paid", { optional: true }),
       requestId: requestIdValue,
     });
-    await appendAuditLog({ action: `workforce.request.${decision}`, actor: { id: admin.id, role: admin.role, type: "admin" }, details: { capacityOverrideReason: decided.capacityOverrideReason }, requestId: id, targetId: decided.id, targetType: "workforce_request" });
+    await appendAuditLog({ action: `workforce.request.${decision}`, actor: { id: admin.id, role: admin.role, type: "admin" }, requestId: id, targetId: decided.id, targetType: "workforce_request" });
     return apiJson({ ok: true, request: decided }, { requestId: id });
   } catch (error) {
     return handleApiError(error, id);

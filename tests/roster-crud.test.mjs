@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createHarness } from "./crud-harness.mjs";
+import { createHarness, seedLegacyStaffingRule } from "./crud-harness.mjs";
 
 const harness = await createHarness();
-const { api, adminCookie, employees, managerCookies, mobile, outlets, position } = harness;
+const { api, adminCookie, employees, managerCookies, mobile, outlets } = harness;
 const [employeeAHeaders, employeeBHeaders, employeeCHeaders] = await Promise.all([mobile(0), mobile(1), mobile(2)]);
 
 function assignmentPayload(overrides = {}) {
@@ -59,7 +59,7 @@ async function createSwap(pair, reason) {
   }, 201);
 }
 
-test("roster assignment, staffing requirement, and shift swap CRUD", async (t) => {
+test("roster assignment and shift swap CRUD", async (t) => {
   await t.test("mixed shifts and off days use outlet hours and save without partial writes", async () => {
     const path = "/api/operations/roster";
     const range = `${path}?from=2040-02-01&to=2040-02-12`;
@@ -252,49 +252,6 @@ test("roster assignment, staffing requirement, and shift swap CRUD", async (t) =
     });
   });
 
-  await t.test("staffing requirement create, read, update, conflict, scope, and delete", async () => {
-    const createdBody = await api("/api/operations/roster", {
-      cookie: adminCookie,
-      body: { action: "requirement.save", id: "", outletId: outlets[0].id, shiftKey: "shift1", position: position.name, minimum: 1 },
-    });
-    const requirement = createdBody.requirement;
-    assert.equal(requirement.minimum, 1);
-
-    const initialRead = await api("/api/operations/roster?from=2040-03-10&to=2040-03-10&outletId=" + outlets[0].id, { cookie: adminCookie });
-    assert.deepEqual(initialRead.requirements.map(item => item.id), [requirement.id]);
-    assert.deepEqual(initialRead.coverage.map(item => ({ minimum: item.minimum, available: item.available, deficit: item.deficit })), [{ minimum: 1, available: 0, deficit: 1 }]);
-
-    const updatedBody = await api("/api/operations/roster", {
-      cookie: adminCookie,
-      body: { action: "requirement.save", id: requirement.id, outletId: outlets[0].id, shiftKey: "shift2", position: "*", minimum: 2 },
-    });
-    assert.deepEqual(updatedBody.requirement, { id: requirement.id, outletId: outlets[0].id, shiftKey: "shift2", position: "*", minimum: 2 });
-
-    await expectProblem("/api/operations/roster", {
-      cookie: adminCookie,
-      body: { action: "requirement.save", id: "", outletId: outlets[0].id, shiftKey: "shift2", position: "*", minimum: 3 },
-    }, 409, "REQUIREMENT_CONFLICT");
-
-    const outsideBody = await api("/api/operations/roster", {
-      cookie: adminCookie,
-      body: { action: "requirement.save", id: "", outletId: outlets[1].id, shiftKey: "shift1", position: "Scoped B", minimum: 1 },
-    });
-    await expectProblem("/api/operations/roster", {
-      cookie: managerCookies[0],
-      body: { action: "requirement.save", id: outsideBody.requirement.id, outletId: outlets[0].id, shiftKey: "shift1", position: "Scoped A", minimum: 1 },
-    }, 403, "OUTLET_FORBIDDEN");
-    await expectProblem("/api/operations/roster", {
-      cookie: managerCookies[0],
-      body: { action: "requirement.delete", id: outsideBody.requirement.id },
-    }, 403, "OUTLET_FORBIDDEN");
-
-    await api("/api/operations/roster", { cookie: adminCookie, body: { action: "requirement.delete", id: requirement.id } });
-    await api("/api/operations/roster", { cookie: adminCookie, body: { action: "requirement.delete", id: outsideBody.requirement.id } });
-    const afterDelete = await api("/api/operations/roster?from=2040-03-10&to=2040-03-10&outletId=" + outlets[0].id, { cookie: adminCookie });
-    assert.equal(afterDelete.requirements.length, 0);
-    assert.equal(afterDelete.coverage.length, 0);
-  });
-
   await t.test("active swaps are unique and keep both assignments immutable", async () => {
     const pair = await createPair("2041-01-10", "2041-01-11");
     await expectProblem("/api/v1/mobile/roster", {
@@ -333,7 +290,8 @@ test("roster assignment, staffing requirement, and shift swap CRUD", async (t) =
     await expectProblem("/api/v1/mobile/roster", { headers: employeeBHeaders, body: { action: "swap.accept", swapId } }, 409, "SWAP_STALE");
   });
 
-  await t.test("counterpart accepts and outlet manager approves an offered swap", async () => {
+  await t.test("counterpart accepts and outlet manager approves a swap despite a legacy minimum", async () => {
+    seedLegacyStaffingRule(harness);
     const pair = await createPair("2041-02-10", "2041-02-11");
     const offered = await api("/api/v1/mobile/roster?from=2041-02-10&to=2041-02-11", { headers: employeeAHeaders });
     assert.ok(offered.counterparts.some(item => item.id === pair.second.id && item.employeeId === employees[1].id));

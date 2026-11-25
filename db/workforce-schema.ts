@@ -20,6 +20,7 @@ export const workforceRequests = sqliteTable("workforce_requests", {
   decidedByAdminId: text("decided_by_admin_id").references(() => admins.id),
   decidedAt: text("decided_at"),
   decisionNote: text("decision_note"),
+  // Historical decisions retain the original override note; new approvals do not use it.
   capacityOverrideReason: text("capacity_override_reason"),
   approvedDays: integer("approved_days").notNull().default(0),
   attachmentKey: text("attachment_key"),

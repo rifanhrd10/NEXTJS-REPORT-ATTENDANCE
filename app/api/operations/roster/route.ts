@@ -6,16 +6,12 @@ import {
   decideShiftSwap,
   deleteRosterAssignment,
   deleteRosterAssignments,
-  deleteStaffingRequirement,
   listRosterAssignmentDetails,
   listRosterHistory,
   listRosterOptions,
   listSavedRosterDays,
   listShiftSwaps,
-  listStaffingCoverage,
-  listStaffingRequirements,
   saveRosterAssignment,
-  saveStaffingRequirement,
   updateRosterAssignments,
 } from "../../../../db/roster-store";
 
@@ -61,16 +57,14 @@ export async function GET(request: Request) {
       return apiJson({ ok: true, days }, { requestId: id });
     }
     const outletId = admin.role === "Outlet Manager" ? admin.outletScope : requestedOutlet;
-    const [assignments, requirements, coverage, swaps, history, options] = await Promise.all([
+    const [assignments, swaps, history, options] = await Promise.all([
       listRosterAssignmentDetails(from, to, outletId),
-      listStaffingRequirements(outletId),
-      listStaffingCoverage(from, to, outletId),
       listShiftSwaps({ outletId }),
       listRosterHistory(from, to, outletId),
       listRosterOptions(outletId),
     ]);
     const pendingSwapCount = swaps.filter((item) => item.status === "accepted").length;
-    return apiJson({ ok: true, assignments, requirements, coverage, swaps, pendingSwapCount, history, options }, { requestId: id });
+    return apiJson({ ok: true, assignments, swaps, pendingSwapCount, history, options }, { requestId: id });
   } catch (error) {
     return handleApiError(error, id);
   }
@@ -137,18 +131,6 @@ export async function POST(request: Request) {
     }
     if (action === "assignment.delete") {
       await deleteRosterAssignment(admin, text(body, "id"), text(body, "reason"));
-      return apiJson({ ok: true }, { requestId: id });
-    }
-    if (action === "requirement.save") {
-      const minimum = Number(body.minimum);
-      const requirement = await saveStaffingRequirement(admin, {
-        ...(body.id ? { id: text(body, "id") } : {}), outletId: text(body, "outletId"),
-        shiftKey: shift(body.shiftKey), position: text(body, "position", false) || "*", minimum,
-      });
-      return apiJson({ ok: true, requirement }, { requestId: id });
-    }
-    if (action === "requirement.delete") {
-      await deleteStaffingRequirement(admin, text(body, "id"));
       return apiJson({ ok: true }, { requestId: id });
     }
     if (action === "swap.approve" || action === "swap.reject") {

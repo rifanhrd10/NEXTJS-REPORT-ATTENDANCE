@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createHarness } from "./crud-harness.mjs";
+import { createHarness, seedLegacyStaffingRule } from "./crud-harness.mjs";
 
 function dateFromToday(days) {
   const date = new Date();
@@ -147,6 +147,7 @@ test("workforce requests cover supported CRUD, private evidence, grants, and app
     assert.equal(employeeRead.headers.get("content-type"), "image/png");
     assert.deepEqual(new Uint8Array(await employeeRead.arrayBuffer()), evidence);
 
+    seedLegacyStaffingRule(h);
     const approved = await decide(h.managerCookies[0], leaveId, "approve", { paid: true });
     assert.equal(approved.request.status, "approved");
     assert.equal(approved.request.paid, true);

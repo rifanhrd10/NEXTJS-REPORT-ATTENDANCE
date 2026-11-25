@@ -23,6 +23,7 @@ export const rosterAssignments = sqliteTable("roster_assignments", {
   index("roster_outlet_date_idx").on(table.outletId, table.workDate, table.shiftKey),
 ]);
 
+// Retained for existing databases; the application no longer reads or writes these rules.
 export const staffingRequirements = sqliteTable("staffing_requirements", {
   id: text("id").primaryKey(),
   outletId: text("outlet_id").notNull().references(() => outlets.id),

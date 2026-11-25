@@ -66,7 +66,7 @@ export function downloadBulkAttendanceReport(
   const summary: SheetData = [
     ["Tanggal awal", dateCell(range.from)],
     ["Tanggal akhir", dateCell(range.to)],
-    [],
+    ["Outlet", data.outlet?.name ?? "Semua outlet dalam akses"],
     ["Kode karyawan", "Nama karyawan", "Posisi", "Status karyawan", "Outlet asal", "Hadir", "Terlambat", "Pulang cepat", "Cuti, izin, sakit"].map(header),
   ];
   const daily: SheetData = [["Kode karyawan", "Nama karyawan", ...dailyHeadings].map(header)];
@@ -79,8 +79,9 @@ export function downloadBulkAttendanceReport(
     summary.push([code, name, position, status, outlets.get(outletId)?.name ?? null, totals.present, totals.late, totals.early, totals.excused]);
     for (const row of rows) daily.push([code, name, ...dailyCells(row)]);
   }
+  const outletSuffix = data.outlet ? `outlet-${data.outlet.id.replace(/[^a-zA-Z0-9_-]/g, "-")}` : "semua";
   return writeXlsxFile([
     { sheet: "Ringkasan", data: summary, stickyRowsCount: 4, columns: [19, 36, 24, 19, 34, 12, 14, 16, 20].map((width) => ({ width })) },
     { sheet: "Rincian Harian", data: daily, stickyRowsCount: 1, columns: [19, 36, ...dailyWidths].map((width) => ({ width })) },
-  ]).toFile(`laporan-absensi-semua-${month}.xlsx`);
+  ]).toFile(`laporan-absensi-${outletSuffix}-${month}.xlsx`);
 }

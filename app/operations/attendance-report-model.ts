@@ -6,7 +6,13 @@ export type ReportPunch = Pick<ApiAttendanceRecord, "employeeId" | "outletId" | 
 export type ReportOutlet = Pick<ApiOutlet, "id" | "name" | "shifts" | "timezone">;
 export type ReportEmployee = Pick<ApiEmployee, "id" | "name" | "code" | "position" | "status" | "outletId">;
 export type ReportAbsence = Pick<ApprovedAbsence, "employeeId" | "workDate" | "outletId" | "kind">;
-export type BulkAttendanceReport = { employees: ReportEmployee[]; outlets: ReportOutlet[]; records: ReportPunch[]; absences: ReportAbsence[] };
+export type BulkAttendanceReport = {
+  outlet: Pick<ReportOutlet, "id" | "name"> | null;
+  employees: ReportEmployee[];
+  outlets: ReportOutlet[];
+  records: ReportPunch[];
+  absences: ReportAbsence[];
+};
 
 type ReportDay = { key: string; label: string };
 type ReportRow<T> = {

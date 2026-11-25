@@ -2632,13 +2632,17 @@ function AttendanceReport({
 }) {
   const [showArchive, setShowArchive] = useState(false);
   const [search, setSearch] = useState("");
+  const [outletFilter, setOutletFilter] = useState("");
   const [includeArchive, setIncludeArchive] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState("");
   const term = search.trim().toLocaleLowerCase("id");
-  const hasArchive = employees.some((employee) => employee.status === "Nonaktif");
-  const canExportBulk = employees.some((employee) => employee.status === "Aktif" || includeArchive);
-  const listedEmployees = employees.filter((employee) =>
+  const selectableOutlets = outlets.filter((outlet) => outlet.status === "Aktif");
+  const selectedOutlet = selectableOutlets.find((outlet) => outlet.id === outletFilter);
+  const employeesInOutlet = selectedOutlet ? employees.filter((employee) => employee.outletId === selectedOutlet.id) : employees;
+  const hasArchive = employeesInOutlet.some((employee) => employee.status === "Nonaktif");
+  const canExportBulk = employeesInOutlet.some((employee) => employee.status === "Aktif" || includeArchive);
+  const listedEmployees = employeesInOutlet.filter((employee) =>
     employee.status === (showArchive ? "Nonaktif" : "Aktif") &&
     (!term || `${employee.name} ${employee.code} ${employee.position}`.toLocaleLowerCase("id").includes(term)),
   );
@@ -2667,6 +2671,7 @@ function AttendanceReport({
     try {
       if (bulk) {
         const params = new URLSearchParams({ month });
+        if (selectedOutlet) params.set("outletId", selectedOutlet.id);
         if (includeArchive) params.set("includeArchive", "1");
         const data = await adminApiRequest<BulkAttendanceReport>(`/api/attendance/report?${params}`);
         if (!data.employees.length) {
@@ -2710,6 +2715,13 @@ function AttendanceReport({
           <div className="report-month-toolbar">
             {monthNavigation}
             <div className="report-bulk-actions">
+              <label className="report-outlet-filter">
+                Outlet
+                <select value={selectedOutlet?.id ?? ""} onChange={(event) => { setOutletFilter(event.target.value); setExportError(""); }}>
+                  <option value="">Semua outlet</option>
+                  {selectableOutlets.map((outlet) => <option key={outlet.id} value={outlet.id}>{outlet.name}</option>)}
+                </select>
+              </label>
               {hasArchive && <label className="report-archive-option">
                 <input type="checkbox" checked={includeArchive} onChange={(event) => { setIncludeArchive(event.target.checked); setExportError(""); }} />
                 Sertakan arsip
@@ -2761,7 +2773,7 @@ function AttendanceReport({
                 ))}
               </tbody>
             </table>
-          </div> : <p className="empty-state">{term ? "Tidak ada karyawan yang cocok." : showArchive ? "Tidak ada karyawan nonaktif." : "Belum ada karyawan aktif."}</p>}
+          </div> : <p className="empty-state">{term ? "Tidak ada karyawan yang cocok." : selectedOutlet ? "Tidak ada karyawan dengan status ini di outlet tersebut." : showArchive ? "Tidak ada karyawan nonaktif." : "Belum ada karyawan aktif."}</p>}
         </AdminOverview>
       ) : (
         <AdminOverview eyebrow="Laporan bulanan"

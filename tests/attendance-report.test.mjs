@@ -53,6 +53,7 @@ test("a monthly report includes month-end punches and only approved absences for
   assert.equal(activeBulk.records.length, 3);
   assert.ok(activeBulk.records.every((record) => !("evidenceKey" in record) && !("latitude" in record)));
   assert.deepEqual(activeBulk.absences.map(({ employeeId }) => employeeId), [other.id]);
+  assert.equal(activeBulk.outlet, null);
 
   const archiveBulk = await h.api(`${bulkPath}&includeArchive=1`, { cookie: h.managerCookies[0] });
   assert.deepEqual(archiveBulk.employees.map(({ id }) => id).sort(), [employee.id, other.id].sort());
@@ -60,6 +61,14 @@ test("a monthly report includes month-end punches and only approved absences for
     "2024-02-01T01:00:00Z", "2024-02-01T02:00:00Z", "2024-03-01T01:00:00Z",
   ]);
   assert.deepEqual(archiveBulk.absences.map(({ employeeId }) => employeeId).sort(), [employee.id, other.id].sort());
+  const filteredPath = `${bulkPath}&includeArchive=1&outletId=${other.outletId}`;
+  const filtered = await h.api(filteredPath, { cookie: h.adminCookie });
+  assert.deepEqual(filtered.outlet, { id: other.outletId, name: h.outlets[0].name });
+  assert.deepEqual(filtered.employees, archiveBulk.employees);
+  assert.deepEqual(filtered.records, archiveBulk.records);
+  assert.deepEqual(filtered.absences, archiveBulk.absences);
+  const denied = await h.api(filteredPath, { cookie: h.managerCookies[1] }, 403);
+  assert.equal(denied.code, "OUTLET_FORBIDDEN");
 
   h.db.prepare(`WITH RECURSIVE entries(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM entries WHERE n < 10001)
     INSERT INTO attendance_records (id, employee_id, outlet_id, shift_key, type, time, work_date)
@@ -68,4 +77,10 @@ test("a monthly report includes month-end punches and only approved absences for
   const largeMonth = await h.api(bulkPath, { cookie: h.managerCookies[0] });
   assert.equal(largeMonth.records.length, 10002);
   assert.ok(largeMonth.records.some(({ workDate }) => workDate === "2024-02-01"));
+
+  await h.api("/api/master", { cookie: h.adminCookie, body: { outlets: [{ ...h.outlets[1], status: "Nonaktif" }] } });
+  const unavailable = await h.api(`${bulkPath}&outletId=${outside.outletId}`, { cookie: h.adminCookie }, 422);
+  assert.equal(unavailable.code, "OUTLET_UNAVAILABLE");
+  const historical = await h.api(bulkPath, { cookie: h.adminCookie });
+  assert.ok(historical.records.some((record) => record.employeeId === outside.id && record.outletId === outside.outletId));
 });

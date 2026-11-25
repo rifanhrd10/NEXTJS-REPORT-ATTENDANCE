@@ -17,12 +17,19 @@ export async function GET(request: Request) {
     }
     const { from, to } = attendanceMonthBounds(month);
     const includeArchive = params.get("includeArchive") === "1";
+    const requestedOutletId = params.get("outletId")?.trim();
     const master = await listAdminMasterData();
-    const scope = admin.role === "Outlet Manager"
+    const adminOutlet = admin.role === "Outlet Manager"
       ? master.outlets.find((outlet) => outlet.id === admin.outletScope) ?? master.outlets.find((outlet) => outlet.name === admin.outletScope)
       : undefined;
-    if (admin.role === "Outlet Manager" && !scope) {
+    if (admin.role === "Outlet Manager" && (!adminOutlet || (requestedOutletId && requestedOutletId !== adminOutlet.id))) {
       throw new ApiProblem(403, "OUTLET_FORBIDDEN", "Outlet berada di luar cakupan admin.");
+    }
+    const scope = requestedOutletId
+      ? master.outlets.find((outlet) => outlet.id === requestedOutletId && outlet.status === "Aktif")
+      : adminOutlet;
+    if (requestedOutletId && !scope) {
+      throw new ApiProblem(422, "OUTLET_UNAVAILABLE", "Pilih outlet yang aktif.");
     }
     const outletId = scope?.id;
     const employees = master.employees
@@ -36,6 +43,7 @@ export async function GET(request: Request) {
 
     const report: BulkAttendanceReport = {
       employees,
+      outlet: scope ? { id: scope.id, name: scope.name } : null,
       outlets: (scope ? [scope] : master.outlets).map(({ id, name, shifts, timezone }) => ({ id, name, shifts, timezone })),
       records: records.filter((record) => employeeIds.has(record.employeeId)).map(({
         employeeId, outletId, workDate, time, type, status, shiftKey, shiftStart, shiftEnd, lateMinutes, attendanceNote, faceStatus,

@@ -658,6 +658,8 @@ type AdminMasterPayload = {
   regions: Region[];
 };
 
+type MasterStatusView = "current" | "inactive" | "all";
+
 type AdminAuthPayload = {
   admin: AdminPrincipal;
   ok: true;
@@ -684,24 +686,8 @@ async function adminApiRequest<T>(path: string, init?: RequestInit) {
   return payload;
 }
 
-function adminAttendanceRange() {
-  const to = new Date();
-  const from = new Date(to.getTime() - 366 * 86_400_000);
-  return new URLSearchParams({
-    from: from.toISOString().slice(0, 10),
-    to: to.toISOString().slice(0, 10),
-  });
-}
-
 function fetchAdminMasterFromApi() {
   return adminApiRequest<AdminMasterPayload>("/api/master");
-}
-
-async function fetchAdminAttendanceFromApi() {
-  const payload = await adminApiRequest<{ records: AttendanceRecord[] }>(
-    `/api/attendance?${adminAttendanceRange()}`,
-  );
-  return payload.records;
 }
 
 function pushAdminMasterToApi(
@@ -760,7 +746,9 @@ export function AttendanceApp({
   const [positions, setPositions] = useState(positionsSeed);
   const [employees, setEmployees] = useState(employeesSeed);
   const [admins, setAdmins] = useState(adminsSeed);
-  const [attendance, setAttendance] = useState(attendanceSeed);
+  const [reportAttendance, setReportAttendance] = useState<{ query: string; records: AttendanceRecord[]; error?: string } | null>(null);
+  const [employeeStatusView, setEmployeeStatusView] = useState<MasterStatusView>("current");
+  const [positionStatusView, setPositionStatusView] = useState<MasterStatusView>("current");
   const [employeeDraft, setEmployeeDraft] =
     useState<Omit<Employee, "id">>(emptyEmployee);
   const [employeePinDraft, setEmployeePinDraft] = useState("");
@@ -811,30 +799,19 @@ export function AttendanceApp({
     () => positions.filter((position) => position.status === "Aktif"),
     [positions],
   );
-  const activeEmployees = useMemo(
-    () => employees.filter((employee) => employee.status !== "Nonaktif"),
+  const inactiveEmployeeCount = useMemo(
+    () => employees.reduce((count, employee) => count + Number(employee.status === "Nonaktif"), 0),
     [employees],
+  );
+  const listedEmployees = employees.filter((employee) =>
+    employeeStatusView === "all" || (employee.status === "Nonaktif") === (employeeStatusView === "inactive"),
+  );
+  const listedPositions = positions.filter((position) =>
+    positionStatusView === "all" || (position.status === "Nonaktif") === (positionStatusView === "inactive"),
   );
   const activeAdmins = useMemo(
     () => admins.filter((admin) => admin.status === "Aktif"),
     [admins],
-  );
-  const activeEmployeeIds = useMemo(
-    () => new Set(activeEmployees.map((employee) => employee.id)),
-    [activeEmployees],
-  );
-  const activeOutletIds = useMemo(
-    () => new Set(activeOutlets.map((outlet) => outlet.id)),
-    [activeOutlets],
-  );
-  const visibleAttendance = useMemo(
-    () =>
-      attendance.filter(
-        (record) =>
-          activeEmployeeIds.has(record.employeeId) &&
-          activeOutletIds.has(record.outletId),
-      ),
-    [activeEmployeeIds, activeOutletIds, attendance],
   );
   const activeReportOutletId = activeOutlets.some((outlet) => outlet.id === reportOutletId)
     ? reportOutletId
@@ -897,20 +874,33 @@ export function AttendanceApp({
     return () => { active = false; };
   }, [isLoggedIn]);
 
+  const reportAttendanceQuery = useMemo(() => {
+    if (!isLoggedIn || visibleTab !== "laporan" || reportSheet === "salary") return null;
+    if (reportSheet === "employee" && !reportEmployeeDetailId) return null;
+    const start = dateFromLocalDateKey(reportSalaryPeriodStartKey);
+    return new URLSearchParams({
+      from: reportSalaryPeriodStartKey,
+      to: localDateKeyFromDate(salaryPeriodEndDate(start)),
+      ...(reportEmployeeDetailId ? { employeeId: reportEmployeeDetailId } : { outletId: activeReportOutletId }),
+    }).toString();
+  }, [isLoggedIn, visibleTab, reportSheet, reportEmployeeDetailId, reportSalaryPeriodStartKey, activeReportOutletId]);
+  const currentReport = reportAttendance?.query === reportAttendanceQuery ? reportAttendance : null;
+  const attendance = currentReport?.records ?? attendanceSeed;
+
   useEffect(() => {
-    if (!isLoggedIn || visibleTab !== "laporan") return;
-    let active = true;
-    void fetchAdminAttendanceFromApi()
-      .then((records) => {
-        if (active) setAttendance(records);
+    if (!reportAttendanceQuery) return;
+    const controller = new AbortController();
+    void adminApiRequest<{ records: AttendanceRecord[] }>(`/api/attendance?${reportAttendanceQuery}`, { signal: controller.signal })
+      .then(({ records }) => {
+        if (!controller.signal.aborted) setReportAttendance({ query: reportAttendanceQuery, records });
       })
       .catch((error) => {
-        if (active) setUiError(error instanceof Error ? error.message : "Laporan absensi gagal dimuat.");
+        if (!controller.signal.aborted) setReportAttendance({
+          query: reportAttendanceQuery, records: [], error: error instanceof Error ? error.message : "Laporan absensi gagal dimuat.",
+        });
       });
-    return () => {
-      active = false;
-    };
-  }, [isLoggedIn, visibleTab]);
+    return () => controller.abort();
+  }, [reportAttendanceQuery]);
 
   useEffect(() => {
     const reportState = JSON.stringify({
@@ -962,7 +952,9 @@ export function AttendanceApp({
     clearBrowserPreference(ADMIN_REPORT_STATE_STORAGE_KEY);
     setCurrentAdmin(null);
     setDashboardDestination(null);
-    setAttendance([]);
+    setReportAttendance(null);
+    setEmployeeStatusView("current");
+    setPositionStatusView("current");
     setActiveTab("kalender");
     setReportSheet("employee");
     setReportEmployeeDetailId(null);
@@ -1010,7 +1002,7 @@ export function AttendanceApp({
       : [{ ...normalizedEmployeeDraft, id: employeeId }, ...employees];
     try {
       await pushAdminMasterToApi({
-        employees: nextEmployees,
+        employees: [{ ...normalizedEmployeeDraft, id: employeeId }],
         ...(employeePinDraft
           ? { employeePins: [{ employeeId, pin: employeePinDraft }] }
           : {}),
@@ -1034,29 +1026,22 @@ export function AttendanceApp({
       ...positionDraft,
       name: positionDraft.name.trim(),
     };
-    const nextPositions = editingPosition
-      ? positions.map((item) =>
-          item.id === editingPosition
-            ? { ...normalizedPositionDraft, id: editingPosition }
-            : item,
-        )
-      : [{ ...normalizedPositionDraft, id: nextId("position") }, ...positions];
-    const nextEmployees =
-      oldPositionName && oldPositionName !== normalizedPositionDraft.name
-        ? employees.map((employee) =>
-            employee.position === oldPositionName
-              ? { ...employee, position: normalizedPositionDraft.name }
-              : employee,
-          )
-        : employees;
+    const changedPosition = { ...normalizedPositionDraft, id: editingPosition ?? nextId("position") };
+    const renamedEmployees = oldPositionName && oldPositionName !== changedPosition.name
+      ? employees.filter((employee) => employee.position === oldPositionName).map((employee) => ({ ...employee, position: changedPosition.name }))
+      : [];
 
     try {
       await pushAdminMasterToApi({
-        employees: nextEmployees !== employees ? nextEmployees : undefined,
-        positions: nextPositions,
+        ...(renamedEmployees.length ? { employees: renamedEmployees } : {}),
+        positions: [changedPosition],
       });
-      setPositions(nextPositions);
-      if (nextEmployees !== employees) setEmployees(nextEmployees);
+      setPositions((items) => editingPosition
+        ? items.map((item) => item.id === editingPosition ? changedPosition : item)
+        : [changedPosition, ...items]);
+      if (renamedEmployees.length) setEmployees((items) => items.map((item) =>
+        item.position === oldPositionName ? { ...item, position: changedPosition.name } : item,
+      ));
       setEditingPosition(null);
       setPositionDraft(emptyPosition);
       setCrudModal(null);
@@ -1250,6 +1235,7 @@ export function AttendanceApp({
 
   function closeCrudModal() {
     setCrudModal(null);
+    setUiError("");
     setOutletLocationNote("");
     setOutletLocationTone("info");
     setOutletLocationQuery("");
@@ -1455,11 +1441,11 @@ export function AttendanceApp({
     if (!crudModal || crudModal.type !== "delete") return;
     try {
       if (crudModal.entity === "employee") {
-        const nextEmployees = employees.map((item) =>
-          item.id === crudModal.id ? { ...item, status: "Nonaktif" as const } : item,
-        );
-        await pushAdminMasterToApi({ employees: nextEmployees });
-        setEmployees(nextEmployees);
+        const employee = employees.find((item) => item.id === crudModal.id);
+        if (!employee) return;
+        const updated = { ...employee, status: "Nonaktif" as const };
+        await pushAdminMasterToApi({ employees: [updated] });
+        setEmployees((items) => items.map((item) => item.id === updated.id ? updated : item));
       }
       if (crudModal.entity === "outlet") {
         const nextOutlets = outlets.map((item) =>
@@ -1479,11 +1465,11 @@ export function AttendanceApp({
         setRegions(nextRegions);
       }
       if (crudModal.entity === "position") {
-        const nextPositions = positions.map((item) =>
-          item.id === crudModal.id ? { ...item, status: "Nonaktif" as const } : item,
-        );
-        await pushAdminMasterToApi({ positions: nextPositions });
-        setPositions(nextPositions);
+        const position = positions.find((item) => item.id === crudModal.id);
+        if (!position) return;
+        const updated = { ...position, status: "Nonaktif" as const };
+        await pushAdminMasterToApi({ positions: [updated] });
+        setPositions((items) => items.map((item) => item.id === updated.id ? updated : item));
       }
       if (crudModal.entity === "admin") {
         const nextAdmins = admins.map((item) =>
@@ -1632,11 +1618,13 @@ export function AttendanceApp({
         {visibleTab === "laporan" ? (
           <AttendanceReport
             activeOutlets={activeOutlets}
-            attendance={visibleAttendance}
-            employees={activeEmployees}
+            attendance={attendance}
+            attendanceLoading={Boolean(reportAttendanceQuery && !currentReport)}
+            attendanceError={currentReport?.error}
+            employees={employees}
             initialDate={initialDates.utc}
             onEditAttendanceDay={openAttendanceEditModal}
-            outlets={activeOutlets}
+            outlets={outlets}
             reportEmployeeDetailId={reportEmployeeDetailId}
             reportOutletId={activeReportOutletId}
             reportSalaryPeriodStartKey={reportSalaryPeriodStartKey}
@@ -1653,11 +1641,14 @@ export function AttendanceApp({
           <section className="content-grid">
             <DataPanel
               actions={
-                <button className="secondary-button" onClick={() => openEmployeeModal()} type="button">
-                  <UiIcon name="plus" size={16} />Tambah karyawan
-                </button>
+                <div className="master-list-actions">
+                  <MasterStatusFilter label="Status karyawan" value={employeeStatusView} onChange={setEmployeeStatusView} currentLabel="Aktif / Cuti" inactiveCount={inactiveEmployeeCount} />
+                  <button className="secondary-button" onClick={() => openEmployeeModal()} type="button">
+                    <UiIcon name="plus" size={16} />Tambah karyawan
+                  </button>
+                </div>
               }
-              title={`${activeEmployees.length} karyawan`}
+              title={`${listedEmployees.length} karyawan`}
             >
               <div className="table-wrap">
                 <table>
@@ -1671,8 +1662,8 @@ export function AttendanceApp({
                     </tr>
                   </thead>
                   <tbody>
-                    {activeEmployees.map((employee) => {
-                      const outlet = activeOutlets.find((item) => item.id === employee.outletId);
+                    {listedEmployees.map((employee) => {
+                      const outlet = outlets.find((item) => item.id === employee.outletId);
                       return (
                         <tr key={employee.id}>
                           <td>
@@ -1687,6 +1678,8 @@ export function AttendanceApp({
                           </td>
                           <td>
                             <ActionButtons
+                              deleteDisabled={employee.status === "Nonaktif"}
+                              deleteLabel="Nonaktifkan"
                               onEdit={() => openEmployeeModal(employee)}
                               onDelete={() =>
                                 setCrudModal({
@@ -1704,6 +1697,7 @@ export function AttendanceApp({
                   </tbody>
                 </table>
               </div>
+              {listedEmployees.length === 0 && <p className="empty-state">Tidak ada karyawan dengan status ini.</p>}
             </DataPanel>
           </section>
         ) : null}
@@ -1776,11 +1770,14 @@ export function AttendanceApp({
           <section className="content-grid">
             <DataPanel
               actions={
-                <button className="secondary-button" onClick={() => openPositionModal()} type="button">
-                  <UiIcon name="plus" size={16} />Tambah posisi
-                </button>
+                <div className="master-list-actions">
+                  <MasterStatusFilter label="Status posisi" value={positionStatusView} onChange={setPositionStatusView} inactiveCount={positions.length - activePositions.length} />
+                  <button className="secondary-button" onClick={() => openPositionModal()} type="button">
+                    <UiIcon name="plus" size={16} />Tambah posisi
+                  </button>
+                </div>
               }
-              title={`${activePositions.length} posisi`}
+              title={`${listedPositions.length} posisi`}
             >
               <div className="table-wrap">
                 <table>
@@ -1793,7 +1790,7 @@ export function AttendanceApp({
                     </tr>
                   </thead>
                   <tbody>
-                    {activePositions.map((position) => {
+                    {listedPositions.map((position) => {
                       const employeeCount = employees.filter(
                         (employee) =>
                           employee.position === position.name &&
@@ -1812,7 +1809,8 @@ export function AttendanceApp({
                           </td>
                           <td>
                             <ActionButtons
-                              deleteLabel="Hapus"
+                              deleteDisabled={position.status === "Nonaktif"}
+                              deleteLabel="Nonaktifkan"
                               onEdit={() => openPositionModal(position)}
                               onDelete={() =>
                                 setCrudModal({
@@ -1830,6 +1828,7 @@ export function AttendanceApp({
                   </tbody>
                 </table>
               </div>
+              {listedPositions.length === 0 && <p className="empty-state">Tidak ada posisi dengan status ini.</p>}
             </DataPanel>
           </section>
         ) : null}
@@ -2043,6 +2042,9 @@ export function AttendanceApp({
                   setEmployeeDraft({ ...employeeDraft, outletId: event.target.value })
                 }
               >
+                {outlets.filter((outlet) => outlet.id === employeeDraft.outletId && outlet.status === "Nonaktif").map((outlet) => (
+                  <option key={outlet.id} value={outlet.id}>{outlet.name} (nonaktif)</option>
+                ))}
                 {activeOutlets.map((outlet) => (
                   <option key={outlet.id} value={outlet.id}>
                     {outlet.name}
@@ -2738,14 +2740,16 @@ export function AttendanceApp({
       ) : null}
 
       {crudModal?.type === "delete" ? (
-        <CrudModalShell title="Konfirmasi hapus data" onClose={closeCrudModal} error={uiError}>
+        <CrudModalShell title={crudModal.entity === "employee" || crudModal.entity === "position" ? "Konfirmasi nonaktifkan data" : "Konfirmasi hapus data"} onClose={closeCrudModal} error={uiError}>
           <div className="modal-confirm">
             <p>
-              Hapus <strong>{crudModal.label}</strong>? Histori absensi tetap disimpan.
+              {crudModal.entity === "employee" ? <>Nonaktifkan <strong>{crudModal.label}</strong>? Akses absensi ditutup. Riwayat absensi, pengajuan, dan payroll tetap tersimpan.</>
+                : crudModal.entity === "position" ? <>Nonaktifkan posisi <strong>{crudModal.label}</strong>? Posisi dapat diaktifkan kembali dari filter Nonaktif.</>
+                : <>Hapus <strong>{crudModal.label}</strong>? Histori absensi tetap disimpan.</>}
             </p>
             <div className="button-row">
               <button className="mini-button danger" onClick={confirmDelete} type="button">
-                Hapus
+                {crudModal.entity === "employee" || crudModal.entity === "position" ? "Nonaktifkan" : "Hapus"}
               </button>
               <button className="ghost-button" onClick={closeCrudModal} type="button">
                 Batal
@@ -2779,6 +2783,8 @@ function tabTitle(tab: string) {
 function AttendanceReport({
   activeOutlets,
   attendance,
+  attendanceLoading,
+  attendanceError,
   employees,
   initialDate,
   onEditAttendanceDay,
@@ -2794,6 +2800,8 @@ function AttendanceReport({
 }: {
   activeOutlets: Outlet[];
   attendance: AttendanceRecord[];
+  attendanceLoading: boolean;
+  attendanceError?: string;
   employees: Employee[];
   initialDate: string;
   onEditAttendanceDay: (employeeId: string, workDate: string) => void;
@@ -3079,6 +3087,7 @@ function AttendanceReport({
                 <tr>
                   <th>No</th>
                   <th>Nama Karyawan</th>
+                  <th>Status</th>
                   <th>Aksi</th>
                 </tr>
               </thead>
@@ -3090,6 +3099,7 @@ function AttendanceReport({
                       <strong>{employee.name}</strong>
                       <small>{employee.code} | {employee.position}</small>
                     </td>
+                    <td><span className={`badge ${statusTone(employee.status)}`}>{employee.status}</span></td>
                     <td>
                       <button
                         aria-label={`Detail absensi ${employee.name}`}
@@ -3126,7 +3136,9 @@ function AttendanceReport({
           }
           title={`Absensi ${selectedReportEmployee?.name ?? "Karyawan"} · ${salaryPeriodLabel}`}
         >
-          <div className="table-wrap">
+          {attendanceLoading && <p className="empty-state" role="status">Memuat riwayat absensi…</p>}
+          {attendanceError && <p className="form-error" role="alert">{attendanceError}</p>}
+          {!attendanceLoading && !attendanceError && <div className="table-wrap">
             <table className="report-table">
               <thead>
                 <tr>
@@ -3185,7 +3197,7 @@ function AttendanceReport({
                 ))}
               </tbody>
             </table>
-          </div>
+          </div>}
         </DataPanel>
       ) : null}
 
@@ -3315,6 +3327,18 @@ function DataPanel({
       {children}
     </section>
   );
+}
+
+function MasterStatusFilter({
+  label, value, onChange, currentLabel = "Aktif", inactiveCount,
+}: {
+  label: string; value: MasterStatusView; onChange: (value: MasterStatusView) => void; currentLabel?: string; inactiveCount: number;
+}) {
+  return <select aria-label={label} value={value} onChange={(event) => onChange(event.target.value as MasterStatusView)}>
+    <option value="current">{currentLabel}</option>
+    <option value="inactive">Nonaktif ({inactiveCount})</option>
+    <option value="all">Semua status</option>
+  </select>;
 }
 
 function CrudModalShell({

@@ -40,6 +40,12 @@ No default password or signing secret exists. Create each employee PIN through t
 - Visual changes do not populate business data. Calendar totals reflect real assignments and attendance; a period without assigned rosters remains empty.
 
 
+## Master data history
+
+- **Posisi → Nonaktif** shows existing inactive positions. Edit a position's status to reactivate the same record; its name is still reserved while inactive. Renaming a different position to that name does not merge the two.
+- **Karyawan → Nonaktif** shows deactivated employees. Deactivation revokes employee sessions without deleting the employee record, their code, or their attendance, requests, and payroll history. Edit the same record to reactivate it, rather than creating a duplicate.
+- **Laporan Absensi → Karyawan → Detail** includes inactive employees and loads the selected reporting period. Locked payroll slips stay unchanged. Attendance photos follow the separate evidence retention policy.
+
 ## Retail operations
 
 - **Dashboard** surfaces incomplete attendance after shift end, pending leave/permission/sick requests, and ended payroll previews awaiting review. Each action opens its operational page. The attendance snapshot compares accepted check-ins with dated rosters, distinguishes upcoming shifts from overdue arrivals, and ranks active outlets by issues. Dates follow each outlet's timezone. Review payroll deductions in **Lembur & Payroll**, not on the attendance dashboard.

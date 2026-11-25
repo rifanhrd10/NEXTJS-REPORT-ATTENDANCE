@@ -116,6 +116,12 @@ export async function POST(request: Request) {
         id,
       );
     }
+    if (error instanceof Error && error.message.includes("UNIQUE constraint failed: positions.name")) {
+      return handleApiError(
+        new ApiProblem(409, "POSITION_NAME_TAKEN", "Nama posisi sudah dipakai. Jika posisinya nonaktif, buka filter Nonaktif di daftar Posisi untuk mengaktifkannya kembali.", { field: "name" }),
+        id,
+      );
+    }
     if (error instanceof Error && error.message.includes("UNIQUE constraint failed:")) {
       return handleApiError(
         new ApiProblem(409, "DUPLICATE_MASTER_FIELD", "Kode, email, atau nama master sudah digunakan."),

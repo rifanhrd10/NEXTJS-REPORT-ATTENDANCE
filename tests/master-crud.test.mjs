@@ -49,11 +49,23 @@ test("master data CRUD preserves values, credentials, and access boundaries", as
     const master = await read();
     assert.equal(master.positions.find(r => r.id === position.id).name, position.name);
     assert.equal(master.employees.find(r => r.id === h.employees[0].id).position, position.name);
+    const inactive = { id: "crud-position-inactive", name: "Kasir", status: "Nonaktif" };
+    await save({ positions: [inactive] });
+    const conflict = await h.api("/api/master", { cookie: h.adminCookie, body: {
+      positions: [{ ...position, name: inactive.name }],
+      employees: [{ ...h.employees[0], position: inactive.name }],
+    } }, 409);
+    assert.equal(conflict.code, "POSITION_NAME_TAKEN");
+    const unchanged = await read();
+    assert.equal(unchanged.positions.find(r => r.id === position.id).name, position.name);
+    assert.equal(unchanged.employees.find(r => r.id === h.employees[0].id).position, position.name);
+    await save({ positions: [{ ...inactive, status: "Aktif" }] });
+    assert.deepEqual((await read()).positions.filter(r => r.name === inactive.name), [{ ...inactive, status: "Aktif" }]);
     await save({ positions: [{ ...position, status: "Nonaktif" }] });
     assert.equal((await read()).positions.find(r => r.id === position.id).status, "Nonaktif");
   });
 
-  await t.test("employee create, edit, PIN reset and deactivate revoke sessions", async () => {
+  await t.test("employee deactivation revokes sessions without losing attendance or locked payroll", async () => {
     const employee = { ...h.employees[0], id: "crud-employee-extra", code: "8199", name: "Extra employee" };
     await save({ employees: [employee], employeePins: [{ employeeId: employee.id, pin: "819973" }] });
     async function employeeLogin(pin, expected = 200) {
@@ -72,10 +84,31 @@ test("master data CRUD preserves values, credentials, and access boundaries", as
     await h.api("/api/v1/mobile/me", { headers: { authorization: `Bearer ${first.accessToken}` } }, 401);
     await employeeLogin("819973", 401);
     const second = await employeeLogin("947361");
+    const workDate = "2020-02-01";
+    await h.api("/api/operations/roster", { cookie: h.adminCookie, body: {
+      action: "assignment.save", employeeId: employee.id, outletId: employee.outletId,
+      workDate, shiftKey: "shift1", kind: "work", start: "08:00", end: "16:00", reason: "Historical attendance fixture",
+    } });
+    const insert = h.db.prepare("INSERT INTO attendance_records (id,employee_id,outlet_id,shift_key,type,time,work_date) VALUES (?,?,?,?,?,?,?)");
+    insert.run("offboard-checkin", employee.id, employee.outletId, "shift1", "Masuk", `${workDate}T01:00:00Z`, workDate);
+    insert.run("offboard-checkout", employee.id, employee.outletId, "shift1", "Pulang", `${workDate}T09:00:00Z`, workDate);
+    const { preview } = await h.api("/api/operations/payroll", { cookie: h.adminCookie, body: {
+      action: "create-preview", outletId: employee.outletId, dateFrom: workDate, dateTo: workDate,
+    } }, 201);
+    const periodId = preview.period.id;
+    await h.api("/api/operations/payroll", { cookie: h.adminCookie, body: { action: "lock", periodId } });
+    const readSlip = async () => (await h.api(`/api/operations/payroll?from=${workDate}&to=${workDate}&periodId=${periodId}`, { cookie: h.adminCookie })).slips[0];
+    const originalSlip = await readSlip();
+    assert.equal(originalSlip.employeeId, employee.id);
     await save({ employees: [{ ...employee, status: "Nonaktif" }] });
     assert.equal((await read()).employees.find(r => r.id === employee.id).status, "Nonaktif");
     await h.api("/api/v1/mobile/me", { headers: { authorization: `Bearer ${second.accessToken}` } }, 401);
     await employeeLogin("947361", 401);
+    const history = await h.api(`/api/attendance?employeeId=${employee.id}&from=${workDate}&to=${workDate}`, { cookie: h.adminCookie });
+    assert.deepEqual(history.records.map(record => record.id).sort(), ["offboard-checkin", "offboard-checkout"]);
+    assert.deepEqual(await readSlip(), originalSlip);
+    await save({ employees: [employee] });
+    await employeeLogin("947361");
   });
 
   await t.test("admin create, username edit, password reset and deactivate", async () => {

@@ -7,12 +7,15 @@ import {
   getOvertimeEntryById,
   decideOvertimeRequest,
   listOvertimeEntries,
+  listAttendanceDeductionPolicies,
   listPayrollPeriods,
   listPayrollRates,
   listPayrollSlips,
   lockPayrollPeriod,
   previewPayrollPeriod,
+  saveAttendanceDeductionPolicy,
 } from "../../../../db/payroll-store";
+import { deductionRules, type DeductionRates } from "../../../operations/attendance-deductions";
 import { requireAdmin } from "../../_lib/admin-auth";
 import { ApiProblem, apiJson, handleApiError, readJsonBody, requestId, requireSameOrigin } from "../../_lib/http";
 import { dateKeyField, enumField, numberField, stringField, timeField } from "../../_lib/validation";
@@ -39,6 +42,12 @@ async function requireEmployeeScope(admin: AdminPrincipal, employeeId: string) {
   return employee;
 }
 
+function deductionInteger(body: Record<string, unknown>, key: string, min: number, max: number) {
+  const value = numberField(body, key, { min, max });
+  if (!Number.isInteger(value)) throw new ApiProblem(422, "INVALID_FIELD", `${key} harus berupa bilangan bulat.`, { field: key });
+  return value;
+}
+
 export async function GET(request: Request) {
   const id = requestId(request);
   try {
@@ -53,17 +62,18 @@ export async function GET(request: Request) {
     let selectedPeriod = periodId ? periods.find((period) => period.id === periodId) : undefined;
     if (periodId && !selectedPeriod) selectedPeriod = (await listPayrollPeriods({ outletIds })).find((period) => period.id === periodId);
     if (periodId && !selectedPeriod) throw new ApiProblem(404, "PAYROLL_PERIOD_NOT_FOUND", "Periode payroll tidak ditemukan dalam scope admin.");
-    const [overtime, rates, slips, preview] = await Promise.all([
+    const [overtime, rates, slips, preview, deductionPolicies] = await Promise.all([
       listOvertimeEntries({ from, to, outletIds }),
       listPayrollRates(),
       selectedPeriod?.status === "locked" ? listPayrollSlips({ periodId, outletIds }) : Promise.resolve([]),
       selectedPeriod?.status === "preview" ? previewPayrollPeriod(selectedPeriod.id) : Promise.resolve(null),
+      listAttendanceDeductionPolicies(outletIds),
     ]);
     const employees = master.employees
       .filter((employee) => !outletIds || outletIds.includes(employee.outletId))
       .map(({ id: employeeId, code, name, outletId, position, status }) => ({ employeeId, code, name, outletId, position, status }));
     const scopedEmployeeIds = new Set(employees.map((employee) => employee.employeeId));
-    return apiJson({ ok: true, from, to, periods, overtime, rates: rates.filter((rate) => scopedEmployeeIds.has(rate.employeeId)), slips, employees, outlets: master.outlets.filter((outlet) => !outletIds || outletIds.includes(outlet.id)), ...(preview ? { preview } : {}) }, { requestId: id });
+    return apiJson({ ok: true, from, to, periods, overtime, rates: rates.filter((rate) => scopedEmployeeIds.has(rate.employeeId)), slips, employees, outlets: master.outlets.filter((outlet) => !outletIds || outletIds.includes(outlet.id)), deductionPolicies, canEditDeductions: admin.role === "Super Admin" || admin.role === "HR Admin", ...(preview ? { preview } : {}) }, { requestId: id });
   } catch (error) { return handleApiError(error, id); }
 }
 
@@ -73,7 +83,20 @@ export async function POST(request: Request) {
     requireSameOrigin(request);
     const admin = await requireAdmin(request, ["Super Admin", "HR Admin", "Outlet Manager"]);
     const body = await readJsonBody(request, 64 * 1024);
-    const action = enumField(body, "action", ["create-rate", "create-preview", "refresh-preview", "lock", "decide-overtime", "add-adjustment"] as const);
+    const action = enumField(body, "action", ["create-rate", "create-preview", "refresh-preview", "lock", "decide-overtime", "add-adjustment", "save-deduction-policy"] as const);
+    if (action === "save-deduction-policy") {
+      if (admin.role === "Outlet Manager") throw new ApiProblem(403, "FORBIDDEN", "Manager outlet tidak dapat mengatur potongan presensi.");
+      const outletId = stringField(body, "outletId", { min: 1, max: 128 });
+      const effectiveFrom = dateKeyField(stringField(body, "effectiveFrom"), "effectiveFrom");
+      const monthlyBaseSalary = deductionInteger(body, "monthlyBaseSalary", 1, 1_000_000_000);
+      if (!body.basisPoints || typeof body.basisPoints !== "object" || Array.isArray(body.basisPoints)) {
+        throw new ApiProblem(422, "INVALID_FIELD", "Isi persentase untuk semua jenis potongan.");
+      }
+      const rates = body.basisPoints as Record<string, unknown>;
+      const basisPoints = Object.fromEntries(deductionRules.map(({ key }) => [key, deductionInteger(rates, key, 0, 10_000)])) as DeductionRates;
+      await saveAttendanceDeductionPolicy({ outletId, effectiveFrom, monthlyBaseSalary, basisPoints }, { id: admin.id, type: "admin", role: admin.role }, id);
+      return apiJson({ ok: true }, { requestId: id });
+    }
     if (action === "create-rate") {
       if (admin.role === "Outlet Manager") throw new ApiProblem(403, "FORBIDDEN", "Manager outlet tidak dapat mengatur tarif payroll.");
       const employeeId = stringField(body, "employeeId", { min: 1, max: 128 });

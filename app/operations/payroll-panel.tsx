@@ -2,6 +2,7 @@
 
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { UiIcon } from "../ui-icon";
+import { deductionAmount, deductionRules, type AttendanceDeductionPolicy, type DeductionRates } from "./attendance-deductions";
 import "./payroll-panel.css";
 
 type Employee = { employeeId: string; code: string; name: string; outletId: string; position: string; status: string };
@@ -9,15 +10,15 @@ type Outlet = { id: string; name: string };
 type Rate = { id: string; employeeId: string; regularDailyRate: number | null; overtimeHourlyRate: number; lateGraceMinutes: number; lateDeduction: number; forfeitAfterMinutes: number | null; currency: string; effectiveFrom: string; effectiveTo: string | null };
 type Overtime = { id: string; employeeId: string; employeeName: string; outletId: string; workDate: string; requestedStart: string; requestedEnd: string; approvedStart: string | null; approvedEnd: string | null; reason: string; status: string; approvedMinutes: number; actualMinutes: number; payableMinutes: number };
 type Period = { id: string; outletId: string; outletName: string; dateFrom: string; dateTo: string; status: "preview" | "locked"; employeeCount: number; regularAmount: number; overtimeAmount: number; deductionsAmount: number; originalNetAmount: number; adjustmentTotal: number; finalNetAmount: number };
-type DayItem = { workDate: string; rosterStart: string | null; rosterEnd: string | null; absenceKind: string | null; absencePaid: boolean; actualRegularMinutes: number; payableRegularMinutes: number; approvedOvertimeMinutes: number; actualOvertimeMinutes: number; payableOvertimeMinutes: number; breakMinutes: number; regularAmount: number; overtimeAmount: number; deductionsAmount: number };
+type DayItem = { workDate: string; rosterStart: string | null; rosterEnd: string | null; absenceKind: string | null; absencePaid: boolean; actualRegularMinutes: number; payableRegularMinutes: number; approvedOvertimeMinutes: number; actualOvertimeMinutes: number; payableOvertimeMinutes: number; breakMinutes: number; regularAmount: number; overtimeAmount: number; deductionsAmount: number; deductionReason: string | null };
 type Slip = { id: string; employeeId: string; originalNetAmount: number; adjustmentTotal: number; finalNetAmount: number; snapshot: { employee: { code: string; name: string; position: string }; currency: string; items: DayItem[]; totals: { regularAmount: number; overtimeAmount: number; deductionsAmount: number; approvedOvertimeMinutes: number; actualOvertimeMinutes: number; payableOvertimeMinutes: number } }; adjustments: Array<{ id: string; amount: number; reason: string; createdAt: string }> };
 type Preview = { period: Period; slips: Array<Omit<Slip, "adjustments" | "adjustmentTotal" | "finalNetAmount">>; missingRateEmployees: Array<{ id: string; code: string; name: string }> };
-type AdminData = { employees: Employee[]; outlets: Outlet[]; rates: Rate[]; overtime: Overtime[]; periods: Period[]; slips: Slip[] };
+type AdminData = { employees: Employee[]; outlets: Outlet[]; rates: Rate[]; overtime: Overtime[]; periods: Period[]; slips: Slip[]; deductionPolicies: AttendanceDeductionPolicy[]; canEditDeductions: boolean };
 type EmployeeData = { slips: Slip[]; overtime: Overtime[]; breaks: Array<{ id: string; workDate: string; startedAt: string; endedAt: string | null }>; openBreak: { id: string; workDate: string; startedAt: string } | null };
 
 const today = new Date().toISOString().slice(0, 10);
 const monthStart = `${today.slice(0, 7)}-01`;
-const emptyAdmin: AdminData = { employees: [], outlets: [], rates: [], overtime: [], periods: [], slips: [] };
+const emptyAdmin: AdminData = { employees: [], outlets: [], rates: [], overtime: [], periods: [], slips: [], deductionPolicies: [], canEditDeductions: false };
 
 function formatMoney(value: number, currency = "IDR") {
   return new Intl.NumberFormat("id-ID", { style: "currency", currency, maximumFractionDigits: 0 }).format(value);
@@ -27,6 +28,87 @@ async function json(response: Response) {
   const payload = await response.json() as Record<string, unknown>;
   if (!response.ok) throw new Error(String(payload.error ?? "Permintaan gagal."));
   return payload;
+}
+
+function DeductionPolicyForm({ outletId, policies, today, busy, onSave }: {
+  outletId: string; policies: AttendanceDeductionPolicy[]; today: string; busy: boolean;
+  onSave: (policy: AttendanceDeductionPolicy) => Promise<void>;
+}) {
+  const [version, setVersion] = useState(policies[0]?.effectiveFrom ?? "");
+  const [effectiveFrom, setEffectiveFrom] = useState(version || today);
+  const [baseSalary, setBaseSalary] = useState(String(policies[0]?.monthlyBaseSalary ?? 1_800_000));
+  const [percentages, setPercentages] = useState(() => deductionRules.map(({ key, basisPoints }) => String((policies[0]?.basisPoints[key] ?? basisPoints) / 100)));
+  const [saved, setSaved] = useState("");
+  const duplicateDate = !version && policies.some((policy) => policy.effectiveFrom === effectiveFrom);
+
+  function selectVersion(date: string) {
+    const policy = policies.find((entry) => entry.effectiveFrom === date) ?? policies[0];
+    setVersion(date);
+    setEffectiveFrom(date || today);
+    setBaseSalary(String(policy?.monthlyBaseSalary ?? 1_800_000));
+    setPercentages(deductionRules.map(({ key, basisPoints }) => String((policy?.basisPoints[key] ?? basisPoints) / 100)));
+    setSaved("");
+  }
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (duplicateDate) return;
+    setSaved("");
+    const basisPoints = Object.fromEntries(deductionRules.map(({ key }, index) => [key, Math.round(Number(percentages[index]) * 100)])) as DeductionRates;
+    try {
+      await onSave({ outletId, effectiveFrom, monthlyBaseSalary: Number(baseSalary), basisPoints });
+      setVersion(effectiveFrom);
+      setSaved(`Aturan potongan mulai ${effectiveFrom} disimpan.`);
+    } catch { /* The panel shows the API error. */ }
+  }
+
+  return <form className="payroll-deduction-form" onSubmit={submit} onChange={() => setSaved("")}>
+    <div className="payroll-three">
+      <label>Versi aturan<select value={version} onChange={(event) => selectVersion(event.target.value)} disabled={busy}>
+        <option value="">Aturan baru</option>
+        {policies.map((policy) => <option key={policy.effectiveFrom} value={policy.effectiveFrom}>Mulai {policy.effectiveFrom}</option>)}
+      </select></label>
+      <label>Tanggal mulai berlaku<input type="date" value={effectiveFrom} onChange={(event) => setEffectiveFrom(event.target.value)} required disabled={busy || Boolean(version)}/></label>
+      <label>Gapok bulanan acuan (Rp)<input type="number" min="1" max="1000000000" step="1" value={baseSalary} onChange={(event) => setBaseSalary(event.target.value)} required disabled={busy}/></label>
+    </div>
+    <div className="payroll-table-wrap payroll-deduction-table">
+      <table>
+        <thead><tr><th scope="col">Jenis potongan</th><th scope="col">Persentase (%)</th><th scope="col">Nominal</th></tr></thead>
+        <tbody>{deductionRules.map(({ key, label }, index) => <tr key={key}>
+          <th scope="row">{label}</th>
+          <td><input aria-label={`${label} (%)`} type="number" min="0" max="100" step="0.01" value={percentages[index]}
+            onChange={(event) => {
+              const value = event.target.value;
+              setPercentages((rates) => rates.map((rate, i) => i === index ? value : rate));
+            }} required disabled={busy}/></td>
+          <td>{baseSalary && percentages[index] ? formatMoney(deductionAmount(Number(baseSalary), Math.round(Number(percentages[index]) * 100))) : "—"}</td>
+        </tr>)}</tbody>
+      </table>
+    </div>
+    {duplicateDate && <p className="form-error" role="alert">Tanggal ini sudah punya aturan. Pilih versinya untuk mengedit.</p>}
+    <button className="primary-button" disabled={busy || duplicateDate}>Simpan aturan potongan</button>
+    {saved && <p className="payroll-help" role="status">{saved}</p>}
+  </form>;
+}
+
+function DeductionPolicyCard({ data, today, busy, onSave }: {
+  data: AdminData; today: string; busy: boolean; onSave: (policy: AttendanceDeductionPolicy) => Promise<void>;
+}) {
+  const [outlet, setOutlet] = useState("");
+  const outletId = data.outlets.some(({ id }) => id === outlet) ? outlet : data.outlets[0]?.id;
+  return <section className="payroll-card" aria-labelledby="attendance-deduction-title">
+    <div className="payroll-heading"><div>
+      <h4 id="attendance-deduction-title">Potongan presensi</h4>
+      <p>Nominal = persentase × gapok acuan. Isi 0% untuk menonaktifkan satu jenis potongan.</p>
+      <p>Aturan berlaku per outlet mulai tanggal yang dipilih. Slip terkunci dan tarif gaji harian tidak berubah.</p>
+    </div></div>
+    {outletId ? <>
+      <label>Outlet untuk potongan<select value={outletId} onChange={(event) => setOutlet(event.target.value)} disabled={busy}>
+        {data.outlets.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
+      </select></label>
+      <DeductionPolicyForm key={outletId} outletId={outletId} policies={data.deductionPolicies.filter((policy) => policy.outletId === outletId)} today={today} busy={busy} onSave={onSave}/>
+    </> : <p className="payroll-state">Tambahkan outlet sebelum mengatur potongan.</p>}
+  </section>;
 }
 
 export function PayrollAdminPanel({ today }: { today: string }) {
@@ -83,8 +165,33 @@ export function PayrollAdminPanel({ today }: { today: string }) {
     <div className="section-toolbar"><div className="payroll-filter"><label>Dari<input type="date" value={from} onChange={(event) => setFrom(event.target.value)} aria-label="Dari tanggal"/></label><label>Sampai<input type="date" value={to} onChange={(event) => setTo(event.target.value)} aria-label="Sampai tanggal"/></label><button type="button" className="secondary-button payroll-icon-button" onClick={() => void load()} disabled={loading}><UiIcon name="refresh" size={16}/>Perbarui</button></div></div>
     {error && <p className="form-error" role="alert">{error}</p>}{loading && <p className="payroll-state" role="status">Memuat payroll…</p>}
     <div className="payroll-metrics" aria-label="Ringkasan payroll"><article><span><UiIcon name="settings" size={18}/></span><div><small>Tarif dikonfigurasi</small><strong>{latestRate.size}<b>/{data.employees.length}</b></strong></div></article><article><span><UiIcon name="clock" size={18}/></span><div><small>Lembur menunggu</small><strong>{data.overtime.filter((item)=>item.status==="pending").length}</strong></div></article><article><span><UiIcon name="shield" size={18}/></span><div><small>Periode terkunci</small><strong>{data.periods.filter((item)=>item.status==="locked").length}</strong></div></article></div>
+    {data.canEditDeductions && <DeductionPolicyCard data={data} today={today} busy={busy} onSave={async (policy) => {
+      await mutate({ action: "save-deduction-policy", ...policy });
+      await load();
+    }}/>}
     <div className="payroll-grid">
-      <form className="payroll-card" onSubmit={submitRate}><h4>Tarif dan kebijakan</h4><details className="payroll-help"><summary>Petunjuk tarif</summary><p>Gaji reguler mengikuti tarif harian wilayah kecuali nilai khusus diisi. Tarif lembur wajib diisi. Kosongkan batas gugur untuk menonaktifkannya.</p></details><label>Karyawan<select required value={rateForm.employeeId} onChange={(event) => setRateForm({ ...rateForm, employeeId: event.target.value })}><option value="">Pilih karyawan</option>{data.employees.map((employee) => <option key={employee.employeeId} value={employee.employeeId}>{employee.code} — {employee.name}</option>)}</select></label><div className="payroll-two"><label>Gaji harian khusus (opsional)<input min="0" type="number" value={rateForm.regularDailyRate} onChange={(event) => setRateForm({ ...rateForm, regularDailyRate: event.target.value })}/></label><label>Tarif lembur/jam<input required min="0" type="number" value={rateForm.overtimeHourlyRate} onChange={(event) => setRateForm({ ...rateForm, overtimeHourlyRate: event.target.value })}/></label></div><div className="payroll-three"><label>Toleransi terlambat (menit)<input required min="0" type="number" value={rateForm.lateGraceMinutes} onChange={(event) => setRateForm({ ...rateForm, lateGraceMinutes: event.target.value })}/></label><label>Potongan terlambat<input required min="0" type="number" value={rateForm.lateDeduction} onChange={(event) => setRateForm({ ...rateForm, lateDeduction: event.target.value })}/></label><label>Gugur setelah menit (opsional)<input min="0" type="number" value={rateForm.forfeitAfterMinutes} onChange={(event) => setRateForm({ ...rateForm, forfeitAfterMinutes: event.target.value })}/></label></div><div className="payroll-two"><label>Mulai berlaku<input required type="date" value={rateForm.effectiveFrom} onChange={(event) => setRateForm({ ...rateForm, effectiveFrom: event.target.value })}/></label><label>Akhir (opsional)<input type="date" value={rateForm.effectiveTo} onChange={(event) => setRateForm({ ...rateForm, effectiveTo: event.target.value })}/></label></div><button className="primary-button" disabled={busy}>Simpan tarif</button></form>
+      <form className="payroll-card" onSubmit={submitRate}>
+        <h4>Tarif harian dan lembur</h4>
+        <label>Karyawan<select required value={rateForm.employeeId} onChange={(event) => setRateForm({ ...rateForm, employeeId: event.target.value })}><option value="">Pilih karyawan</option>{data.employees.map((employee) => <option key={employee.employeeId} value={employee.employeeId}>{employee.code} — {employee.name}</option>)}</select></label>
+        <div className="payroll-two">
+          <label>Gaji harian khusus (opsional)<input min="0" type="number" value={rateForm.regularDailyRate} onChange={(event) => setRateForm({ ...rateForm, regularDailyRate: event.target.value })}/><small>Jika kosong, gunakan tarif harian wilayah.</small></label>
+          <label>Tarif lembur/jam<input required min="0" type="number" value={rateForm.overtimeHourlyRate} onChange={(event) => setRateForm({ ...rateForm, overtimeHourlyRate: event.target.value })}/></label>
+        </div>
+        <details className="payroll-help">
+          <summary>Potongan terlambat lama</summary>
+          <p>Hanya berlaku pada tanggal yang belum memiliki aturan potongan presensi outlet. Kosongkan batas gugur untuk menonaktifkannya.</p>
+          <div className="payroll-three">
+            <label>Toleransi terlambat (menit)<input required min="0" type="number" value={rateForm.lateGraceMinutes} onChange={(event) => setRateForm({ ...rateForm, lateGraceMinutes: event.target.value })}/></label>
+            <label>Potongan terlambat (Rp)<input required min="0" type="number" value={rateForm.lateDeduction} onChange={(event) => setRateForm({ ...rateForm, lateDeduction: event.target.value })}/></label>
+            <label>Gugur setelah menit (opsional)<input min="0" type="number" value={rateForm.forfeitAfterMinutes} onChange={(event) => setRateForm({ ...rateForm, forfeitAfterMinutes: event.target.value })}/></label>
+          </div>
+        </details>
+        <div className="payroll-two">
+          <label>Mulai berlaku<input required type="date" value={rateForm.effectiveFrom} onChange={(event) => setRateForm({ ...rateForm, effectiveFrom: event.target.value })}/></label>
+          <label>Akhir (opsional)<input type="date" value={rateForm.effectiveTo} onChange={(event) => setRateForm({ ...rateForm, effectiveTo: event.target.value })}/></label>
+        </div>
+        <button className="primary-button" disabled={busy}>Simpan tarif</button>
+      </form>
       <form className="payroll-card" onSubmit={submitPreview}><h4>Pratinjau periode</h4><label>Outlet<select required value={periodForm.outletId} onChange={(event) => setPeriodForm({ ...periodForm, outletId: event.target.value })}><option value="">Pilih outlet</option>{data.outlets.map((outlet) => <option key={outlet.id} value={outlet.id}>{outlet.name}</option>)}</select></label><div className="payroll-two"><label>Dari<input required type="date" value={periodForm.dateFrom} onChange={(event) => setPeriodForm({ ...periodForm, dateFrom: event.target.value })}/></label><label>Sampai<input required type="date" value={periodForm.dateTo} onChange={(event) => setPeriodForm({ ...periodForm, dateTo: event.target.value })}/></label></div><button className="primary-button" disabled={busy}>Hitung pratinjau</button></form>
     </div>
     <section className="payroll-card"><h4>Tarif lembur</h4><div className="payroll-chips">{data.employees.map((employee) => <span className={latestRate.has(employee.employeeId) ? "payroll-chip good" : "payroll-chip warning"} key={employee.employeeId}>{employee.name}: {latestRate.has(employee.employeeId) ? `${formatMoney(latestRate.get(employee.employeeId)!.overtimeHourlyRate)}/jam${latestRate.get(employee.employeeId)!.regularDailyRate != null ? ` · gaji harian khusus ${formatMoney(latestRate.get(employee.employeeId)!.regularDailyRate!)}` : " · reguler mengikuti wilayah"}` : "lembur belum disetel"}</span>)}</div>{!data.employees.length && !loading && <p className="payroll-state">Tidak ada karyawan.</p>}</section>
@@ -98,7 +205,27 @@ export function PayrollAdminPanel({ today }: { today: string }) {
 }
 
 function SlipTable({ slips }: { slips: Slip[] }) {
-  return <div className="payroll-table-wrap"><table><thead><tr><th>Karyawan</th><th>Lembur disetujui / aktual / dibayar</th><th>Reguler</th><th>Lembur</th><th>Potongan</th><th>Neto awal</th><th>Penyesuaian</th><th>Neto akhir</th></tr></thead><tbody>{slips.map((slip) => <tr key={slip.id}><td>{slip.snapshot.employee.name}<small>{slip.snapshot.employee.code}</small></td><td>{hours(slip.snapshot.totals.approvedOvertimeMinutes)} / {hours(slip.snapshot.totals.actualOvertimeMinutes)} / {hours(slip.snapshot.totals.payableOvertimeMinutes)}</td><td>{formatMoney(slip.snapshot.totals.regularAmount, slip.snapshot.currency)}</td><td>{formatMoney(slip.snapshot.totals.overtimeAmount, slip.snapshot.currency)}</td><td>{formatMoney(slip.snapshot.totals.deductionsAmount, slip.snapshot.currency)}</td><td>{formatMoney(slip.originalNetAmount, slip.snapshot.currency)}</td><td>{formatMoney(slip.adjustmentTotal ?? 0, slip.snapshot.currency)}</td><td><strong>{formatMoney(slip.finalNetAmount ?? slip.originalNetAmount, slip.snapshot.currency)}</strong></td></tr>)}</tbody></table></div>;
+  return <div className="payroll-table-wrap"><table>
+    <thead><tr><th>Karyawan</th><th>Lembur disetujui / aktual / dibayar</th><th>Reguler</th><th>Lembur</th><th>Potongan</th><th>Neto awal</th><th>Penyesuaian</th><th>Neto akhir</th></tr></thead>
+    <tbody>{slips.map((slip) => {
+      const { employee, currency, totals, items } = slip.snapshot;
+      const deductions = items.filter((item) => item.deductionReason);
+      return <tr key={slip.id}>
+        <td>{employee.name}<small>{employee.code}</small></td>
+        <td>{hours(totals.approvedOvertimeMinutes)} / {hours(totals.actualOvertimeMinutes)} / {hours(totals.payableOvertimeMinutes)}</td>
+        <td>{formatMoney(totals.regularAmount, currency)}</td>
+        <td>{formatMoney(totals.overtimeAmount, currency)}</td>
+        <td>{formatMoney(totals.deductionsAmount, currency)}
+          {deductions.length > 0 && <details className="payroll-help"><summary>Rincian potongan</summary>
+            {deductions.map((item) => <p key={item.workDate}>{item.workDate} · {item.deductionReason} · {formatMoney(item.deductionsAmount, currency)}</p>)}
+          </details>}
+        </td>
+        <td>{formatMoney(slip.originalNetAmount, currency)}</td>
+        <td>{formatMoney(slip.adjustmentTotal ?? 0, currency)}</td>
+        <td><strong>{formatMoney(slip.finalNetAmount ?? slip.originalNetAmount, currency)}</strong></td>
+      </tr>;
+    })}</tbody>
+  </table></div>;
 }
 
 async function mobileFetch(url: string, init?: RequestInit) {

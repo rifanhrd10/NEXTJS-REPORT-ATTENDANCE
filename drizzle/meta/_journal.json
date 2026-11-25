@@ -71,6 +71,13 @@
       "when": 1795416155040,
       "tag": "0009_admin_usernames",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "6",
+      "when": 1795573748314,
+      "tag": "0010_attendance_deduction_policies",
+      "breakpoints": true
     }
   ]
 }

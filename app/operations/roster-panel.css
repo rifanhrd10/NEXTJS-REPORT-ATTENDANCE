@@ -240,6 +240,92 @@
 
 .roster-card table { min-width: 40rem; }
 .roster-card .table-action .roster-actions { justify-content: flex-end; flex-wrap: nowrap; }
+.roster-schedule-results .table-action .roster-actions {
+  display: grid;
+  grid-template-columns: auto auto;
+  gap: 4px 6px;
+}
+
+.roster-mobile-list,
+.roster-mobile-filter { display: none; }
+.roster-staffing { align-items: start; }
+
+.roster-list.roster-history li {
+  display: grid;
+  gap: 4px;
+  overflow-wrap: anywhere;
+}
+
+.roster-history p { margin: 0; }
+.roster-history li > time,
+.roster-history small { color: var(--muted); font-size: var(--ui-label-size); }
+
+@media (max-width: 720px) {
+  .roster-card .roster-desktop-table { display: none; }
+  .roster-schedule-results:has(.roster-mobile-list) { padding: 0; border: 0; background: none; }
+  .roster-mobile-list { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
+  .roster-mobile-card {
+    display: grid;
+    gap: 8px;
+    min-width: 0;
+    padding: 12px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--panel);
+    overflow-wrap: anywhere;
+  }
+  .roster-mobile-heading {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 2px 10px;
+  }
+  .roster-mobile-heading strong { min-width: 0; }
+  .roster-mobile-heading time { color: var(--muted); font-weight: 600; white-space: nowrap; font-size: var(--ui-label-size); }
+  .roster-mobile-meta { margin: 0; color: var(--muted); font-size: var(--ui-label-size); line-height: 1.45; }
+  .roster-mobile-card .badge { max-width: 100%; white-space: normal; }
+  .roster-mobile-menu { border-top: 1px solid var(--line); }
+  .roster-mobile-menu summary {
+    display: flex;
+    min-height: 44px;
+    align-items: center;
+    justify-content: space-between;
+    padding: 4px 0;
+    color: var(--primary-dark);
+    font-weight: 600;
+    font-size: var(--ui-label-size);
+    cursor: pointer;
+    list-style: none;
+  }
+  .roster-mobile-menu summary::-webkit-details-marker { display: none; }
+  .roster-mobile-menu[open] summary svg,
+  .roster-mobile-filter button[aria-expanded="true"] svg { transform: rotate(180deg); }
+  .roster-mobile-menu .roster-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); padding-top: 4px; }
+  .roster-mobile-menu button { white-space: normal; }
+  .roster-swap-status { background: var(--background); color: var(--muted); }
+  .roster-swap-status[data-status="accepted"] { background: var(--warning-soft); color: var(--warning); }
+  .roster-swap-status[data-status="approved"] { background: var(--good-soft); color: var(--good); }
+  .roster-swap-status[data-status="rejected"] { background: var(--danger-soft); color: var(--danger); }
+  .roster-swap-people { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin: 0; }
+  .roster-swap-people dt { color: var(--muted); font-size: var(--ui-label-size); }
+  .roster-swap-people dd { margin: 2px 0 0; font-weight: 600; }
+  .roster-mobile-card > .roster-actions button { flex: 1; }
+
+  .roster-mobile-filter { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .roster-mobile-filter-copy { display: grid; gap: 2px; min-width: 0; font-size: var(--ui-label-size); overflow-wrap: anywhere; }
+  .roster-mobile-filter-copy span { color: var(--muted); }
+  .roster-mobile-filter button { display: flex; align-items: center; gap: 4px; min-height: 44px; flex-shrink: 0; }
+  .roster-admin-filters[data-expanded="false"] { display: none; }
+  .roster-admin-summary { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+  .roster-admin-summary .admin-metric { grid-template-columns: auto 1fr; align-content: start; gap: 4px; min-height: 0; padding: 7px; }
+  .roster-admin-summary .admin-metric-icon { width: 22px; height: 22px; border-radius: 6px; }
+  .roster-admin-summary .admin-metric-icon svg { width: 14px; height: 14px; }
+  .roster-admin-summary .admin-metric-copy { grid-column: 1 / -1; grid-row: 2; }
+  .roster-admin-summary .admin-metric-copy strong { font-size: .6875rem; }
+  .roster-admin-summary .admin-metric > b { font-size: 1rem; }
+  .roster-list.roster-coverage li { gap: 3px; padding: 8px 10px; }
+}
 
 .roster-list,
 .roster-schedule {
@@ -335,6 +421,9 @@
 }
 
 @media (max-width: 440px) {
+  .roster-plan-palette { gap: 4px; }
+  .roster-plan-choice { padding-inline: 1px; }
+  .roster-plan-choice small { white-space: nowrap; }
   .roster-metrics article { display: grid; gap: 7px; padding: 12px; }
   .roster-metrics strong { font-size: 23px; }
   .roster-employee .roster-schedule { grid-template-columns: 1fr; }

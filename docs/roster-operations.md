@@ -16,6 +16,8 @@ Untuk jadwal yang sudah tersimpan, klik **Ubah beberapa tanggal** pada baris kar
 
 Untuk menghapus jadwal beberapa tanggal sekaligus, klik **Hapus beberapa tanggal** pada baris karyawan dan outlet yang sesuai. Pilih tanggal di kalender, cek daftar jadwal yang akan dihapus, isi alasan, lalu klik **Hapus N jadwal**. Pilihan tetap ada saat berpindah bulan; jadwal yang dilindungi tidak bisa dipilih. Setiap penghapusan tercatat di **Riwayat**.
 
+Di HP, daftar **Jadwal** dan **Pertukaran** tampil sebagai kartu. Buka **Aksi jadwal** pada kartu untuk mengubah atau menghapus jadwal. Tombol **Filter** membuka pilihan periode dan outlet yang tersedia; cakupan yang dipilih tetap terlihat saat filter ditutup. Di **Kebutuhan staf**, aturan aktif tampil sebelum cakupan. **Riwayat** menampilkan tanggal jadwal dan waktu pencatatan dalam WIB.
+
 ### `GET /api/operations/roster`
 
 Query: `from=YYYY-MM-DD`, `to=YYYY-MM-DD`, dan `outletId` opsional. Response sukses:

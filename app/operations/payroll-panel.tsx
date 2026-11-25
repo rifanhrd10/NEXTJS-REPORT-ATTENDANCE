@@ -1,7 +1,7 @@
 "use client";
 
-import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
-import type { PayrollPreview as Preview } from "../../db/payroll-store";
+import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { OvertimeEntry, PayrollPreview as Preview } from "../../db/payroll-store";
 import { UiIcon } from "../ui-icon";
 import { deductionRules, type AttendanceDeductionPolicy, type DeductionRates } from "./attendance-deductions";
 import "./payroll-panel.css";
@@ -10,7 +10,7 @@ type LegacySalaryScheme = "daily" | "monthly" | "mixed";
 type Employee = { employeeId: string; code: string; name: string; outletId: string; position: string; status: string };
 type Outlet = { id: string; name: string };
 type Rate = { id: string; employeeId: string; monthlyBaseSalary: number; payrollOutletId: string; overtimeHourlyRate: number; effectiveFrom: string; effectiveTo: string | null; createdAt: string };
-type Overtime = { id: string; employeeId: string; employeeName: string; outletId: string; workDate: string; requestedStart: string; requestedEnd: string; approvedStart: string | null; approvedEnd: string | null; reason: string; status: string; approvedMinutes: number; actualMinutes: number; payableMinutes: number };
+type Overtime = Pick<OvertimeEntry, "id" | "employeeName" | "workDate" | "requestedStart" | "requestedEnd" | "reason" | "status" | "approvedMinutes" | "actualMinutes" | "payableMinutes">;
 type Period = { id: string; outletId: string; outletName: string; dateFrom: string; dateTo: string; status: "preview" | "locked"; employeeCount: number; regularAmount: number; overtimeAmount: number; deductionsAmount: number; originalNetAmount: number; adjustmentTotal: number; finalNetAmount: number };
 type DayItem = { workDate: string; rosterStart: string | null; rosterEnd: string | null; absenceKind: string | null; absencePaid: boolean; actualRegularMinutes: number; payableRegularMinutes: number; approvedOvertimeMinutes: number; actualOvertimeMinutes: number; payableOvertimeMinutes: number; breakMinutes: number; regularAmount: number; overtimeAmount: number; deductionsAmount: number; deductionReason: string | null; monthlyBaseSalary?: number };
 type Slip = { id: string; employeeId: string; originalNetAmount: number; adjustmentTotal: number; finalNetAmount: number; snapshot: { employee: { code: string; name: string; position: string }; currency: string; salaryScheme?: LegacySalaryScheme; items: DayItem[]; totals: { regularAmount: number; overtimeAmount: number; deductionsAmount: number; approvedOvertimeMinutes: number; actualOvertimeMinutes: number; payableOvertimeMinutes: number } }; adjustments: Array<{ id: string; amount: number; reason: string; createdAt: string }> };
@@ -20,6 +20,9 @@ type EmployeeData = { slips: Slip[]; overtime: Overtime[]; breaks: Array<{ id: s
 const today = new Date().toISOString().slice(0, 10);
 const monthStart = `${today.slice(0, 7)}-01`;
 const emptyAdmin: AdminData = { employees: [], outlets: [], rates: [], overtime: [], periods: [], slips: [], deductionPolicies: [], canEditDeductions: false };
+const overtimeStatus: Record<Overtime["status"], string> = {
+  pending: "Menunggu", approved: "Disetujui", rejected: "Ditolak", cancelled: "Dibatalkan",
+};
 
 function formatMoney(value: number, currency = "IDR") {
   return new Intl.NumberFormat("id-ID", { style: "currency", currency, maximumFractionDigits: 0 }).format(value);
@@ -94,16 +97,16 @@ function DeductionPolicyCard({ data, today, busy, onSave }: {
   const [outlet, setOutlet] = useState("");
   const outletId = data.outlets.some(({ id }) => id === outlet) ? outlet : data.outlets[0]?.id;
   return <section className="payroll-card" aria-labelledby="attendance-deduction-title">
-    <div className="payroll-heading"><div>
-      <h4 id="attendance-deduction-title">Potongan presensi</h4>
-      <p>Persentase diterapkan pada gaji bulanan masing-masing karyawan. Isi 0% untuk menonaktifkan satu jenis potongan.</p>
-      <p>Aturan berlaku per outlet mulai tanggal yang dipilih. Nilai bawaan tetap digunakan sampai Anda menyimpan aturan pengganti. Slip yang sudah dikunci tidak berubah.</p>
-    </div></div>
+    <h4 id="attendance-deduction-title">Potongan presensi</h4>
     {outletId ? <>
-      <label>Outlet untuk potongan<select value={outletId} onChange={(event) => setOutlet(event.target.value)} disabled={busy}>
+      <label>Outlet<select value={outletId} onChange={(event) => setOutlet(event.target.value)} disabled={busy}>
         {data.outlets.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
       </select></label>
       <DeductionPolicyForm key={outletId} outletId={outletId} policies={data.deductionPolicies.filter((policy) => policy.outletId === outletId)} today={today} busy={busy} onSave={onSave}/>
+      <details className="payroll-help">
+        <summary>Cara hitung potongan</summary>
+        <p>Potongan dihitung dari gaji bulanan karyawan. Isi 0% jika jenis potongan tidak berlaku.</p>
+      </details>
     </> : <p className="payroll-state">Tambahkan outlet sebelum mengatur potongan.</p>}
   </section>;
 }
@@ -113,6 +116,7 @@ export function PayrollAdminPanel({ today, initialPeriodId = "" }: { today: stri
   const [from, setFrom] = useState(monthStart); const [to, setTo] = useState(today);
   const [data, setData] = useState<AdminData>(emptyAdmin); const [loading, setLoading] = useState(true); const [error, setError] = useState(""); const [busy, setBusy] = useState(false);
   const [selectedPeriod, setSelectedPeriod] = useState(initialPeriodId); const [preview, setPreview] = useState<Preview | null>(null);
+  const lockDialog = useRef<HTMLDialogElement>(null);
   const [rateForm, setRateForm] = useState({ employeeId: "", monthlyBaseSalary: "1800000", overtimeHourlyRate: "", effectiveFrom: today, effectiveTo: "", replaceOpenRate: false });
   const [periodForm, setPeriodForm] = useState({ outletId: "", dateFrom: monthStart, dateTo: today });
   const [monthlyEndForm, setMonthlyEndForm] = useState({ rateId: "", effectiveTo: today });
@@ -194,18 +198,34 @@ export function PayrollAdminPanel({ today, initialPeriodId = "" }: { today: stri
     {preview && <section className="payroll-card">
       <div className="payroll-heading">
         <div><h4>Pratinjau {preview.period.dateFrom}–{preview.period.dateTo}</h4>
-          <p>{preview.period.employeeCount} karyawan · {preview.missingRateEmployees.length > 0 ? "Neto belum tersedia" : `Neto ${formatMoney(preview.period.originalNetAmount)}`}</p>
+          {preview.missingRateEmployees.length === 0 && <p>{preview.period.employeeCount} karyawan · Neto {formatMoney(preview.period.originalNetAmount)}</p>}
         </div>
         <div>
           <button type="button" className="secondary-button" disabled={busy} onClick={() => void refreshPreview(preview.period.id)}>Hitung ulang</button>{" "}
-          <button type="button" className="primary-button" disabled={busy || preview.missingRateEmployees.length > 0 || preview.inactiveMonthlyEmployees.length > 0} onClick={() => void lockPeriod(preview.period.id)}>Kunci periode</button>
+          <button type="button" className="primary-button" disabled={busy || preview.missingRateEmployees.length > 0 || preview.inactiveMonthlyEmployees.length > 0} onClick={() => lockDialog.current?.showModal()}>Kunci periode</button>
         </div>
       </div>
-      <p className="payroll-warning">Periode yang dikunci tidak dapat dihitung ulang. Koreksi berikutnya dicatat sebagai penyesuaian.</p>
+      <dialog ref={lockDialog} className="crud-modal payroll-lock-dialog" aria-labelledby="payroll-lock-title" aria-describedby="payroll-lock-description" key={preview.period.id}>
+        <div className="modal-header"><h3 id="payroll-lock-title">Kunci periode payroll?</h3></div>
+        <form method="dialog" className="modal-confirm">
+          <p><strong>{preview.period.outletName}</strong> · {preview.period.dateFrom} – {preview.period.dateTo}</p>
+          <p id="payroll-lock-description">Slip tidak bisa dihitung ulang setelah dikunci. Koreksi dicatat sebagai penyesuaian.</p>
+          <div className="button-row">
+            <button className="ghost-button" type="submit">Batal</button>
+            <button className="primary-button" type="button" disabled={busy} onClick={() => {
+              lockDialog.current?.close();
+              void lockPeriod(preview.period.id);
+            }}>Kunci payroll</button>
+          </div>
+        </form>
+      </dialog>
       {preview.missingRateEmployees.length > 0
-        ? <p className="form-error">Gaji bulanan belum disetel: {preview.missingRateEmployees.map(({ code, name }) => `${code} ${name}`).join(", ")}. Rincian pembayaran belum dapat ditampilkan; periode tidak dapat dikunci.</p>
+        ? <details className="form-error payroll-issue">
+          <summary>Gapok belum diisi untuk {preview.missingRateEmployees.length} karyawan</summary>
+          <p>{preview.missingRateEmployees.map(({ code, name }) => `${code} ${name}`).join(", ")}</p>
+        </details>
         : <SlipTable slips={preview.slips}/>}
-      {preview.inactiveMonthlyEmployees.length > 0 && <p className="form-error">Akhiri tarif bulanan karyawan nonaktif terlebih dahulu: {preview.inactiveMonthlyEmployees.map(({ code, name }) => `${code} ${name}`).join(", ")}.</p>}
+      {preview.inactiveMonthlyEmployees.length > 0 && <p className="form-error">Isi tanggal terakhir dibayar: {preview.inactiveMonthlyEmployees.map(({ code, name }) => `${code} ${name}`).join(", ")}.</p>}
     </section>}
     <div className="payroll-metrics" aria-label="Ringkasan payroll"><article><span><UiIcon name="settings" size={18}/></span><div><small>Tarif dikonfigurasi</small><strong>{configuredEmployees.size}<b>/{data.employees.length}</b></strong></div></article><article><span><UiIcon name="clock" size={18}/></span><div><small>Lembur menunggu</small><strong>{data.overtime.filter((item)=>item.status==="pending").length}</strong></div></article><article><span><UiIcon name="shield" size={18}/></span><div><small>Periode terkunci</small><strong>{data.periods.filter((item)=>item.status==="locked").length}</strong></div></article></div>
     <div className="payroll-grid">
@@ -213,16 +233,19 @@ export function PayrollAdminPanel({ today, initialPeriodId = "" }: { today: stri
         <h4>Gaji bulanan dan lembur</h4>
         <label>Karyawan<select required value={rateForm.employeeId} onChange={(event) => setRateForm({ ...rateForm, employeeId: event.target.value })}><option value="">Pilih karyawan</option>{data.employees.map((employee) => <option key={employee.employeeId} value={employee.employeeId}>{employee.code} — {employee.name}</option>)}</select></label>
         <div className="payroll-two">
-          <label>Gaji bulanan (Rp)<input required min="1" step="1" type="number" aria-describedby="payroll-salary-help" value={rateForm.monthlyBaseSalary} onChange={(event) => setRateForm({ ...rateForm, monthlyBaseSalary: event.target.value })}/></label>
+          <label>Gaji pokok bulanan (Rp)<input required min="1" step="1" type="number" value={rateForm.monthlyBaseSalary} onChange={(event) => setRateForm({ ...rateForm, monthlyBaseSalary: event.target.value })}/></label>
           <label>Tarif lembur/jam<input required min="0" type="number" value={rateForm.overtimeHourlyRate} onChange={(event) => setRateForm({ ...rateForm, overtimeHourlyRate: event.target.value })}/></label>
         </div>
-        <p className="payroll-help" id="payroll-salary-help">Rp1.800.000 hanya nilai awal formulir. Periode kurang dari satu bulan dihitung prorata berdasarkan hari kalender.</p>
         <div className="payroll-two">
           <label>Mulai berlaku<input required type="date" value={rateForm.effectiveFrom} onChange={(event) => setRateForm({ ...rateForm, effectiveFrom: event.target.value })}/></label>
           <label>Akhir (opsional)<input type="date" value={rateForm.effectiveTo} onChange={(event) => setRateForm({ ...rateForm, effectiveTo: event.target.value })}/></label>
         </div>
-        <label className="payroll-replace-rate"><input type="checkbox" checked={rateForm.replaceOpenRate} onChange={(event) => setRateForm({ ...rateForm, replaceOpenRate: event.target.checked })}/> Akhiri tarif lama yang belum punya tanggal akhir saat tarif baru mulai.</label>
+        <label className="payroll-replace-rate"><input type="checkbox" checked={rateForm.replaceOpenRate} onChange={(event) => setRateForm({ ...rateForm, replaceOpenRate: event.target.checked })}/> Akhiri tarif lama saat tarif baru berlaku</label>
         <button className="primary-button" disabled={busy}>Simpan tarif</button>
+        <details className="payroll-help">
+          <summary>Cara hitung gaji</summary>
+          <p>Rp1.800.000 adalah nilai awal formulir. Periode sebagian bulan dihitung dari jumlah hari kalender.</p>
+        </details>
       </form>
       <form className="payroll-card" onSubmit={submitPreview}><h4>Pratinjau periode</h4><label>Outlet<select required value={periodForm.outletId} onChange={(event) => setPeriodForm({ ...periodForm, outletId: event.target.value })}><option value="">Pilih outlet</option>{data.outlets.map((outlet) => <option key={outlet.id} value={outlet.id}>{outlet.name}</option>)}</select></label><div className="payroll-two"><label>Dari<input required type="date" value={periodForm.dateFrom} onChange={(event) => setPeriodForm({ ...periodForm, dateFrom: event.target.value })}/></label><label>Sampai<input required type="date" value={periodForm.dateTo} onChange={(event) => setPeriodForm({ ...periodForm, dateTo: event.target.value })}/></label></div><button className="primary-button" disabled={busy}>Hitung pratinjau</button></form>
     </div>
@@ -232,7 +255,6 @@ export function PayrollAdminPanel({ today, initialPeriodId = "" }: { today: stri
     }}/>}
     {data.canEditDeductions && openMonthlyRates.length > 0 && <form className="payroll-card" onSubmit={endMonthlyRate}>
       <h4>Akhiri tarif bulanan</h4>
-      <p className="payroll-help">Tetapkan tanggal terakhir dibayar agar tarif terbuka, termasuk milik karyawan nonaktif, tidak terus terakumulasi.</p>
       <div className="payroll-two">
         <label>Tarif bulanan terbuka<select required value={monthlyEndForm.rateId} onChange={(event) => setMonthlyEndForm({ ...monthlyEndForm, rateId: event.target.value })}><option value="">Pilih tarif</option>{openMonthlyRates.map((rate) => {
           const employee = data.employees.find((entry) => entry.employeeId === rate.employeeId);
@@ -242,15 +264,15 @@ export function PayrollAdminPanel({ today, initialPeriodId = "" }: { today: stri
       </div>
       <button className="primary-button" disabled={busy || !openMonthlyRates.length}>Akhiri tarif</button>
     </form>}
-    <section className="payroll-card"><h4>Gaji bulanan dan lembur</h4><div className="payroll-chips">{data.employees.map((employee) => {
+    <section className="payroll-card"><h4>Tarif karyawan</h4><div className="payroll-chips">{data.employees.map((employee) => {
       const rate = currentRate.get(employee.employeeId);
       const future = nextRate.get(employee.employeeId);
       return <span className={rate ? "payroll-chip good" : "payroll-chip warning"} key={employee.employeeId}>{employee.name}: {rate ? `${formatMoney(rate.monthlyBaseSalary)} · lembur ${formatMoney(rate.overtimeHourlyRate)}/jam · berlaku ${rate.effectiveFrom}–${rate.effectiveTo ?? "seterusnya"}` : future ? `belum berlaku · ${formatMoney(future.monthlyBaseSalary)} mulai ${future.effectiveFrom}${future.effectiveTo ? `–${future.effectiveTo}` : ""}` : "gaji bulanan belum disetel"}</span>;
     })}</div>{!data.employees.length && !loading && <p className="payroll-state">Tidak ada karyawan.</p>}</section>
-    <section className="payroll-card"><div className="payroll-heading"><h4>Pengajuan lembur</h4><span className="payroll-chip warning">{data.overtime.filter((item) => item.status === "pending").length} menunggu</span></div>{!data.overtime.length ? <p className="payroll-state">Tidak ada pengajuan pada rentang ini.</p> : <div className="payroll-table-wrap"><table><thead><tr><th>Karyawan</th><th>Tanggal</th><th>Diminta</th><th>Status</th><th>Disetujui / aktual / dibayar</th><th>Aksi</th></tr></thead><tbody>{data.overtime.map((item) => <tr key={item.id}><td>{item.employeeName}<small>{item.reason}</small></td><td>{item.workDate}</td><td>{item.requestedStart}–{item.requestedEnd}</td><td>{item.status}</td><td>{hours(item.approvedMinutes)} / {hours(item.actualMinutes)} / {hours(item.payableMinutes)}</td><td>{item.status === "pending" ? <button type="button" className="secondary-button" onClick={() => setDecision({ overtimeId: item.id, approvedStart: item.requestedStart, approvedEnd: item.requestedEnd, reason: "" })}>Proses</button> : "—"}</td></tr>)}</tbody></table></div>}
+    <section className="payroll-card"><div className="payroll-heading"><h4>Pengajuan lembur</h4><span className="payroll-chip warning">{data.overtime.filter((item) => item.status === "pending").length} menunggu</span></div>{!data.overtime.length ? <p className="payroll-state">Tidak ada pengajuan pada rentang ini.</p> : <div className="payroll-table-wrap"><table><thead><tr><th>Karyawan</th><th>Tanggal</th><th>Diminta</th><th>Status</th><th>Disetujui / aktual / dibayar</th><th>Aksi</th></tr></thead><tbody>{data.overtime.map((item) => <tr key={item.id}><td>{item.employeeName}<small>{item.reason}</small></td><td>{item.workDate}</td><td>{item.requestedStart}–{item.requestedEnd}</td><td>{overtimeStatus[item.status]}</td><td>{hours(item.approvedMinutes)} / {hours(item.actualMinutes)} / {hours(item.payableMinutes)}</td><td>{item.status === "pending" ? <button type="button" className="secondary-button" onClick={() => setDecision({ overtimeId: item.id, approvedStart: item.requestedStart, approvedEnd: item.requestedEnd, reason: "" })}>Tinjau</button> : "—"}</td></tr>)}</tbody></table></div>}
       {decision.overtimeId && <div className="payroll-decision"><div className="payroll-two"><label>Mulai disetujui<input type="time" value={decision.approvedStart} onChange={(event) => setDecision({ ...decision, approvedStart: event.target.value })}/></label><label>Selesai disetujui<input type="time" value={decision.approvedEnd} onChange={(event) => setDecision({ ...decision, approvedEnd: event.target.value })}/></label></div><label>Alasan keputusan<textarea required value={decision.reason} onChange={(event) => setDecision({ ...decision, reason: event.target.value })}/></label><div><button type="button" className="primary-button" disabled={busy || decision.reason.length < 3} onClick={() => void decide("approved")}>Setujui</button> <button type="button" className="danger-button" disabled={busy || decision.reason.length < 3} onClick={() => void decide("rejected")}>Tolak</button></div></div>}
     </section>
-    <section className="payroll-card"><h4>Ringkasan periode & ekspor</h4>{!data.periods.length ? <p className="payroll-state">Belum ada periode.</p> : <div className="payroll-table-wrap"><table><thead><tr><th>Periode</th><th>Outlet</th><th>Status</th><th>Karyawan</th><th>Reguler</th><th>Lembur</th><th>Potongan</th><th>Neto akhir</th><th>Aksi</th></tr></thead><tbody>{data.periods.map((period) => <tr key={period.id}><td>{period.dateFrom}<br/>{period.dateTo}</td><td>{period.outletName}</td><td>{period.status}</td><td>{period.employeeCount}</td><td>{formatMoney(period.regularAmount)}</td><td>{formatMoney(period.overtimeAmount)}</td><td>{formatMoney(period.deductionsAmount)}</td><td>{formatMoney(period.finalNetAmount)}</td><td><button type="button" className="secondary-button" onClick={() => { setSelectedPeriod(period.id); void load(period.id); }}>{period.status === "locked" ? "Lihat slip" : "Pratinjau"}</button>{period.status === "locked" && <> <a className="payroll-link-button" href={`/api/operations/payroll/export?periodId=${encodeURIComponent(period.id)}`}>CSV</a></>}</td></tr>)}</tbody></table></div>}</section>
+    <section className="payroll-card"><h4>Periode payroll</h4>{!data.periods.length ? <p className="payroll-state">Belum ada periode.</p> : <div className="payroll-table-wrap"><table><thead><tr><th>Periode</th><th>Outlet</th><th>Status</th><th>Karyawan</th><th>Reguler</th><th>Lembur</th><th>Potongan</th><th>Neto akhir</th><th>Aksi</th></tr></thead><tbody>{data.periods.map((period) => <tr key={period.id}><td>{period.dateFrom}<br/>{period.dateTo}</td><td>{period.outletName}</td><td>{period.status === "locked" ? "Terkunci" : "Pratinjau"}</td><td>{period.employeeCount}</td><td>{formatMoney(period.regularAmount)}</td><td>{formatMoney(period.overtimeAmount)}</td><td>{formatMoney(period.deductionsAmount)}</td><td>{formatMoney(period.finalNetAmount)}</td><td><button type="button" className="secondary-button" onClick={() => { setSelectedPeriod(period.id); void load(period.id); }}>{period.status === "locked" ? "Lihat slip" : "Pratinjau"}</button>{period.status === "locked" && <> <a className="payroll-link-button" href={`/api/operations/payroll/export?periodId=${encodeURIComponent(period.id)}`}>CSV</a></>}</td></tr>)}</tbody></table></div>}</section>
     {data.slips.length > 0 && <section className="payroll-card"><h4>Slip terkunci</h4><SlipTable slips={data.slips}/><form className="payroll-adjustment" onSubmit={submitAdjustment}><h5>Penyesuaian pasca-kunci</h5><label>Slip<select required value={adjustment.slipId} onChange={(event) => setAdjustment({ ...adjustment, slipId: event.target.value })}><option value="">Pilih slip</option>{data.slips.map((slip) => <option key={slip.id} value={slip.id}>{slip.snapshot.employee.code} — {slip.snapshot.employee.name}</option>)}</select></label><div className="payroll-two"><label>Nilai bertanda<input required type="number" value={adjustment.amount} onChange={(event) => setAdjustment({ ...adjustment, amount: event.target.value })}/><small>Gunakan minus untuk pengurangan.</small></label><label>Alasan<textarea required minLength={3} value={adjustment.reason} onChange={(event) => setAdjustment({ ...adjustment, reason: event.target.value })}/></label></div><button className="primary-button" disabled={busy}>Tambahkan penyesuaian</button></form></section>}
   </section>;
 }
@@ -300,11 +322,14 @@ export function PayrollEmployeePanel() {
   useEffect(() => { void load(); }, [load]);
   async function action(body: Record<string, unknown>) { setBusy(true); setError(""); try { await json(await mobileFetch("/api/v1/mobile/payroll", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })); await load(); return true; } catch (reason) { setError(reason instanceof Error ? reason.message : "Aksi gagal."); return false; } finally { setBusy(false); } }
   async function requestOvertime(event: FormEvent) { event.preventDefault(); if (await action({ action: "request-overtime", ...form })) setForm({ workDate: today, start: "", end: "", reason: "" }); }
-  return <section className="payroll-panel payroll-employee" aria-labelledby="payroll-employee-title"><div className="section-toolbar"><h2 className="section-heading" id="payroll-employee-title">Payroll</h2><button type="button" className="secondary-button payroll-icon-button" onClick={() => void load()} disabled={loading}><UiIcon name="refresh" size={16}/>Perbarui</button></div>{error && <p className="form-error" role="alert">{error}</p>}{loading && <p className="payroll-state" role="status">Memuat payroll…</p>}
+  return <section className="payroll-panel payroll-employee" aria-labelledby="payroll-employee-title"><div className="section-toolbar"><h2 className="section-heading" id="payroll-employee-title">Gaji dan lembur</h2><button type="button" className="secondary-button payroll-icon-button" onClick={() => void load()} disabled={loading}><UiIcon name="refresh" size={16}/>Perbarui</button></div>{error && <p className="form-error" role="alert">{error}</p>}{loading && <p className="payroll-state" role="status">Memuat gaji dan lembur…</p>}
     <div className="payroll-metrics" aria-label="Ringkasan payroll saya"><article><span><UiIcon name="coffee" size={18}/></span><div><small>Istirahat</small><strong className="payroll-metric-text">{data.openBreak?"Aktif":"Tidak aktif"}</strong></div></article><article><span><UiIcon name="clock" size={18}/></span><div><small>Lembur menunggu</small><strong>{data.overtime.filter((item)=>item.status==="pending").length}</strong></div></article><article><span><UiIcon name="file" size={18}/></span><div><small>Slip terkunci</small><strong>{data.slips.length}</strong></div></article></div>
-    <section className="payroll-card"><div className="payroll-heading"><div><h4>Istirahat</h4><p>{data.openBreak ? `Dimulai ${new Date(data.openBreak.startedAt).toLocaleTimeString("id-ID")} · ${data.openBreak.workDate}` : "Tidak ada istirahat aktif."}</p></div><button type="button" className={data.openBreak ? "danger-button" : "primary-button"} disabled={busy} onClick={() => void action({ action: data.openBreak ? "end-break" : "start-break" })}>{data.openBreak ? "Akhiri istirahat" : "Mulai istirahat"}</button></div><p className="payroll-warning">Istirahat mengurangi jam yang dibayar. Akhiri istirahat sebelum check-out.</p></section>
-    <form className="payroll-card" onSubmit={requestOvertime}><h4>Ajukan lembur</h4><div className="payroll-three"><label>Tanggal roster<input required type="date" value={form.workDate} onChange={(event) => setForm({ ...form, workDate: event.target.value })}/></label><label>Mulai<input required type="time" value={form.start} onChange={(event) => setForm({ ...form, start: event.target.value })}/></label><label>Selesai<input required type="time" value={form.end} onChange={(event) => setForm({ ...form, end: event.target.value })}/></label></div><label>Alasan<textarea required minLength={3} value={form.reason} onChange={(event) => setForm({ ...form, reason: event.target.value })}/></label><button className="primary-button" disabled={busy}>Kirim pengajuan</button></form>
-    <section className="payroll-card"><h4>Riwayat lembur</h4>{!data.overtime.length ? <p className="payroll-state">Belum ada pengajuan.</p> : data.overtime.map((item) => <article className="payroll-mobile-row" key={item.id}><div><strong>{item.workDate} · {item.requestedStart}–{item.requestedEnd}</strong><p>{item.reason}</p><small>{item.status} · disetujui {hours(item.approvedMinutes)} · aktual {hours(item.actualMinutes)} · dibayar {hours(item.payableMinutes)}</small></div>{item.status === "pending" && <button type="button" className="danger-button" disabled={busy} onClick={() => void action({ action: "cancel-overtime", overtimeId: item.id })}>Batalkan</button>}</article>)}</section>
+    <section className="payroll-card"><div className="payroll-heading"><div><h4>Istirahat</h4>{data.openBreak && <p>Mulai {new Date(data.openBreak.startedAt).toLocaleTimeString("id-ID")} · {data.openBreak.workDate}</p>}</div><button type="button" className={data.openBreak ? "danger-button" : "primary-button"} disabled={busy} onClick={() => void action({ action: data.openBreak ? "end-break" : "start-break" })}>{data.openBreak ? "Akhiri istirahat" : "Mulai istirahat"}</button></div>{data.openBreak
+      ? <p className="payroll-warning">Akhiri istirahat sebelum absen pulang.</p>
+      : <details className="payroll-help"><summary>Jam istirahat</summary><p>Durasi istirahat tidak dihitung sebagai jam dibayar.</p></details>}
+    </section>
+    <form className="payroll-card" onSubmit={requestOvertime}><h4>Ajukan lembur</h4><div className="payroll-three"><label>Tanggal kerja<input required type="date" value={form.workDate} onChange={(event) => setForm({ ...form, workDate: event.target.value })}/></label><label>Mulai<input required type="time" value={form.start} onChange={(event) => setForm({ ...form, start: event.target.value })}/></label><label>Selesai<input required type="time" value={form.end} onChange={(event) => setForm({ ...form, end: event.target.value })}/></label></div><label>Alasan<textarea required minLength={3} value={form.reason} onChange={(event) => setForm({ ...form, reason: event.target.value })}/></label><button className="primary-button" disabled={busy}>Kirim pengajuan</button></form>
+    <section className="payroll-card"><h4>Riwayat lembur</h4>{!data.overtime.length ? <p className="payroll-state">Belum ada pengajuan.</p> : data.overtime.map((item) => <article className="payroll-mobile-row" key={item.id}><div><strong>{item.workDate} · {item.requestedStart}–{item.requestedEnd}</strong><p>{item.reason}</p><small>{overtimeStatus[item.status]}{item.status === "approved" && ` · disetujui ${hours(item.approvedMinutes)} · aktual ${hours(item.actualMinutes)} · dibayar ${hours(item.payableMinutes)}`}</small></div>{item.status === "pending" && <button type="button" className="danger-button" disabled={busy} onClick={() => void action({ action: "cancel-overtime", overtimeId: item.id })}>Batalkan</button>}</article>)}</section>
     <section className="payroll-card"><h4>Slip payroll terkunci</h4>{!data.slips.length ? <p className="payroll-state">Belum ada slip terkunci.</p> : data.slips.map((slip) => <article className="payroll-slip-card" key={slip.id}><div className="payroll-heading"><div><strong>{slip.snapshot.employee.name}</strong><p>Neto akhir {formatMoney(slip.finalNetAmount, slip.snapshot.currency)}</p></div><a className="payroll-link-button" target="_blank" rel="noreferrer" href={`/api/v1/mobile/payroll/slips/${encodeURIComponent(slip.id)}/print`}>Cetak slip</a></div><dl><div><dt>Reguler</dt><dd>{formatMoney(slip.snapshot.totals.regularAmount, slip.snapshot.currency)}</dd></div><div><dt>Lembur</dt><dd>{formatMoney(slip.snapshot.totals.overtimeAmount, slip.snapshot.currency)}</dd></div><div><dt>Potongan</dt><dd>{formatMoney(slip.snapshot.totals.deductionsAmount, slip.snapshot.currency)}</dd></div><div><dt>Neto awal</dt><dd>{formatMoney(slip.originalNetAmount, slip.snapshot.currency)}</dd></div><div><dt>Penyesuaian</dt><dd>{formatMoney(slip.adjustmentTotal, slip.snapshot.currency)}</dd></div></dl><details><summary>Rincian hari dan penyesuaian</summary>{slip.snapshot.items.map((item) => <p key={item.workDate}><strong>{item.workDate}</strong> · reguler aktual/dibayar {hours(item.actualRegularMinutes)}/{hours(item.payableRegularMinutes)} · lembur disetujui/aktual/dibayar {hours(item.approvedOvertimeMinutes)}/{hours(item.actualOvertimeMinutes)}/{hours(item.payableOvertimeMinutes)}{item.absenceKind ? ` · ${item.absenceKind} ${item.absencePaid ? "dibayar" : "tidak dibayar"}` : ""}</p>)}{slip.adjustments.map((entry) => <p key={entry.id}>{entry.reason}: {formatMoney(entry.amount, slip.snapshot.currency)}</p>)}</details></article>)}</section>
   </section>;
 }

@@ -112,7 +112,7 @@ export function DashboardPanel({ onNavigate }: DashboardPanelProps) {
       <section className="dashboard-panel__actions" aria-labelledby="dashboard-actions-title">
         <header className="dashboard-panel__heading">
           <div>
-            <span className="dashboard-panel__eyebrow">Ringkasan operasional</span>
+            <span className="dashboard-panel__eyebrow">Ringkasan</span>
             <h2 id="dashboard-actions-title">Perlu tindakan</h2>
             {data ? <p>{formatDate(data.date)} · {formatUpdatedAt(data.generatedAt)}</p> : null}
           </div>
@@ -125,7 +125,7 @@ export function DashboardPanel({ onNavigate }: DashboardPanelProps) {
         {loading && !data ? (
           <div className="dashboard-panel__loading" role="status">
             <UiIcon name="refresh" size={20} />
-            <div><strong>Memuat dashboard…</strong><span>Mengambil data terbaru sesuai cakupan akses Anda.</span></div>
+            <div><strong>Memuat dashboard…</strong></div>
           </div>
         ) : null}
 
@@ -168,7 +168,6 @@ export function DashboardPanel({ onNavigate }: DashboardPanelProps) {
         <>
           <section className="dashboard-panel__attendance" aria-labelledby="dashboard-attendance-title">
             <div className="dashboard-panel__attendance-main">
-              <span className="dashboard-panel__eyebrow">Status terhadap jadwal outlet</span>
               <h2 id="dashboard-attendance-title">Kehadiran hari ini</h2>
               <div className="dashboard-panel__attendance-total">
                 {data.attendance.scheduled > 0 ? <><strong>{data.attendance.checkedIn}<span> / {data.attendance.scheduled}</span></strong><p>karyawan terjadwal sudah masuk</p></>
@@ -186,7 +185,7 @@ export function DashboardPanel({ onNavigate }: DashboardPanelProps) {
 
           <section className="dashboard-panel__outlets" aria-labelledby="dashboard-outlets-title">
             <header className="dashboard-panel__section-heading">
-              <div><h2 id="dashboard-outlets-title">Kondisi outlet</h2><p>Outlet dengan isu terbanyak ditampilkan lebih dulu.</p></div>
+              <div><h2 id="dashboard-outlets-title">Kondisi outlet</h2></div>
               <span>{data.outlets.length} outlet</span>
             </header>
             {data.outlets.length === 0 ? (
@@ -208,11 +207,11 @@ export function DashboardPanel({ onNavigate }: DashboardPanelProps) {
 
           <section className="dashboard-panel__activity" aria-labelledby="dashboard-activity-title">
             <header className="dashboard-panel__section-heading">
-              <div><h2 id="dashboard-activity-title">Aktivitas hari ini</h2><p>Catatan kehadiran terbaru berdasarkan waktu outlet.</p></div>
+              <div><h2 id="dashboard-activity-title">Aktivitas hari ini</h2></div>
               <button type="button" aria-label="Buka laporan" onClick={() => onNavigate({ tab: "laporan" })}><span>Buka laporan</span><UiIcon name="arrow-right" size={16} /></button>
             </header>
             {data.activity.length === 0 ? (
-              <div className="dashboard-panel__empty"><UiIcon name="clock" size={21} /><p><strong>Belum ada aktivitas</strong><span>Aktivitas kehadiran terbaru akan muncul di sini.</span></p></div>
+              <div className="dashboard-panel__empty"><UiIcon name="clock" size={21} /><p><strong>Belum ada aktivitas hari ini</strong></p></div>
             ) : (
               <div className="dashboard-panel__activity-list">
                 {data.activity.map((item) => (

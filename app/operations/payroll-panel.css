@@ -31,6 +31,10 @@
 .payroll-help summary { cursor: pointer; color: var(--foreground); font-weight: 600; }
 .payroll-help p { margin: 8px 0 0; }
 .payroll-warning { margin: 0; padding: 10px 12px; border: 1px solid color-mix(in srgb, var(--warning) 25%, var(--line)); border-radius: 8px; background: var(--warning-soft); color: var(--foreground); font-size: var(--ui-label-size); line-height: 1.5; }
+.payroll-issue summary { cursor: pointer; font-weight: 600; }
+.payroll-issue p { margin: 6px 0 0; }
+.crud-modal.payroll-lock-dialog { position: fixed; inset: 0; margin: auto; width: min(calc(100% - 32px), 460px); padding: 0; }
+.payroll-lock-dialog::backdrop { background: rgba(14, 30, 56, .48); backdrop-filter: blur(3px); }
 .payroll-chip { display: inline-flex; align-items: center; min-height: 27px; padding: 5px 9px; border-radius: 999px; font-size: .8125rem; font-weight: 600; line-height: 1.4; }
 .payroll-chip.good { color: var(--good); background: var(--good-soft); }
 .payroll-chip.warning { color: var(--warning); background: var(--warning-soft); }

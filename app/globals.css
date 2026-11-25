@@ -91,7 +91,6 @@ button {
   padding: 56px clamp(32px, 6vw, 100px);
 }
 .login-panel > .sora-brand { margin-bottom: 20px; }
-.login-kicker { margin: 0 0 10px; color: var(--primary-dark); font-size: 11px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; }
 .login-title { margin: 0; font-size: clamp(36px, 3.5vw, 52px); font-weight: 650; letter-spacing: -.055em; line-height: 1.12; }
 .login-form { display: grid; gap: 20px; }
 .login-form input { min-height: 50px; background: #fafbfd; }
@@ -102,8 +101,7 @@ button {
   position: relative;
   display: flex;
   flex-direction: column;
-  justify-content: space-between;
-  gap: 36px;
+  justify-content: center;
   margin: 16px 16px 16px 0;
   padding: 36px clamp(28px, 4vw, 68px);
   overflow: hidden;
@@ -123,13 +121,8 @@ button {
   border-radius: 50%;
   box-shadow: 0 0 0 80px #ffffff08, 0 0 0 160px #ffffff04;
 }
-.login-aside > * { position: relative; }
-.login-product { margin: 0; color: #b7c9e6; font-size: 11px; font-weight: 600; letter-spacing: .13em; }
-.login-aside h2 { margin: 0; font-size: clamp(40px, 4.1vw, 64px); font-weight: 550; letter-spacing: -.055em; line-height: 1.12; }
-.login-aside h2 em { color: #84b8ff; font-style: normal; }
-.login-features { margin: 0; padding: 0; list-style: none; }
-.login-features li { display: flex; align-items: center; gap: 14px; padding: 14px 0; border-top: 1px solid #ffffff22; font-size: var(--ui-label-size); font-weight: 550; }
-.login-features svg { flex: none; width: 42px; height: 42px; padding: 9px; border: 1px solid #ffffff22; border-radius: 10px; background: #ffffff0a; color: #8fbdff; }
+.login-aside-title { position: relative; margin: 0; font-size: clamp(40px, 4.1vw, 64px); font-weight: 550; letter-spacing: -.055em; line-height: 1.12; }
+.login-aside-title em { color: #84b8ff; font-style: normal; }
 
 .form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
 label { display: grid; gap: 8px; color: #46546c; font-size: var(--ui-label-size); font-weight: 500; }

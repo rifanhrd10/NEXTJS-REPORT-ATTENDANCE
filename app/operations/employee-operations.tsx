@@ -9,9 +9,9 @@ import "./calendar.css";
 export function EmployeeOperations() {
   const [section, setSection] = useState<"roster" | "requests" | "payroll">("roster");
   const tabs: Array<{ icon: UiIconName; key: "roster" | "requests" | "payroll"; label: string; shortLabel: string }> = [
-    { icon: "calendar", key: "roster", label: "Jadwal & tukar shift", shortLabel: "Jadwal" },
-    { icon: "file", key: "requests", label: "Cuti & koreksi", shortLabel: "Permohonan" },
-    { icon: "wallet", key: "payroll", label: "Lembur & slip gaji", shortLabel: "Payroll" },
+    { icon: "calendar", key: "roster", label: "Jadwal dan tukar shift", shortLabel: "Jadwal" },
+    { icon: "file", key: "requests", label: "Permohonan cuti dan koreksi absensi", shortLabel: "Permohonan" },
+    { icon: "wallet", key: "payroll", label: "Gaji dan lembur", shortLabel: "Gaji" },
   ];
 
   return (

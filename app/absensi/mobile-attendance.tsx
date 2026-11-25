@@ -127,7 +127,7 @@ async function mobileApiRequest<T>(
       credentials: "include",
     });
   } catch {
-    throw new MobileApiError(0, "NETWORK_ERROR", "Jaringan tidak tersedia.");
+    throw new MobileApiError(0, "NETWORK_ERROR", "Tidak dapat terhubung. Periksa koneksi internet.");
   }
   if (response.status === 401 && allowRefresh && !path.includes("/auth/")) {
     const refresh = await fetch("/api/v1/mobile/auth/refresh", {
@@ -143,14 +143,14 @@ async function mobileApiRequest<T>(
     payload = (await response.json()) as Record<string, unknown>;
   } catch {
     if (!response.ok) {
-      throw new MobileApiError(response.status, "INVALID_RESPONSE", "Respons server tidak valid.");
+      throw new MobileApiError(response.status, "INVALID_RESPONSE", "Server tidak dapat memproses permintaan.");
     }
   }
   if (!response.ok) {
     throw new MobileApiError(
       response.status,
       typeof payload.code === "string" ? payload.code : "REQUEST_FAILED",
-      typeof payload.error === "string" ? payload.error : "Request gagal.",
+      typeof payload.error === "string" ? payload.error : "Permintaan gagal diproses.",
     );
   }
   return payload as T;
@@ -246,6 +246,39 @@ function clockLabel(value: string | undefined, timeZone: string) {
   }).format(new Date(value));
 }
 
+function dateLabel(value: string) {
+  const date = new Date(`${value}T12:00:00Z`);
+  if (Number.isNaN(date.getTime())) return value;
+  return new Intl.DateTimeFormat("id-ID", {
+    day: "numeric",
+    month: "short",
+    timeZone: "UTC",
+    year: "numeric",
+  }).format(date);
+}
+
+function phaseLabel(phase: TodayState["phase"] | undefined) {
+  if (phase === "belum_masuk") return "Belum masuk";
+  if (phase === "sudah_masuk") return "Sudah masuk";
+  if (phase === "sudah_pulang") return "Sudah pulang";
+  return "Memuat";
+}
+
+function biometricLabel(status: MobileRecord["biometricStatus"]) {
+  if (status === "verified") return "Terverifikasi";
+  if (status === "rejected") return "Gagal diverifikasi";
+  return "Sedang diverifikasi";
+}
+
+function locationErrorMessage(error: unknown) {
+  if (error && typeof error === "object" && "code" in error) {
+    if (error.code === 1) return "Akses lokasi ditolak. Izinkan lokasi dari pengaturan situs.";
+    if (error.code === 2) return "Lokasi tidak ditemukan. Aktifkan GPS lalu coba lagi.";
+    if (error.code === 3) return "Pencarian lokasi terlalu lama. Coba lagi di area terbuka.";
+  }
+  return error instanceof Error ? error.message : "Lokasi tidak dapat diambil.";
+}
+
 
 function getCurrentPosition() {
   return new Promise<GeolocationPosition>((resolve, reject) => {
@@ -276,7 +309,7 @@ function FooterNavigation({
   ] as const;
 
   return (
-    <nav className="mobile-footer-nav" aria-label="Navigasi absensi">
+    <nav className="mobile-footer-nav" aria-label="Navigasi utama">
       {items.map((item) => (
         <button
           aria-current={active === item.step ? "page" : undefined}
@@ -364,7 +397,7 @@ export function MobileAttendance() {
           ) {
             await deleteOutboxItem(item.id);
             rejectedCount += 1;
-            setError(`Absensi tertunda ditolak: ${submitError.message} Ambil bukti baru.`);
+            setError(`Absensi tertunda ditolak: ${submitError.message} Ambil foto dan lokasi baru.`);
             continue;
           }
           break;
@@ -375,7 +408,7 @@ export function MobileAttendance() {
       if (remaining.length === 0) {
         await loadAttendance(activeProfile);
         if (acceptedCount > 0 && rejectedCount === 0) {
-          setMessage("Absensi tertunda berhasil diterima server.");
+          setMessage("Absensi tertunda telah tersimpan.");
         }
       }
     },
@@ -459,7 +492,7 @@ export function MobileAttendance() {
       setPin("");
       setStep("home");
     } catch (loginError) {
-      setError(loginError instanceof Error ? loginError.message : "Login gagal.");
+      setError(loginError instanceof Error ? loginError.message : "Tidak dapat masuk.");
     }
   }
 
@@ -489,7 +522,7 @@ export function MobileAttendance() {
     setError("");
     if (!navigator.mediaDevices?.getUserMedia) {
       setCameraPermission("unsupported");
-      setError("Kamera tidak didukung browser ini.");
+      setError("Browser ini tidak mendukung kamera.");
       return;
     }
     try {
@@ -515,7 +548,7 @@ export function MobileAttendance() {
   function captureFacePhoto() {
     const video = videoRef.current;
     if (!video || !cameraReady || video.videoWidth === 0 || video.videoHeight === 0) {
-      throw new Error("Aktifkan kamera dan tunggu pratinjau muncul.");
+      throw new Error("Aktifkan kamera dan tunggu hingga pratinjau terlihat.");
     }
     const maxSide = 640;
     const scale = Math.min(1, maxSide / Math.max(video.videoWidth, video.videoHeight));
@@ -523,13 +556,13 @@ export function MobileAttendance() {
     canvas.width = Math.round(video.videoWidth * scale);
     canvas.height = Math.round(video.videoHeight * scale);
     const context = canvas.getContext("2d");
-    if (!context) throw new Error("Browser gagal mengambil foto.");
+    if (!context) throw new Error("Foto tidak dapat diambil. Coba lagi.");
     context.translate(canvas.width, 0);
     context.scale(-1, 1);
     context.drawImage(video, 0, 0, canvas.width, canvas.height);
     const photo = canvas.toDataURL("image/jpeg", 0.72);
     if (photo.length > 420 * 1024) {
-      throw new Error("Foto terlalu besar. Coba ulang dengan resolusi lebih rendah.");
+      throw new Error("Foto terlalu besar. Kurangi resolusi kamera lalu coba lagi.");
     }
     return photo;
   }
@@ -538,7 +571,7 @@ export function MobileAttendance() {
     if (!profile || submitting) return;
     setSubmitting(true);
     setError("");
-    setMessage("Mengambil lokasi presisi dan bukti wajah…");
+    setMessage("Mengambil lokasi dan foto wajah…");
     try {
       const position = await getCurrentPosition();
       setLocationPermission("granted");
@@ -559,7 +592,7 @@ export function MobileAttendance() {
       await putOutboxItem(item);
       setPendingCount((count) => count + 1);
       if (!navigator.onLine) {
-        setMessage("Absensi tertunda dan belum diterima server. Sambungkan internet dalam lima menit.");
+        setMessage("Absensi menunggu dikirim. Sambungkan internet dalam lima menit.");
         setStep("home");
         return;
       }
@@ -591,7 +624,7 @@ export function MobileAttendance() {
           setPendingCount((count) => Math.max(0, count - 1));
           throw submitError;
         }
-        setMessage("Pengiriman tertunda, belum diterima server. Sistem akan mencoba lagi saat jaringan pulih.");
+        setMessage("Absensi menunggu dikirim dan akan dicoba lagi saat jaringan pulih.");
         setStep("home");
       }
     } catch (submitError) {
@@ -603,7 +636,7 @@ export function MobileAttendance() {
       ) {
         setLocationPermission("denied");
       }
-      setError(submitError instanceof Error ? submitError.message : "Absensi gagal dikirim.");
+      setError(locationErrorMessage(submitError));
     } finally {
       setSubmitting(false);
     }
@@ -644,7 +677,7 @@ export function MobileAttendance() {
             <form className="mobile-login-form" onSubmit={login}>
               <label>
                 <span>Kode karyawan</span>
-                <input autoComplete="username" inputMode="numeric" maxLength={4} minLength={4} pattern="\d{4}" placeholder="4 digit kode" required value={employeeCode} onChange={(event) => setEmployeeCode(event.target.value.replace(/\D/g, "").slice(0, 4))} />
+                <input autoComplete="username" inputMode="numeric" maxLength={4} minLength={4} pattern="\d{4}" placeholder="Contoh: 0123" required value={employeeCode} onChange={(event) => setEmployeeCode(event.target.value.replace(/\D/g, "").slice(0, 4))} />
               </label>
               <label>
                 <span>PIN absensi</span>
@@ -695,10 +728,10 @@ export function MobileAttendance() {
               <h1>Absensi tersimpan</h1>
             </div>
             <dl className="mobile-success-summary">
-              <div><dt>Aktivitas</dt><dd>{lastSuccess.type}</dd></div>
-              <div><dt>Waktu outlet</dt><dd>{clockLabel(lastSuccess.time, timezone)}</dd></div>
-              <div><dt>Biometrik</dt><dd>{lastSuccess.biometricStatus === "verified" ? "Terverifikasi" : "Menunggu verifikasi"}</dd></div>
-              <div><dt>Status</dt><dd>{lastSuccess.status}</dd></div>
+              <div><dt>Jenis</dt><dd>{lastSuccess.type}</dd></div>
+              <div><dt>Waktu</dt><dd>{clockLabel(lastSuccess.time, timezone)}</dd></div>
+              <div><dt>Verifikasi wajah</dt><dd>{biometricLabel(lastSuccess.biometricStatus)}</dd></div>
+              <div><dt>Kehadiran</dt><dd>{lastSuccess.status}</dd></div>
             </dl>
             <button className="mobile-primary" onClick={() => navigate("home")} type="button">
               <span>Kembali ke beranda</span>
@@ -733,7 +766,7 @@ export function MobileAttendance() {
             {pendingCount > 0 ? (
               <p className="mobile-alert mobile-alert--pending" role="status">
                 <UiIcon name="clock" size={18} />
-                <span><strong>{pendingCount} absensi tertunda</strong>Belum diterima server. Tetap buka aplikasi hingga jaringan pulih.</span>
+                <span><strong>{pendingCount} absensi menunggu</strong>Tetap buka aplikasi hingga jaringan kembali.</span>
               </p>
             ) : null}
             {message ? <p className="mobile-alert mobile-alert--info" role="status"><UiIcon name="bell" size={18} /><span>{message}</span></p> : null}
@@ -743,7 +776,7 @@ export function MobileAttendance() {
           {step === "home" ? (
             <>
               <article className="mobile-home-card">
-                <h2>Waktu outlet</h2>
+                <h2>Waktu setempat</h2>
                 <p>{currentDate}</p>
                 <div className="mobile-current-time">
                   <small>{timezone}</small>
@@ -753,16 +786,16 @@ export function MobileAttendance() {
               <section className="mobile-history-card">
                 <div className="mobile-history-heading">
                   <div>
-                    <span>Status hari kerja</span>
-                    <h2>{today?.date ?? "Memuat tanggal…"}</h2>
+                    <span>Kehadiran hari ini</span>
+                    <h2>{today ? dateLabel(today.date) : "Memuat tanggal…"}</h2>
                   </div>
-                  <small className="mobile-status-pill">{today?.phase.replaceAll("_", " ") ?? "memuat"}</small>
+                  <small className="mobile-status-pill">{phaseLabel(today?.phase)}</small>
                 </div>
                 <p className="mobile-note">{today?.absence
                   ? `${({leave: "Cuti", permission: "Izin", sick: "Sakit"})[today.absence.kind]} disetujui · ${today.absence.paid ? "Berbayar" : "Tidak berbayar"}`
                   : today?.assignment?.kind === "off" ? "Jadwal hari ini: libur"
                     : today?.assignment ? `Jadwal: ${today.assignment.start} – ${today.assignment.end}`
-                      : "Jadwal belum tersedia. Periksa menu Layanan atau hubungi kepala toko."}</p>
+                      : "Jadwal belum tersedia. Periksa Layanan atau hubungi kepala toko."}</p>
                 <div className="mobile-check-grid">
                   <article className={today?.checkIn ? "ok" : ""}>
                     <div><UiIcon name={today?.checkIn ? "check" : "clock"} size={18} /><span>Masuk</span></div>
@@ -792,32 +825,32 @@ export function MobileAttendance() {
               </div>
               <div className="mobile-scan-time"><span>{currentDate}</span><strong>{currentTime}</strong></div>
               <div className="mobile-camera">
-                <video ref={videoRef} autoPlay muted playsInline />
+                <video ref={videoRef} aria-label="Pratinjau kamera" autoPlay muted playsInline />
                 <div className="mobile-camera-frame" aria-hidden="true" />
-                {!cameraReady ? <span><UiIcon name="shield" size={18} /> Pratinjau kamera belum aktif</span> : null}
+                {!cameraReady ? <span><UiIcon name="shield" size={18} /> Aktifkan kamera untuk melihat pratinjau</span> : null}
               </div>
               <div className="mobile-actions one">
                 <button className={cameraReady ? "active" : ""} onClick={startCamera} type="button">
                   <UiIcon name={cameraReady ? "refresh" : "shield"} size={18} />
-                  {cameraReady ? "Mulai ulang kamera" : "Izinkan kamera"}
+                  {cameraReady ? "Muat ulang kamera" : "Aktifkan kamera"}
                 </button>
               </div>
               <div className="mobile-check-grid">
                 <article className={cameraPermission === "granted" ? "ok" : cameraPermission === "denied" ? "denied" : ""}>
                   <div><UiIcon name="shield" size={18} /><span>Kamera</span></div>
-                  <strong>{cameraPermission === "denied" ? "Izin ditolak" : cameraPermission === "granted" ? "Siap mengambil bukti" : cameraPermission === "unsupported" ? "Tidak didukung" : "Memerlukan izin"}</strong>
+                  <strong>{cameraPermission === "denied" ? "Izin ditolak" : cameraPermission === "granted" ? "Siap" : cameraPermission === "unsupported" ? "Tidak didukung" : "Belum diizinkan"}</strong>
                 </article>
                 <article className={locationPermission === "granted" ? "ok" : locationPermission === "denied" ? "denied" : ""}>
-                  <div><UiIcon name="location" size={18} /><span>GPS</span></div>
-                  <strong>{locationPermission === "denied" ? "Izin ditolak" : locationPermission === "granted" ? "Izin tersedia" : locationPermission === "unsupported" ? "Diminta saat kirim" : "Diambil saat kirim"}</strong>
+                  <div><UiIcon name="location" size={18} /><span>Lokasi</span></div>
+                  <strong>{locationPermission === "denied" ? "Izin ditolak" : locationPermission === "granted" ? "Siap" : "Diperiksa saat dikirim"}</strong>
                 </article>
               </div>
               <details className="mobile-requirements">
-                <summary>Syarat absensi</summary>
-                <p>Server memeriksa jadwal, outlet penugasan, radius, waktu, duplikasi, dan verifikasi biometrik. Foto lokal bukan bukti verifikasi.</p>
+                <summary>Sebelum mengirim</summary>
+                <p>Pastikan wajah terlihat jelas dan Anda berada di lokasi kerja. Sistem memeriksa jadwal, lokasi, waktu, duplikasi, dan kecocokan wajah. Pratinjau foto bukan tanda verifikasi berhasil.</p>
               </details>
               <button className="mobile-submit" disabled={!cameraReady || submitting} onClick={submitAttendance} type="button">
-                <span>{submitting ? "Mengirim ke server…" : `Kirim absensi ${mode}`}</span>
+                <span>{submitting ? "Menyimpan…" : `Kirim absensi ${mode.toLowerCase()}`}</span>
                 <UiIcon name={submitting ? "refresh" : "arrow-right"} size={19} />
               </button>
             </section>
@@ -830,11 +863,11 @@ export function MobileAttendance() {
               </div>
               <div className="mobile-history-card">
                 <div className="mobile-history-heading">
-                  <div><span>Periode penggajian</span><h2>{history ? `${history.period.startDate} – ${history.period.endDate}` : "Memuat periode…"}</h2></div>
+                  <div><span>Periode penggajian</span><h2>{history ? `${dateLabel(history.period.startDate)} – ${dateLabel(history.period.endDate)}` : "Memuat periode…"}</h2></div>
                   <UiIcon name="calendar" size={20} />
                 </div>
-                {!history ? <p className="mobile-empty-state">Memuat riwayat kehadiran…</p> : history.rows.length === 0 ? (
-                  <p className="mobile-empty-state">Belum ada catatan kehadiran pada periode ini.</p>
+                {!history ? <p className="mobile-empty-state">Memuat riwayat…</p> : history.rows.length === 0 ? (
+                  <p className="mobile-empty-state">Belum ada catatan pada periode ini.</p>
                 ) : (
                   <div className="mobile-table-scroll">
                     <table className="mobile-attendance-table">

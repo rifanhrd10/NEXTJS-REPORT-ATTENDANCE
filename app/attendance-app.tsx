@@ -1483,10 +1483,7 @@ export function AttendanceApp({
       <main className="login-shell">
         <section className="login-panel" aria-label="Login admin">
           <SoraBrand />
-          <div>
-            <p className="login-kicker">Masuk admin</p>
-            <h1 className="login-title">Selamat datang<br />kembali.</h1>
-          </div>
+          <h1 className="login-title">Masuk admin</h1>
           <form className="login-form" onSubmit={handleLogin}>
             <label>
               Username
@@ -1500,7 +1497,7 @@ export function AttendanceApp({
               />
             </label>
             <label>
-              Password
+              Kata sandi
               <input
                 value={loginPassword}
                 onChange={(event) => setLoginPassword(event.target.value)}
@@ -1519,14 +1516,8 @@ export function AttendanceApp({
             Masuk sebagai karyawan <UiIcon name="arrow-right" size={16} />
           </a>
         </section>
-        <aside className="login-aside" aria-label="SORA Attendance">
-          <p className="login-product">SORA / ATTENDANCE</p>
-          <h2>Setiap shift.<br />Setiap toko.<br /><em>Satu kendali.</em></h2>
-          <ul className="login-features">
-            <li><UiIcon name="calendar" size={22} /> Kalender kehadiran</li>
-            <li><UiIcon name="file" size={22} /> Cuti &amp; persetujuan</li>
-            <li><UiIcon name="wallet" size={22} /> Lembur &amp; payroll</li>
-          </ul>
+        <aside className="login-aside" aria-hidden="true">
+          <p className="login-aside-title">Absensi <em>&amp; Payroll</em></p>
         </aside>
       </main>
     );
@@ -1690,7 +1681,7 @@ export function AttendanceApp({
                   </tbody>
                 </table>
               </div>
-              {listedEmployees.length === 0 && <p className="empty-state">Tidak ada karyawan dengan status ini.</p>}
+              {listedEmployees.length === 0 && <p className="empty-state">{employeeStatusView === "inactive" ? "Tidak ada karyawan nonaktif." : "Belum ada karyawan aktif."}</p>}
             </DataPanel>
           </section>
         ) : null}
@@ -1819,7 +1810,7 @@ export function AttendanceApp({
                   </tbody>
                 </table>
               </div>
-              {listedPositions.length === 0 && <p className="empty-state">Tidak ada posisi dengan status ini.</p>}
+              {listedPositions.length === 0 && <p className="empty-state">Belum ada posisi{positionStatusView === "current" ? " aktif" : positionStatusView === "inactive" ? " nonaktif" : ""}.</p>}
             </DataPanel>
           </section>
         ) : null}
@@ -1891,8 +1882,8 @@ export function AttendanceApp({
                   <thead>
                     <tr>
                       <th>Admin</th>
-                      <th>Role</th>
-                      <th>Scope</th>
+                      <th>Peran</th>
+                      <th>Akses outlet</th>
                       <th>Status</th>
                       <th>Aksi</th>
                     </tr>
@@ -2151,7 +2142,7 @@ export function AttendanceApp({
               />
             </label>
             <label>
-              Jendela deteksi shift (menit)
+              Batas absen sebelum shift (menit)
               <input
                 max={720}
                 min={15}
@@ -2173,7 +2164,7 @@ export function AttendanceApp({
               <div className="outlet-location-heading">
                 <div>
                   <h3 id="outlet-location-heading">Titik lokasi outlet</h3>
-                  <p>Klik peta untuk menentukan lokasi.</p>
+                  <p>Pilih titik di peta.</p>
                 </div>
                 <span>{outletDraft.radius} m radius absensi</span>
               </div>
@@ -2545,7 +2536,7 @@ export function AttendanceApp({
               />
             </label>
             <label>
-              Role
+              Peran
               <select
                 value={adminDraft.role}
                 onChange={(event) => {
@@ -2568,7 +2559,7 @@ export function AttendanceApp({
               </select>
             </label>
             <label>
-              Scope outlet
+              Akses outlet
               <select
                 required
                 value={adminDraft.outletScope}
@@ -2583,7 +2574,7 @@ export function AttendanceApp({
               </select>
             </label>
             <label>
-              {crudModal.mode === "edit" ? "Password baru (opsional)" : "Password"}
+              {crudModal.mode === "edit" ? "Kata sandi baru (opsional)" : "Kata sandi"}
               <input
                 autoComplete="new-password"
                 minLength={12}
@@ -2621,7 +2612,7 @@ export function AttendanceApp({
       ) : null}
 
       {crudModal?.type === "attendance" ? (
-        <CrudModalShell title="Ajukan koreksi atau ketidakhadiran" onClose={closeCrudModal} error={uiError}>
+        <CrudModalShell title={attendanceEditDraft.noteType ? `Ajukan ${attendanceEditDraft.noteType.toLowerCase()}` : "Koreksi absensi"} onClose={closeCrudModal} error={uiError}>
           <form className="form-grid modal-form" onSubmit={saveAttendanceEdit}>
             <label>
               Jam masuk
@@ -2656,7 +2647,7 @@ export function AttendanceApp({
               />
             </label>
             <label>
-              Keterangan
+              Jenis pengajuan
               <select
                 value={attendanceEditDraft.noteType}
                 onChange={(event) =>
@@ -2668,16 +2659,16 @@ export function AttendanceApp({
                   })
                 }
               >
-                <option value="">Absensi biasa</option>
+                <option value="">Koreksi jam absensi</option>
                 <option value="Izin">Izin</option>
                 <option value="Cuti">Cuti</option>
               </select>
             </label>
             <label className="span-two">
-              Catatan keterangan
+              Catatan
               <textarea
                 disabled={attendanceEditDraft.noteType === ""}
-                placeholder="Contoh: izin keluarga, cuti tahunan, sakit, dll"
+                placeholder="Contoh: izin keluarga"
                 value={attendanceEditDraft.noteText}
                 onChange={(event) =>
                   setAttendanceEditDraft({
@@ -2702,13 +2693,11 @@ export function AttendanceApp({
                 }
               />
             </label>
-            <p className="hint span-two">
-              Berlaku setelah disetujui admin lain. Cuti berbayar memerlukan saldo;
-              izin tidak berbayar.
-            </p>
+            {attendanceEditDraft.noteType === "Cuti" && <p className="hint span-two">Cuti berbayar memerlukan saldo.</p>}
+            {attendanceEditDraft.noteType === "Izin" && <p className="hint span-two">Izin tidak berbayar.</p>}
             <div className="button-row span-two">
               <button className="primary-button" type="submit">
-                Ajukan persetujuan
+                Ajukan
               </button>
               <button className="ghost-button" onClick={closeCrudModal} type="button">
                 Batal
@@ -2719,12 +2708,12 @@ export function AttendanceApp({
       ) : null}
 
       {crudModal?.type === "delete" ? (
-        <CrudModalShell title={crudModal.entity === "employee" || crudModal.entity === "position" ? "Konfirmasi nonaktifkan data" : "Konfirmasi hapus data"} onClose={closeCrudModal} error={uiError}>
+        <CrudModalShell title={crudModal.entity === "employee" || crudModal.entity === "position" ? "Nonaktifkan data?" : "Hapus data?"} onClose={closeCrudModal} error={uiError}>
           <div className="modal-confirm">
             <p>
-              {crudModal.entity === "employee" ? <>Nonaktifkan <strong>{crudModal.label}</strong>? Akses absensi ditutup. Riwayat absensi, pengajuan, dan payroll tetap tersimpan.</>
-                : crudModal.entity === "position" ? <>Nonaktifkan posisi <strong>{crudModal.label}</strong>? Posisi dapat diaktifkan kembali dari filter Nonaktif.</>
-                : <>Hapus <strong>{crudModal.label}</strong>? Histori absensi tetap disimpan.</>}
+              {crudModal.entity === "employee" ? <>Akses absensi <strong>{crudModal.label}</strong> ditutup. Riwayat absensi, pengajuan, dan payroll tetap tersimpan.</>
+                : crudModal.entity === "position" ? <><strong>{crudModal.label}</strong> dapat diaktifkan kembali dari filter Nonaktif.</>
+                : <><strong>{crudModal.label}</strong> akan dihapus. Riwayat absensi tetap tersimpan.</>}
             </p>
             <div className="button-row">
               <button className="mini-button danger" onClick={confirmDelete} type="button">
@@ -3033,7 +3022,7 @@ function AttendanceReport({
   return (
     <section className="content-grid">
       <section className="panel report-nav-panel" aria-label="Navigasi laporan absensi">
-        <div className="sheet-tabs" role="tablist" aria-label="Sheet laporan absensi">
+        <div className="sheet-tabs" role="tablist" aria-label="Jenis laporan">
           <button
             className={reportSheet === "employee" ? "sheet-tab active" : "sheet-tab"}
             onClick={() => {
@@ -3055,7 +3044,6 @@ function AttendanceReport({
             Gaji
           </button>
         </div>
-        {reportSheet === "employee" ? <span className="hint">Absensi tercatat</span> : null}
       </section>
 
       {reportSheet === "employee" && !reportEmployeeDetailId ? (
@@ -3108,7 +3096,7 @@ function AttendanceReport({
                 onClick={() => setReportEmployeeDetailId(null)}
                 type="button"
               >
-                Kembali ke sheet
+                Kembali ke daftar
               </button>
               {reportPeriodControls}
             </div>
@@ -3124,12 +3112,12 @@ function AttendanceReport({
                   <th>Tanggal</th>
                   <th>Outlet</th>
                   <th>Shift</th>
-                  <th>In</th>
-                  <th>Bukti In</th>
-                  <th>Out</th>
-                  <th>Bukti Out</th>
-                  <th>Telat</th>
-                  <th>Pulang Cepat</th>
+                  <th>Masuk</th>
+                  <th>Bukti masuk</th>
+                  <th>Pulang</th>
+                  <th>Bukti pulang</th>
+                  <th>Terlambat</th>
+                  <th>Pulang cepat</th>
                   <th>Keterangan</th>
                   <th>Aksi</th>
                 </tr>

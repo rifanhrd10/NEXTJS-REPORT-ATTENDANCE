@@ -2,6 +2,8 @@
 
 HR or Super Admin sets each employee's effective-dated monthly base salary and hourly overtime rate in **Lembur & Payroll → Gaji bulanan dan lembur**. Regions do not set salary. IDR 1,800,000 is a form suggestion, not an automatically assigned salary. A preview flags missing monthly salaries for active employees registered by the end of the period without a configuration through that date, and for employees with work, approved absence, attendance, or approved overtime not covered by a rate. Those periods cannot be locked.
 
+Use **Cara hitung gaji** or **Cara hitung potongan** for calculation help in the panel. Review the outlet and dates in the **Kunci periode** confirmation before committing the lock; **Batal** leaves the preview unchanged.
+
 ## Time and amount model
 
 - **Scheduled** comes from the dated roster snapshot. Overnight shifts end on the next date when `end <= start`.

@@ -21,7 +21,6 @@ export type ApiOutlet = {
 export type ApiRegion = {
   id: string;
   code: string;
-  dailyBaseSalary?: number;
   name: string;
   status: "Aktif" | "Nonaktif";
 };
@@ -280,7 +279,6 @@ function mapOutletRow(row: OutletRow): ApiOutlet {
 function mapRegionRow(row: RegionRow): ApiRegion {
   return {
     code: row.code,
-    dailyBaseSalary: row.daily_base_salary,
     id: row.id,
     name: row.name,
     status: row.status,
@@ -813,12 +811,11 @@ export async function upsertRegions(regions: ApiRegion[], ensureSchema = true, s
     const statement = db
       .prepare(
         `
-          INSERT INTO regions (id, code, name, daily_base_salary, status, updated_at)
-          VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+          INSERT INTO regions (id, code, name, status, updated_at)
+          VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP)
           ON CONFLICT(id) DO UPDATE SET
             code = excluded.code,
             name = excluded.name,
-            daily_base_salary = excluded.daily_base_salary,
             status = excluded.status,
             updated_at = CURRENT_TIMESTAMP
         `,
@@ -827,7 +824,6 @@ export async function upsertRegions(regions: ApiRegion[], ensureSchema = true, s
         region.id,
         region.code,
         region.name,
-        region.dailyBaseSalary,
         region.status === "Nonaktif" ? "Nonaktif" : "Aktif",
       );
     if (statements) statements.push(statement);
@@ -1210,7 +1206,7 @@ export async function insertMobileAttendanceRecord(
       record.evidenceKey ?? null,
       record.antiSpoofScore,
       null,
-      nullableNumber(record.dailyBaseSalary),
+      null,
       record.regionId ?? null,
       record.regionName ?? null,
       record.shiftStart ?? null,

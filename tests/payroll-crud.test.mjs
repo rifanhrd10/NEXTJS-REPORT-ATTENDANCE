@@ -52,16 +52,12 @@ test("payroll supported CRUD, state transitions, immutability, and scopes", asyn
     },
   });
 
-  await t.test("rate creation lists exact zero values and rejects overlap and manager writes", async () => {
+  await t.test("monthly rate creation lists exact values and rejects overlap and manager writes", async () => {
     const created = await adminPost({
       action: "create-rate",
       employeeId: h.employees[0].id,
-      regularDailyRate: 0,
+      monthlyBaseSalary: 1_800_000,
       overtimeHourlyRate: 30000,
-      lateGraceMinutes: 0,
-      lateDeduction: 0,
-      forfeitAfterMinutes: null,
-      currency: "idr",
       effectiveFrom: "2020-01-01",
       effectiveTo: "2020-12-31",
     }, 201);
@@ -72,15 +68,9 @@ test("payroll supported CRUD, state transitions, immutability, and scopes", asyn
     assert.deepEqual(rate, {
       id: created.rateId,
       employeeId: h.employees[0].id,
-      regularDailyRate: 0,
-      salaryScheme: "daily",
-      monthlyBaseSalary: null,
-      payrollOutletId: null,
+      monthlyBaseSalary: 1_800_000,
+      payrollOutletId: h.outlets[0].id,
       overtimeHourlyRate: 30000,
-      lateGraceMinutes: 0,
-      lateDeduction: 0,
-      forfeitAfterMinutes: null,
-      currency: "IDR",
       effectiveFrom: "2020-01-01",
       effectiveTo: "2020-12-31",
       createdAt: rate.createdAt,
@@ -90,7 +80,7 @@ test("payroll supported CRUD, state transitions, immutability, and scopes", asyn
       action: "create-rate",
       employeeId: h.employees[0].id,
       overtimeHourlyRate: 40000,
-      currency: "IDR",
+      monthlyBaseSalary: 1_800_000,
       effectiveFrom: "2020-06-01",
       effectiveTo: "2021-01-01",
     } }, 409, "RATE_OVERLAP");
@@ -98,7 +88,7 @@ test("payroll supported CRUD, state transitions, immutability, and scopes", asyn
       action: "create-rate",
       employeeId: h.employees[0].id,
       overtimeHourlyRate: 40000,
-      currency: "IDR",
+      monthlyBaseSalary: 1_800_000,
       effectiveFrom: "2021-01-01",
     } }, 403, "FORBIDDEN");
     assert.equal((await h.api("/api/operations/payroll?from=2020-01-01&to=2020-12-31", { cookie: h.adminCookie })).rates.length, 1);
@@ -199,26 +189,23 @@ test("payroll supported CRUD, state transitions, immutability, and scopes", asyn
     await h.api("/api/v1/mobile/attendance/submit", { headers: mobile0, body: attendancePayload("Pulang") });
   });
 
-  await t.test("regional zero salary remains zero when no employee override exists", async () => {
-    await h.api("/api/master", { cookie: h.adminCookie, body: { regions: [{ ...h.region, dailyBaseSalary: 0 }] } });
+  await t.test("work without a monthly salary blocks lock without generating a zero-pay slip", async () => {
     const workDate = "2020-03-01";
     await saveRoster(1, workDate);
     const insert = h.db.prepare("INSERT INTO attendance_records (id,employee_id,outlet_id,shift_key,type,time,work_date) VALUES (?,?,?,?,?,?,?)");
     insert.run("payroll-region-zero-in", h.employees[1].id, h.outlets[0].id, "shift1", "Masuk", "2020-03-01T01:00:00.000Z", workDate);
     insert.run("payroll-region-zero-out", h.employees[1].id, h.outlets[0].id, "shift1", "Pulang", "2020-03-01T09:00:00.000Z", workDate);
     const { preview } = await adminPost({ action: "create-preview", outletId: h.outlets[0].id, dateFrom: workDate, dateTo: workDate }, 201);
-    assert.equal(preview.slips.length, 1);
-    assert.equal(preview.slips[0].employeeId, h.employees[1].id);
-    assert.deepEqual(preview.slips[0].snapshot.rates, []);
-    assert.equal(preview.slips[0].snapshot.totals.payableRegularMinutes, 480);
-    assert.equal(preview.slips[0].snapshot.totals.regularAmount, 0);
-    assert.equal(preview.period.originalNetAmount, 0);
+    assert.deepEqual(preview.missingRateEmployees.map(({ id }) => id), [h.employees[1].id]);
+    assert.ok(preview.slips.every(({ employeeId }) => employeeId !== h.employees[1].id));
+    const blocked = await adminPost({ action: "lock", periodId: preview.period.id }, 409);
+    assert.equal(blocked.code, "PAYROLL_RATE_MISSING");
   });
 
   let periodId;
   let slipId;
   let originalSnapshot;
-  await t.test("preview creation, listing, refresh, and lock preserve a zero regular rate", async () => {
+  await t.test("preview creation, listing, refresh, and lock preserve the calendar share", async () => {
     const workDate = "2020-02-01";
     await saveRoster(0, workDate);
     const insert = h.db.prepare("INSERT INTO attendance_records (id,employee_id,outlet_id,shift_key,type,time,work_date) VALUES (?,?,?,?,?,?,?)");
@@ -235,20 +222,20 @@ test("payroll supported CRUD, state transitions, immutability, and scopes", asyn
     assert.equal(created.preview.period.status, "preview");
     assert.equal(created.preview.slips.length, 1);
     assert.equal(created.preview.slips[0].snapshot.totals.actualRegularMinutes, 480);
-    assert.equal(created.preview.slips[0].snapshot.totals.regularAmount, 0);
-    assert.equal(created.preview.slips[0].snapshot.rates[0].regularDailyRate, 0);
+    assert.equal(created.preview.slips[0].snapshot.totals.regularAmount, 62_069);
+    assert.equal(created.preview.slips[0].snapshot.rates[0].monthlyBaseSalary, 1_800_000);
 
     const listed = await h.api("/api/operations/payroll?from=2020-02-01&to=2020-02-01", { cookie: h.adminCookie });
     assert.equal(listed.periods.find(item => item.id === periodId).status, "preview");
     const readPreview = await h.api(`/api/operations/payroll?from=2020-02-01&to=2020-02-01&periodId=${encodeURIComponent(periodId)}`, { cookie: h.managerCookies[0] });
     assert.equal(readPreview.preview.period.id, periodId);
-    assert.equal(readPreview.preview.slips[0].snapshot.totals.regularAmount, 0);
+    assert.equal(readPreview.preview.slips[0].snapshot.totals.regularAmount, 62_069);
     assert.deepEqual(readPreview.slips, []);
     assert.equal((await h.api("/api/operations/payroll?from=2020-02-01&to=2020-02-01", { cookie: h.managerCookies[1] })).periods.some(item => item.id === periodId), false);
     await expectCode(`/api/operations/payroll?from=2020-02-01&to=2020-02-01&periodId=${encodeURIComponent(periodId)}`, { cookie: h.managerCookies[1] }, 404, "PAYROLL_PERIOD_NOT_FOUND");
     const refreshed = await h.api("/api/operations/payroll", { cookie: h.managerCookies[0], body: { action: "refresh-preview", periodId } });
     assert.equal(refreshed.preview.period.id, periodId);
-    assert.equal(refreshed.preview.slips[0].snapshot.totals.regularAmount, 0);
+    assert.equal(refreshed.preview.slips[0].snapshot.totals.regularAmount, 62_069);
 
     await expectCode("/api/operations/payroll", { cookie: h.managerCookies[0], body: { action: "lock", periodId } }, 403, "FORBIDDEN");
     await adminPost({ action: "lock", periodId });
@@ -277,9 +264,9 @@ test("payroll supported CRUD, state transitions, immutability, and scopes", asyn
     const after = await h.api(`/api/operations/payroll?from=2020-02-01&to=2020-02-01&periodId=${encodeURIComponent(periodId)}`, { cookie: h.adminCookie });
     const slip = after.slips.find(item => item.id === slipId);
     assert.deepEqual(slip.snapshot, originalSnapshot);
-    assert.equal(slip.originalNetAmount, 0);
+    assert.equal(slip.originalNetAmount, 62_069);
     assert.equal(slip.adjustmentTotal, 2000);
-    assert.equal(slip.finalNetAmount, 2000);
+    assert.equal(slip.finalNetAmount, 64_069);
     assert.deepEqual(slip.adjustments.map(item => item.amount), [2500, -500]);
     assert.throws(() => h.db.prepare("UPDATE payroll_adjustments SET amount=1 WHERE id=?").run(positive.adjustmentId), /PAYROLL_ADJUSTMENT_IMMUTABLE/);
     assert.throws(() => h.db.prepare("DELETE FROM payroll_adjustments WHERE id=?").run(negative.adjustmentId), /PAYROLL_ADJUSTMENT_IMMUTABLE/);
@@ -293,7 +280,7 @@ test("payroll supported CRUD, state transitions, immutability, and scopes", asyn
     const csv = await exported.text();
     assert.match(csv, /employee_code,employee_name/);
     assert.match(csv, new RegExp(`${h.employees[0].code},${h.employees[0].name}`));
-    assert.match(csv, /,0,2000,2000,IDR/);
+    assert.match(csv, /,62069,2000,64069,IDR/);
     assert.equal((await h.request(`/api/operations/payroll/export?periodId=${encodeURIComponent(periodId)}`, { cookie: h.managerCookies[0] })).status, 200);
     await expectCode(`/api/operations/payroll/export?periodId=${encodeURIComponent(periodId)}`, { cookie: h.managerCookies[1] }, 403, "FORBIDDEN");
     await expectCode(`/api/operations/payroll/export?periodId=${encodeURIComponent(periodId)}`, {}, 401, "UNAUTHORIZED");

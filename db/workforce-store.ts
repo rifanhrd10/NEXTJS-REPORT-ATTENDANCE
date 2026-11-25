@@ -577,7 +577,6 @@ function normalizedSnapshot(records: ApiAttendanceRecord[]) {
   return records.map((record) => ({
     antiSpoofScore: Number(record.antiSpoofScore ?? 0),
     attendanceNote: record.attendanceNote,
-    dailyBaseSalary: record.dailyBaseSalary,
     deduction: Number(record.deduction ?? 0),
     employeeId: record.employeeId,
     faceStatus: record.faceStatus,
@@ -687,16 +686,10 @@ export async function prepareCorrectionRecords(
     const lateMinutes = suppliedRecord.type === "Masuk"
       ? Math.max(0, Math.floor((instant.getTime() - interval.start) / 60_000))
       : 0;
-    const penalty = suppliedRecord.type === "Masuk"
-      ? await db.prepare(`SELECT deduction FROM penalty_rules
-          WHERE from_minute <= ? AND to_minute >= ?
-          ORDER BY from_minute DESC LIMIT 1`)
-        .bind(lateMinutes, lateMinutes).first<{ deduction: number }>()
-      : null;
+    const deduction = 0;
     result.push({
       antiSpoofScore: 0,
-      dailyBaseSalary: Number(region?.dailyBaseSalary ?? 0),
-      deduction: Number(penalty?.deduction ?? 0),
+      deduction,
       employeeId,
       faceStatus: "Tidak berlaku untuk koreksi",
       id: `pending-correction-${index + 1}`,

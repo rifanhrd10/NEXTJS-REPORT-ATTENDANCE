@@ -8,12 +8,11 @@ test("master data CRUD preserves values, credentials, and access boundaries", as
   const save = body => h.api("/api/master", { cookie: h.adminCookie, body });
   const read = () => h.api("/api/master", { cookie: h.adminCookie });
 
-  await t.test("regions create, update including zero salary, deactivate, and reactivate", async () => {
+  await t.test("regions create, update, deactivate, and reactivate", async () => {
     const region = { ...h.region, id: "crud-region-extra", code: "EXTRA", name: "Extra region" };
     await save({ regions: [region] });
-    assert.equal((await read()).regions.find(r => r.id === region.id).dailyBaseSalary, 150000);
+    assert.deepEqual((await read()).regions.find(r => r.id === region.id), region);
     region.name = "Updated region";
-    region.dailyBaseSalary = 0;
     await save({ regions: [region] });
     assert.deepEqual((await read()).regions.find(r => r.id === region.id), region);
     await save({ regions: [{ ...region, status: "Nonaktif" }] });
@@ -92,6 +91,10 @@ test("master data CRUD preserves values, credentials, and access boundaries", as
     const insert = h.db.prepare("INSERT INTO attendance_records (id,employee_id,outlet_id,shift_key,type,time,work_date) VALUES (?,?,?,?,?,?,?)");
     insert.run("offboard-checkin", employee.id, employee.outletId, "shift1", "Masuk", `${workDate}T01:00:00Z`, workDate);
     insert.run("offboard-checkout", employee.id, employee.outletId, "shift1", "Pulang", `${workDate}T09:00:00Z`, workDate);
+    await h.api("/api/operations/payroll", { cookie: h.adminCookie, body: {
+      action: "create-rate", employeeId: employee.id, monthlyBaseSalary: 1800000,
+      overtimeHourlyRate: 0, effectiveFrom: workDate,
+    } }, 201);
     const { preview } = await h.api("/api/operations/payroll", { cookie: h.adminCookie, body: {
       action: "create-preview", outletId: employee.outletId, dateFrom: workDate, dateTo: workDate,
     } }, 201);

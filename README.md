@@ -52,16 +52,16 @@ No default password or signing secret exists. Create each employee PIN through t
 - **Kalender Kehadiran** is the default admin landing page: month/week views, day details, outlet/employee/status filters, exceptions, outlet summaries, and CSV export. Visible pages refresh every 30 seconds; this is polling, not instantaneous push.
 - **Jadwal & Kebutuhan Staf** manages dated work/off assignments, position-specific minimum staffing, cross-outlet assignments, employee-agreed swaps, and change history.
 - **Cuti & Persetujuan** handles leave/permission/sick requests, dated balances, private attachments, approver delegation, and attendance corrections. A requester cannot approve their own request. Paid entitlement usage excludes roster off days.
-- **Lembur & Payroll** separates approved, actual, and payable overtime; tracks breaks; calculates versioned daily pay; locks immutable slips; and records signed post-lock adjustments. HR must configure and review the applicable pay policies.
+- **Lembur & Payroll** separates approved, actual, and payable overtime; tracks breaks; calculates effective-dated monthly salary and configurable percentage deductions; locks immutable slips; and records signed post-lock adjustments.
 - Employees use **Layanan** under `/absensi` for schedules, swaps, requests, corrections, overtime, breaks, and private printable slips.
 
 Detailed contracts: [roster](docs/roster-operations.md), [requests and approvals](docs/workforce-requests.md), [payroll](docs/payroll-operations.md).
 
 ### Rollout requirements
 
-Apply migrations `0006`–`0008` after the existing migration chain before deploying this version. Provision dated rosters before reopening employee attendance: check-in no longer guesses the nearest outlet/shift and rejects employees without a working assignment. Existing attendance evidence is retained.
+Apply all pending migrations through `0012_monthly_only_payroll.sql` before deploying. Provision dated rosters before reopening employee attendance: check-in no longer guesses the nearest outlet/shift and rejects employees without a working assignment. Existing attendance evidence and locked payroll slips are retained.
 
-Grant real leave entitlements and configure staffing requirements; no automatic annual entitlement is invented. Review payroll daily rates, overtime rates, grace/deduction/forfeiture policy before locking the first period. Lock only finished periods with resolved requests and paired attendance.
+Grant real leave entitlements and configure staffing requirements; no automatic annual entitlement is invented. In **Lembur & Payroll**, set the monthly base salary and hourly overtime rate for each employee, then review the outlet's attendance deduction percentages. Lock only finished periods with configured salaries and resolved requests.
 
 Direct `POST /api/attendance` corrections are removed. All callers must create a correction through `/api/operations/requests` and obtain approval. Approved corrections append immutable snapshots; subsequent corrections append new approvals rather than editing history. Locked payroll sources cannot be corrected; use an audited payroll adjustment.
 

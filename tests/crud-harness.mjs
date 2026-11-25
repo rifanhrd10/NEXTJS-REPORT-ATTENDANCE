@@ -53,7 +53,7 @@ export async function createHarness() {
     return response.headers.getSetCookie().map(value => value.split(";", 1)[0]).join("; ");
   }
   const adminCookie = await login("superadmin", env.ADMIN_BOOTSTRAP_PASSWORD);
-  const region = { id: "crud-region", code: "CRUD", name: "CRUD Region", dailyBaseSalary: 150000, status: "Aktif" };
+  const region = { id: "crud-region", code: "CRUD", name: "CRUD Region", status: "Aktif" };
   const position = { id: "crud-position", name: "Crew", status: "Aktif" };
   const outlets = ["a", "b"].map(suffix => ({ id: `crud-outlet-${suffix}`, regionId: region.id, name: `CRUD Outlet ${suffix}`, address: `Outlet ${suffix}`, latitude: "0", longitude: "0", radius: 250, shiftDetectionWindowMinutes: 180, status: "Aktif", timezone: "Asia/Jakarta", shifts: { shift1: { name: "Morning", start: "08:00", end: "16:00" }, shift2: { name: "Evening", start: "16:00", end: "23:00" } } }));
   const employees = ["a", "b", "c"].map((suffix, index) => ({ id: `crud-employee-${suffix}`, code: String(8101 + index), name: `CRUD Employee ${suffix}`, birthDate: "01/01/1995", outletId: outlets[index === 2 ? 1 : 0].id, position: position.name, status: "Aktif", faceEnrollment: "Terdaftar", fallbackShiftKey: "shift1" }));

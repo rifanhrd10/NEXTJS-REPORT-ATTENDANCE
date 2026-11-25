@@ -14,13 +14,8 @@ function rate(employeeId, effectiveFrom, overrides = {}) {
   return {
     action: "create-rate",
     employeeId,
-    salaryScheme: "monthly",
     monthlyBaseSalary: 1_800_000,
     overtimeHourlyRate: 20_000,
-    lateGraceMinutes: 10,
-    lateDeduction: 10_000,
-    forfeitAfterMinutes: 20,
-    currency: "IDR",
     effectiveFrom,
     effectiveTo: null,
     ...overrides,
@@ -36,24 +31,50 @@ function roster(h, employeeId, outletId, workDate) {
   return h.api("/api/operations/roster", { cookie: h.adminCookie, body: { action: "assignment.save", employeeId, outletId, workDate, shiftKey: "shift1", kind: "work", start: "08:00", end: "16:00", reason: "Fixture skema payroll" } });
 }
 
-test("daily and monthly schemes share an outlet while monthly calendar shares total exactly", async () => {
-  const [monthlyEmployee, dailyEmployee] = h.employees;
+test("legacy daily rates and locked slips survive without feeding new monthly payroll", async () => {
+  const [monthlyEmployee, legacyEmployee] = h.employees;
   const outletId = h.outlets[0].id;
 
-  assert.equal((await post(rate(monthlyEmployee.id, "2020-01-01", { regularDailyRate: 125_000 }), 422)).code, "INVALID_SALARY_SCHEME");
   await post(rate(monthlyEmployee.id, "2020-01-01"), 201);
-  await post(rate(dailyEmployee.id, "2020-01-01", { salaryScheme: "daily", monthlyBaseSalary: undefined, regularDailyRate: 150_000 }), 201);
-  const listed = await h.api(`${payrollPath}?from=2020-01-01&to=2020-01-31`, { cookie: h.adminCookie });
-  assert.deepEqual(listed.rates.map(({ employeeId, salaryScheme, monthlyBaseSalary, payrollOutletId }) => [employeeId, salaryScheme, monthlyBaseSalary, payrollOutletId]).sort(), [
-    [dailyEmployee.id, "daily", null, null],
-    [monthlyEmployee.id, "monthly", 1_800_000, outletId],
-  ].sort());
+  const legacyRate = "archived-daily-rate";
+  const actor = h.db.prepare("SELECT created_by_admin_id AS id FROM payroll_rates WHERE employee_id=?").get(monthlyEmployee.id).id;
+  h.db.prepare(`INSERT INTO payroll_rates
+    (id,employee_id,regular_daily_rate,overtime_hourly_rate,effective_from,created_by_admin_id) VALUES (?,?,150000,20000,'2020-01-01',?)`)
+    .run(legacyRate, legacyEmployee.id, actor);
+  h.db.prepare("UPDATE employees SET created_at='2019-12-01 00:00:00' WHERE id=?").run(legacyEmployee.id);
+  const lockDate = "2019-12-31";
+  const lockedAt = `${lockDate}T09:00:00.000Z`;
+  const legacySnapshot = {
+    employee: { id: legacyEmployee.id, code: legacyEmployee.code, name: legacyEmployee.name, position: legacyEmployee.position, outletId },
+    outlet: { id: outletId, name: h.outlets[0].name, timezone: "Asia/Jakarta" },
+    period: { id: "daily-history", dateFrom: lockDate, dateTo: lockDate, lockedAt },
+    currency: "IDR", salaryScheme: "daily", rates: [], items: [],
+    totals: { regularAmount: 150_000, overtimeAmount: 0, deductionsAmount: 0, originalNetAmount: 150_000 },
+  };
+  h.db.prepare(`INSERT INTO payroll_periods (id,outlet_id,date_from,date_to,status,created_by_admin_id,locked_by_admin_id,locked_at)
+    VALUES ('daily-history',?,?,?,'locked',?,?,?)`).run(outletId, lockDate, lockDate, actor, actor, lockedAt);
+  h.db.prepare(`INSERT INTO payroll_slips
+    (id,period_id,employee_id,outlet_id,snapshot_json,regular_amount,overtime_amount,deductions_amount,original_net_amount)
+    VALUES ('daily-slip','daily-history',?,?,?,150000,0,0,150000)`).run(legacyEmployee.id, outletId, JSON.stringify(legacySnapshot));
 
-  await roster(h, dailyEmployee.id, outletId, "2020-01-05");
-  attendance(h.db, { id: "daily-in", employeeId: dailyEmployee.id, outletId, workDate: "2020-01-05", type: "Masuk", time: "01:00" });
-  attendance(h.db, { id: "daily-out", employeeId: dailyEmployee.id, outletId, workDate: "2020-01-05", type: "Pulang", time: "09:00" });
+  const readRates = () => h.api(`${payrollPath}?from=2020-01-01&to=2020-01-31`, { cookie: h.adminCookie });
+  assert.deepEqual((await readRates()).rates.map(({ employeeId }) => employeeId), [monthlyEmployee.id]);
+  assert.equal((await post({ action: "create-rate", employeeId: legacyEmployee.id, effectiveFrom: "2020-01-01",
+    regularDailyRate: 150_000, overtimeHourlyRate: 20_000 }, 422)).code, "INVALID_FIELD");
+  // No roster is required for an active employee to be owed monthly pay.
 
-  const first = (await post({ action: "create-preview", outletId, dateFrom: "2020-01-01", dateTo: "2020-01-15" }, 201)).preview;
+  const blocked = (await post({ action: "create-preview", outletId, dateFrom: "2020-01-01", dateTo: "2020-01-15" }, 201)).preview;
+  assert.deepEqual(blocked.missingRateEmployees.map(({ id }) => id), [legacyEmployee.id]);
+  assert.equal((await post({ action: "lock", periodId: blocked.period.id }, 409)).code, "PAYROLL_RATE_MISSING");
+  await roster(h, legacyEmployee.id, outletId, "2020-01-05");
+  attendance(h.db, { id: "daily-in", employeeId: legacyEmployee.id, outletId, workDate: "2020-01-05", type: "Masuk", time: "01:00" });
+  attendance(h.db, { id: "daily-out", employeeId: legacyEmployee.id, outletId, workDate: "2020-01-05", type: "Pulang", time: "09:00" });
+  await post(rate(legacyEmployee.id, "2020-01-01", { effectiveTo: "2020-01-31" }), 201);
+  const archivedRate = h.db.prepare("SELECT regular_daily_rate, effective_to FROM payroll_rates WHERE id=?").get(legacyRate);
+  assert.equal(archivedRate.regular_daily_rate, 150_000);
+  assert.equal(archivedRate.effective_to, null);
+
+  const first = (await post({ action: "refresh-preview", periodId: blocked.period.id })).preview;
   const second = (await post({ action: "create-preview", outletId, dateFrom: "2020-01-16", dateTo: "2020-01-31" }, 201)).preview;
   const monthlyFirst = first.slips.find((slip) => slip.employeeId === monthlyEmployee.id);
   const monthlySecond = second.slips.find((slip) => slip.employeeId === monthlyEmployee.id);
@@ -63,7 +84,8 @@ test("daily and monthly schemes share an outlet while monthly calendar shares to
   assert.equal(monthlyFirst.snapshot.items.length, 15, "monthly employees are paid for calendar days without a roster");
   assert.equal(monthlySecond.snapshot.items.length, 16);
   assert.ok(monthlyFirst.snapshot.items.every((item) => item.monthlyBaseSalary === 1_800_000));
-  assert.equal(first.slips.find((slip) => slip.employeeId === dailyEmployee.id).snapshot.totals.regularAmount, 150_000);
+  assert.deepEqual(first.missingRateEmployees, []);
+  assert.equal(first.slips.find((slip) => slip.employeeId === legacyEmployee.id).snapshot.totals.regularAmount, 870_968);
   for (const { period } of [first, second]) await post({ action: "lock", periodId: period.id });
   const locked = await h.api(`${payrollPath}?periodId=${first.period.id}`, { cookie: h.adminCookie });
   const monthlyLocked = locked.slips.find((slip) => slip.employeeId === monthlyEmployee.id);
@@ -71,13 +93,19 @@ test("daily and monthly schemes share an outlet while monthly calendar shares to
   assert.equal(monthlyLocked.originalNetAmount, monthlyFirst.originalNetAmount);
   assert.equal((await post(rate(monthlyEmployee.id, "2020-01-16", { replaceOpenRate: true }), 409)).code, "RATE_OVERLAP");
   assert.deepEqual((await h.api(`${payrollPath}?periodId=${first.period.id}`, { cookie: h.adminCookie })).slips.find((slip) => slip.employeeId === monthlyEmployee.id), monthlyLocked);
+  const history = await h.api(`${payrollPath}?periodId=daily-history`, { cookie: h.adminCookie });
+  assert.deepEqual(history.slips[0].snapshot, legacySnapshot);
+  assert.equal(history.slips[0].originalNetAmount, 150_000);
+  const printed = await h.request("/api/v1/mobile/payroll/slips/daily-slip/print", { headers: await h.mobile(1) });
+  assert.equal(printed.status, 200);
+  assert.match(await printed.text(), /Harian/);
 });
 
 test("monthly absence and attendance deductions use the employee salary basis without forfeiting calendar pay", async () => {
   const employee = h.employees[0];
   const outletId = employee.outletId;
   await post(rate(employee.id, "2020-04-01", { replaceOpenRate: true }), 201);
-  await post({ action: "save-deduction-policy", outletId, effectiveFrom: "2020-04-01", monthlyBaseSalary: 2_000_000, basisPoints: deductionRates });
+  await post({ action: "save-deduction-policy", outletId, effectiveFrom: "2020-04-01", basisPoints: deductionRates });
 
   await roster(h, employee.id, outletId, "2020-04-02");
   attendance(h.db, { id: "late-in", employeeId: employee.id, outletId, workDate: "2020-04-02", type: "Masuk", time: "01:30", lateMinutes: 30 });

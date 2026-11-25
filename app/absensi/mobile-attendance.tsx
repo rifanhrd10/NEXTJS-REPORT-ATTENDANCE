@@ -43,13 +43,12 @@ type SalaryPeriod = {
 type MobileProfile = {
   employee: MobileEmployee;
   homeOutlet: MobileOutlet;
-  homeRegion: { code: string; dailyBaseSalary: number; id: string; name: string } | null;
+  homeRegion: { code: string; id: string; name: string } | null;
   period: SalaryPeriod;
 };
 
 type MobileRecord = {
   biometricStatus: "pending" | "rejected" | "verified";
-  deduction: number;
   id: string;
   lateMinutes: number;
   outletId: string;

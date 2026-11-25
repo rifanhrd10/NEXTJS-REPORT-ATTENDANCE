@@ -93,7 +93,6 @@ function parseRegion(value: unknown): ApiRegion {
   const region = objectItem(value, "regions[]");
   return {
     code: stringField(region, "code", { max: 32, pattern: /^[A-Za-z0-9_-]+$/ }).toUpperCase(),
-    dailyBaseSalary: numberField(region, "dailyBaseSalary", { max: 100_000_000, min: 0 }),
     id: identifier(region),
     name: stringField(region, "name", { max: 160 }),
     status: enumField(region, "status", ACTIVE_STATUS) ?? "Aktif",

@@ -245,7 +245,6 @@ test("authentication, authorization, attendance, and evidence are isolated end t
   };
   const region = {
     code: "SEC",
-    dailyBaseSalary: 150000,
     id: "region-secure",
     name: "Wilayah Aman",
     status: "Aktif",
@@ -570,7 +569,6 @@ test("authentication, authorization, attendance, and evidence are isolated end t
         records: [
           {
             attendanceNote: "Bukti operasional",
-            dailyBaseSalary: 150000,
             deduction: 0,
             lateMinutes: 0,
             outletId: outlets[0].id,

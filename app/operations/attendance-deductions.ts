@@ -14,7 +14,6 @@ export type DeductionRates = Record<DeductionKey, number>;
 export type AttendanceDeductionPolicy = {
   outletId: string;
   effectiveFrom: string;
-  monthlyBaseSalary: number;
   basisPoints: DeductionRates;
 };
 

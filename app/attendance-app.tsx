@@ -51,7 +51,6 @@ type Outlet = {
 type Region = {
   id: string;
   code: string;
-  dailyBaseSalary: number;
   name: string;
   status: "Aktif" | "Nonaktif";
 };
@@ -257,7 +256,6 @@ const emptyOutlet: Omit<Outlet, "id"> = {
 
 const emptyRegion: Omit<Region, "id"> = {
   code: "",
-  dailyBaseSalary: 125000,
   name: "",
   status: "Aktif",
 };
@@ -1100,14 +1098,9 @@ export function AttendanceApp({
 
   async function saveRegion(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const formData = new FormData(event.currentTarget);
-    const dailyBaseSalary = parseRupiahInput(
-      String(formData.get("dailyBaseSalary") ?? ""),
-    );
     const normalizedRegionDraft = {
       ...regionDraft,
       code: regionDraft.code.trim() || nextRegionCode(regions),
-      dailyBaseSalary,
       name: regionDraft.name.trim(),
     };
     const nextRegions = editingRegion
@@ -1718,7 +1711,6 @@ export function AttendanceApp({
                     <tr>
                       <th>Wilayah</th>
                       <th>Kode</th>
-                      <th>Gaji harian</th>
                       <th>Outlet</th>
                       <th>Status</th>
                       <th>Aksi</th>
@@ -1735,7 +1727,6 @@ export function AttendanceApp({
                             <strong>{region.name}</strong>
                           </td>
                           <td>{region.code}</td>
-                          <td>{currency(region.dailyBaseSalary)}</td>
                           <td>{outletCount} outlet</td>
                           <td>
                             <span className={`badge ${statusTone(region.status)}`}>
@@ -2441,17 +2432,6 @@ export function AttendanceApp({
                 required
                 readOnly
                 value={regionDraft.code}
-              />
-            </label>
-            <label>
-              Gaji pokok harian
-              <input
-                key={`region-salary-${editingRegion ?? "create"}-${regionDraft.dailyBaseSalary}`}
-                required
-                inputMode="numeric"
-                name="dailyBaseSalary"
-                defaultValue={rupiahInputValue(regionDraft.dailyBaseSalary)}
-                onInput={(event) => formatRupiahInputElement(event.currentTarget)}
               />
             </label>
             <label>

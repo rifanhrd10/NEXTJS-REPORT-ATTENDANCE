@@ -16,7 +16,6 @@ export const payrollRates = sqliteTable("payroll_rates", {
   createdByAdminId: text("created_by_admin_id").notNull().references(() => admins.id),
   createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
 }, (table) => [
-  uniqueIndex("payroll_rates_employee_effective_idx").on(table.employeeId, table.effectiveFrom),
   index("payroll_rates_lookup_idx").on(table.employeeId, table.effectiveFrom, table.effectiveTo),
 ]);
 

@@ -11,17 +11,18 @@ test("percentage deductions follow completed roster days, outlet versions, and i
   const [employee] = h.employees;
   const outletId = employee.outletId;
   const post = (body, status = 200, cookie = h.adminCookie) => h.api(path, { cookie, body }, status);
-  const rules = { action: "save-deduction-policy", outletId, effectiveFrom: "2020-04-02", monthlyBaseSalary: 1_800_000, basisPoints: defaultRates };
+  const rules = { action: "save-deduction-policy", outletId, effectiveFrom: "2020-04-02", basisPoints: defaultRates };
+  await post({ action: "create-rate", employeeId: employee.id, effectiveFrom: "2020-04-01", monthlyBaseSalary: 1_800_000, overtimeHourlyRate: 0 }, 201);
 
   assert.equal((await post(rules, 403, h.managerCookies[0])).code, "FORBIDDEN");
   assert.equal((await post({ ...rules, basisPoints: { ...defaultRates, early60: 75.5 } }, 422)).code, "INVALID_FIELD");
   await post(rules);
-  await post({ ...rules, effectiveFrom: "2020-04-09", monthlyBaseSalary: 2_000_000, basisPoints: { ...defaultRates, late30: 0, early30: 125 } });
+  await post({ ...rules, effectiveFrom: "2020-04-09", basisPoints: { ...defaultRates, late30: 0, early30: 125 } });
   assert.deepEqual((await h.api(path, { cookie: h.managerCookies[1] })).deductionPolicies, []);
   assert.deepEqual((await h.api(path, { cookie: h.managerCookies[0] })).deductionPolicies.map(p => [p.effectiveFrom, p.basisPoints.late30]), [["2020-04-09", 0], ["2020-04-02", 50]]);
 
   const rows = [
-    ["01", "01:30", "08:30", 10_000], // still uses the legacy late rule and forfeiture
+    ["01", "01:30", "08:30", 18_000], // default percentages before any custom policy
     ["02", "01:30", "08:30", 18_000],
     ["03", "01:31", "07:59", 31_500],
     ["04", "02:00", "08:00", 27_000],
@@ -29,8 +30,8 @@ test("percentage deductions follow completed roster days, outlet versions, and i
     ["06", null, null, 90_000],
     ["07", null, null, 0], // approved leave
     ["08", "02:01", "07:59", 36_000],
-    ["09", "01:01", "08:59", 25_000], // new base, zero for lateness, edited early rate
-    ["10", null, "09:00", 50_000],
+    ["09", "01:01", "08:59", 22_500], // zero for lateness, edited early rate
+    ["10", null, "09:00", 45_000],
     ["11", "01:00", "09:00", 0],
   ];
   const insert = h.db.prepare("INSERT INTO attendance_records (id,employee_id,outlet_id,shift_key,type,time,work_date,late_minutes) VALUES (?,?,?,?,?,?,?,?)");
@@ -47,9 +48,8 @@ test("percentage deductions follow completed roster days, outlet versions, and i
   const { preview } = await post({ action: "create-preview", outletId, dateFrom: "2020-04-01", dateTo: "2020-04-11" }, 201);
   const { items, totals } = preview.slips[0].snapshot;
   assert.deepEqual(items.map(item => [item.workDate.slice(-2), item.deductionsAmount]), rows.map(([day, , , amount]) => [day, amount]));
-  assert.equal(items[0].forfeitedRegularPay, true);
-  assert.equal(items[1].regularAmount, h.region.dailyBaseSalary);
-  assert.deepEqual(items[8].deductionLines.map(line => [line.key, line.basisPoints, line.amount]), [["late30", 0, 0], ["early30", 125, 25_000]]);
+  assert.equal(items[0].regularAmount, 60_000, "lateness does not forfeit calendar pay");
+  assert.deepEqual(items[8].deductionLines.map(line => [line.key, line.basisPoints, line.amount]), [["late30", 0, 0], ["early30", 125, 22_500]]);
   assert.equal(totals.originalNetAmount, totals.regularAmount - rows.reduce((sum, [, , , amount]) => sum + amount, 0));
 
   const periodId = preview.period.id;

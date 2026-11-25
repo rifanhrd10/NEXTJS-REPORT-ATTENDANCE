@@ -85,6 +85,13 @@
       "when": 1795576931624,
       "tag": "0011_monthly_payroll_rates",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "6",
+      "when": 1795579427712,
+      "tag": "0012_monthly_only_payroll",
+      "breakpoints": true
     }
   ]
 }

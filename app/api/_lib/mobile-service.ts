@@ -98,9 +98,6 @@ function shiftDateKey(dateKey: string, days: number) {
   return `${shifted.getUTCFullYear()}-${String(shifted.getUTCMonth() + 1).padStart(2, "0")}-${String(shifted.getUTCDate()).padStart(2, "0")}`;
 }
 
-function latePenalty(minutes: number) {
-  return minutes > 10 ? 10_000 : 0;
-}
 
 function nearestOutlet(latitude: number, longitude: number, outlets: ApiOutlet[]) {
   return outlets
@@ -128,7 +125,6 @@ function publicRecord(record: ApiAttendanceRecord | null) {
   if (!record) return null;
   return {
     biometricStatus: record.biometricStatus ?? "pending",
-    deduction: record.deduction,
     id: record.id,
     lateMinutes: record.lateMinutes,
     outletId: record.outletId,
@@ -235,7 +231,6 @@ export async function mobileProfileResponse(employee: ApiEmployee, now = new Dat
     homeRegion: context.homeRegion
       ? {
           code: context.homeRegion.code,
-          dailyBaseSalary: Number(context.homeRegion.dailyBaseSalary) || 0,
           id: context.homeRegion.id,
           name: context.homeRegion.name,
         }
@@ -524,9 +519,9 @@ export async function submitMobileAttendance(
     throw error;
   }
 
-  const region = target.outlet.regionId
-    ? await findActiveRegionById(target.outlet.regionId)
-    : null;
+  const region = target.outlet.regionId === context.homeOutlet.regionId
+    ? context.homeRegion
+    : target.outlet.regionId ? await findActiveRegionById(target.outlet.regionId) : null;
   const scheduledShift = target.outlet.shifts![shiftKey];
   const scheduledStart = shiftInterval(date, scheduledShift.start, scheduledShift.end, target.outlet.timezone ?? "Asia/Jakarta").start;
   const delay = payload.type === "Masuk" ? Math.max(0, Math.floor((now.getTime() - scheduledStart) / 60000)) : 0;
@@ -542,8 +537,7 @@ export async function submitMobileAttendance(
     biometricStatus: verification.status,
     capturedAt: payload.capturedAt.toISOString(),
     clientEventId: payload.clientEventId,
-    dailyBaseSalary: Number(region?.dailyBaseSalary) || 0,
-    deduction: payload.type === "Masuk" ? latePenalty(delay) : 0,
+    deduction: 0,
     deviceId: principal.deviceId,
     distance: target.distance,
     evidenceKey: evidence.key,

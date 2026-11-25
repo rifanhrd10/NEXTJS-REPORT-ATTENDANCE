@@ -73,10 +73,7 @@ export async function GET(request: Request) {
     const employees = master.employees
       .filter((employee) => !outletIds || outletIds.includes(employee.outletId))
       .map(({ id: employeeId, code, name, outletId, position, status }) => ({ employeeId, code, name, outletId, position, status }));
-    const scopedEmployeeIds = new Set(employees.map((employee) => employee.employeeId));
-    const scopedRates = rates.filter((rate) => rate.payrollOutletId
-      ? !outletIds || outletIds.includes(rate.payrollOutletId)
-      : scopedEmployeeIds.has(rate.employeeId));
+    const scopedRates = !outletIds ? rates : rates.filter((rate) => outletIds.includes(rate.payrollOutletId));
     return apiJson({ ok: true, from, to, periods, overtime, rates: scopedRates, slips, employees, outlets: master.outlets.filter((outlet) => !outletIds || outletIds.includes(outlet.id)), deductionPolicies, canEditDeductions: admin.role === "Super Admin" || admin.role === "HR Admin", ...(preview ? { preview } : {}) }, { requestId: id });
   } catch (error) { return handleApiError(error, id); }
 }
@@ -92,13 +89,12 @@ export async function POST(request: Request) {
       if (admin.role === "Outlet Manager") throw new ApiProblem(403, "FORBIDDEN", "Manager outlet tidak dapat mengatur potongan presensi.");
       const outletId = stringField(body, "outletId", { min: 1, max: 128 });
       const effectiveFrom = dateKeyField(stringField(body, "effectiveFrom"), "effectiveFrom");
-      const monthlyBaseSalary = deductionInteger(body, "monthlyBaseSalary", 1, 1_000_000_000);
       if (!body.basisPoints || typeof body.basisPoints !== "object" || Array.isArray(body.basisPoints)) {
         throw new ApiProblem(422, "INVALID_FIELD", "Isi persentase untuk semua jenis potongan.");
       }
       const rates = body.basisPoints as Record<string, unknown>;
       const basisPoints = Object.fromEntries(deductionRules.map(({ key }) => [key, deductionInteger(rates, key, 0, 10_000)])) as DeductionRates;
-      await saveAttendanceDeductionPolicy({ outletId, effectiveFrom, monthlyBaseSalary, basisPoints }, { id: admin.id, type: "admin", role: admin.role }, id);
+      await saveAttendanceDeductionPolicy({ outletId, effectiveFrom, basisPoints }, { id: admin.id, type: "admin", role: admin.role }, id);
       return apiJson({ ok: true }, { requestId: id });
     }
     if (action === "create-rate") {
@@ -107,15 +103,9 @@ export async function POST(request: Request) {
       await requireEmployeeScope(admin, employeeId);
       const rateId = await createPayrollRate({
         employeeId,
-        salaryScheme: body.salaryScheme == null ? "daily" : enumField(body, "salaryScheme", ["daily", "monthly"] as const),
-        monthlyBaseSalary: numberField(body, "monthlyBaseSalary", { min: 1, max: 1_000_000_000, optional: true }),
+        monthlyBaseSalary: numberField(body, "monthlyBaseSalary", { min: 1, max: 1_000_000_000 }),
         replaceOpenRate: booleanField(body, "replaceOpenRate", { optional: true }),
-        regularDailyRate: numberField(body, "regularDailyRate", { min: 0, max: 1_000_000_000, optional: true }),
         overtimeHourlyRate: numberField(body, "overtimeHourlyRate", { min: 0, max: 1_000_000_000 }),
-        lateGraceMinutes: numberField(body, "lateGraceMinutes", { min: 0, max: 1440, optional: true }) ?? 10,
-        lateDeduction: numberField(body, "lateDeduction", { min: 0, max: 1_000_000_000, optional: true }) ?? 10_000,
-        forfeitAfterMinutes: body.forfeitAfterMinutes === null ? null : numberField(body, "forfeitAfterMinutes", { min: 0, max: 1440, optional: true }) ?? 20,
-        currency: stringField(body, "currency", { min: 3, max: 3 }).toUpperCase(),
         effectiveFrom: dateKeyField(stringField(body, "effectiveFrom"), "effectiveFrom"),
         effectiveTo: body.effectiveTo ? dateKeyField(stringField(body, "effectiveTo"), "effectiveTo") : null,
         actorAdminId: admin.id, requestId: id,

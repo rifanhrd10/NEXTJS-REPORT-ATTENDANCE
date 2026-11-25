@@ -69,6 +69,8 @@ Authorization: Bearer <accessToken>
 
 Optional `date=YYYY-MM-DD` is validated semantically. Without it, the server resolves an open overnight check-in or the currently active dated roster, otherwise the employee outlet date. `phase` is `belum_masuk`, `sudah_masuk`, or `sudah_pulang`. The response also includes the dated `assignment`, approved `absence`, and relevant `outlet` when present.
 
+The employee web app checks the current schedule when opening **Absensi**. It keeps the camera and submit controls hidden when check-in is blocked by a missing assignment, a scheduled day off, or an approved absence. **Periksa lagi** reloads the latest schedule without signing in again. An open check-in can still proceed to checkout.
+
 ### Salary-period history
 
 ```http
@@ -101,7 +103,7 @@ Content-Type: application/json
 Rules:
 
 - `clientEventId` is a persistent idempotency key. Retrying the same event returns the original record.
-- Evidence must be JPEG/WebP and decode to at most 300 KiB.
+- Evidence must be JPEG/WebP and decode to at most 300 KiB. The employee web app encodes JPEG before upload, with a longest side of at most 640 pixels and a storage payload limit of 96 KiB. It reduces quality or dimensions only if the previous pass exceeds that limit. Existing evidence and the public API limit are unchanged.
 - Capture time must be within five minutes of server time. Server receive time is authoritative.
 - Check-in requires a working dated roster and uses only its assigned active outlet. Checkout stays tied to the open check-in outlet, including cross-outlet assignments.
 - `distance + accuracy` must fit the outlet radius, and accuracy must not exceed 150 metres.

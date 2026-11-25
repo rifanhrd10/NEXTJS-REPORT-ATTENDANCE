@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { UiIcon } from "../ui-icon";
 import { EmployeeOperations } from "../operations/employee-operations";
+import { encodeAttendancePhoto } from "./attendance-photo";
 import "./mobile-attendance.css";
 
 type MobileStep = "attendance" | "history" | "home" | "login" | "success" | "services";
@@ -264,6 +265,16 @@ function phaseLabel(phase: TodayState["phase"] | undefined) {
   return "Memuat";
 }
 
+function attendanceBlockReason(today: TodayState | null) {
+  if (!today) return "Jadwal belum dapat diperiksa.";
+  if (today.phase === "sudah_masuk") return null;
+  if (today.phase === "sudah_pulang") return "Absensi hari ini sudah lengkap.";
+  if (today.absence) return "Ada cuti, izin, atau sakit yang sudah disetujui untuk tanggal ini.";
+  if (today.assignment?.kind === "off") return "Hari ini dijadwalkan libur.";
+  if (!today.assignment) return "Belum ada jadwal kerja. Minta kepala toko atau admin menambahkan jadwal di menu Jadwal & Kebutuhan Staf.";
+  return null;
+}
+
 function biometricLabel(status: MobileRecord["biometricStatus"]) {
   if (status === "verified") return "Terverifikasi";
   if (status === "rejected") return "Gagal diverifikasi";
@@ -333,6 +344,8 @@ export function MobileAttendance() {
   const [pin, setPin] = useState("");
   const [profile, setProfile] = useState<MobileProfile | null>(null);
   const [today, setToday] = useState<TodayState | null>(null);
+  const [checkingSchedule, setCheckingSchedule] = useState(false);
+  const [scheduleError, setScheduleError] = useState("");
   const [history, setHistory] = useState<HistoryState | null>(null);
   const [mode, setMode] = useState<AttendanceMode>("Masuk");
   const [message, setMessage] = useState("");
@@ -346,8 +359,12 @@ export function MobileAttendance() {
   const [lastSuccess, setLastSuccess] = useState<MobileRecord | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
+  const cameraStartId = useRef(0);
+  const blockedReason = scheduleError || attendanceBlockReason(today);
+  const canCapture = !checkingSchedule && !blockedReason;
 
   const stopCamera = useCallback(() => {
+    cameraStartId.current += 1;
     streamRef.current?.getTracks().forEach((track) => track.stop());
     streamRef.current = null;
     if (videoRef.current) videoRef.current.srcObject = null;
@@ -468,6 +485,30 @@ export function MobileAttendance() {
     return () => window.removeEventListener("online", handleOnline);
   }, [flushOutbox, profile]);
 
+  useEffect(() => {
+    if (step !== "attendance" || !checkingSchedule) return;
+    const controller = new AbortController();
+    void mobileApiRequest<TodayState>("/api/v1/mobile/attendance/today", { signal: controller.signal })
+      .then((value) => {
+        if (controller.signal.aborted) return;
+        setToday(value);
+        setMode(value.phase === "belum_masuk" ? "Masuk" : "Pulang");
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setScheduleError("Jadwal tidak dapat diperiksa. Periksa koneksi lalu coba lagi.");
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setCheckingSchedule(false);
+      });
+    return () => controller.abort();
+  }, [step, checkingSchedule]);
+
+  function recheckSchedule() {
+    stopCamera();
+    setScheduleError("");
+    setCheckingSchedule(true);
+  }
+
   async function login(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError("");
@@ -511,6 +552,8 @@ export function MobileAttendance() {
     setPendingCount(0);
     setProfile(null);
     setToday(null);
+    setCheckingSchedule(false);
+    setScheduleError("");
     setHistory(null);
     setLastSuccess(null);
     setMessage("");
@@ -519,56 +562,52 @@ export function MobileAttendance() {
   }
 
   async function startCamera() {
+    if (!canCapture || submitting) return;
     setError("");
     if (!navigator.mediaDevices?.getUserMedia) {
       setCameraPermission("unsupported");
       setError("Browser ini tidak mendukung kamera.");
       return;
     }
+    stopCamera();
+    const startId = cameraStartId.current;
     try {
-      stopCamera();
+      setMessage("");
       const stream = await navigator.mediaDevices.getUserMedia({
         audio: false,
         video: { facingMode: "user", height: { ideal: 720 }, width: { ideal: 720 } },
       });
+      if (startId !== cameraStartId.current) {
+        stream.getTracks().forEach((track) => track.stop());
+        return;
+      }
       streamRef.current = stream;
       if (videoRef.current) {
         videoRef.current.srcObject = stream;
         await videoRef.current.play();
       }
+      if (startId !== cameraStartId.current) return;
       setCameraPermission("granted");
       setCameraReady(true);
       setMessage("Kamera aktif. Posisikan satu wajah di dalam bingkai.");
     } catch {
+      if (startId !== cameraStartId.current) return;
+      stopCamera();
       setCameraPermission("denied");
       setError("Akses kamera ditolak. Izinkan kamera dari pengaturan situs.");
     }
   }
 
-  function captureFacePhoto() {
+  async function captureFacePhoto() {
     const video = videoRef.current;
     if (!video || !cameraReady || video.videoWidth === 0 || video.videoHeight === 0) {
       throw new Error("Aktifkan kamera dan tunggu hingga pratinjau terlihat.");
     }
-    const maxSide = 640;
-    const scale = Math.min(1, maxSide / Math.max(video.videoWidth, video.videoHeight));
-    const canvas = document.createElement("canvas");
-    canvas.width = Math.round(video.videoWidth * scale);
-    canvas.height = Math.round(video.videoHeight * scale);
-    const context = canvas.getContext("2d");
-    if (!context) throw new Error("Foto tidak dapat diambil. Coba lagi.");
-    context.translate(canvas.width, 0);
-    context.scale(-1, 1);
-    context.drawImage(video, 0, 0, canvas.width, canvas.height);
-    const photo = canvas.toDataURL("image/jpeg", 0.72);
-    if (photo.length > 420 * 1024) {
-      throw new Error("Foto terlalu besar. Kurangi resolusi kamera lalu coba lagi.");
-    }
-    return photo;
+    return encodeAttendancePhoto(video);
   }
 
   async function submitAttendance() {
-    if (!profile || submitting) return;
+    if (!profile || !canCapture || submitting) return;
     setSubmitting(true);
     setError("");
     setMessage("Mengambil lokasi dan foto wajah…");
@@ -579,7 +618,7 @@ export function MobileAttendance() {
         accuracy: position.coords.accuracy,
         capturedAt: new Date().toISOString(),
         clientEventId: crypto.randomUUID(),
-        facePhoto: captureFacePhoto(),
+        facePhoto: await captureFacePhoto(),
         latitude: position.coords.latitude,
         longitude: position.coords.longitude,
         type: mode,
@@ -593,6 +632,7 @@ export function MobileAttendance() {
       setPendingCount((count) => count + 1);
       if (!navigator.onLine) {
         setMessage("Absensi menunggu dikirim. Sambungkan internet dalam lima menit.");
+        stopCamera();
         setStep("home");
         return;
       }
@@ -625,9 +665,16 @@ export function MobileAttendance() {
           throw submitError;
         }
         setMessage("Absensi menunggu dikirim dan akan dicoba lagi saat jaringan pulih.");
+        stopCamera();
         setStep("home");
       }
     } catch (submitError) {
+      setMessage("");
+      if (submitError instanceof MobileApiError && ["ROSTER_REQUIRED", "SCHEDULED_OFF", "APPROVED_ABSENCE"].includes(submitError.code)) {
+        stopCamera();
+        recheckSchedule();
+        return;
+      }
       if (
         submitError &&
         typeof submitError === "object" &&
@@ -643,7 +690,13 @@ export function MobileAttendance() {
   }
 
   function navigate(next: MobileStep) {
-    if (next !== "attendance") stopCamera();
+    if (next === "attendance" && step !== "attendance" && navigator.onLine) {
+      recheckSchedule();
+    } else if (next !== "attendance") {
+      stopCamera();
+      setCheckingSchedule(false);
+    }
+    setMessage("");
     setError("");
     setStep(next);
   }
@@ -810,7 +863,7 @@ export function MobileAttendance() {
                   </article>
                 </div>
                 <button className="mobile-presence-menu" disabled={today?.phase === "sudah_pulang"} onClick={() => { setMode(today?.phase === "belum_masuk" ? "Masuk" : "Pulang"); navigate("attendance"); }} type="button">
-                  <span>{today?.phase === "sudah_pulang" ? "Absensi hari ini lengkap" : "Mulai absensi"}</span>
+                  <span>{today?.phase === "sudah_pulang" ? "Absensi hari ini lengkap" : blockedReason ? "Periksa jadwal absensi" : "Mulai absensi"}</span>
                   <UiIcon name={today?.phase === "sudah_pulang" ? "check" : "arrow-right"} size={19} />
                 </button>
               </section>
@@ -822,6 +875,12 @@ export function MobileAttendance() {
               <div className="mobile-screen-heading">
                 <h2 className="section-heading" id="mobile-attendance-title">Absensi</h2>
               </div>
+              {checkingSchedule ? <p className="mobile-alert mobile-alert--info" role="status">Memeriksa jadwal absensi…</p> : blockedReason ? (
+                <div className="mobile-history-card">
+                  <p className="mobile-note" role="status">{blockedReason}</p>
+                  {(scheduleError || today?.phase !== "sudah_pulang") && <button className="secondary-button" type="button" onClick={recheckSchedule}>Periksa lagi</button>}
+                </div>
+              ) : <>
               <div className="mobile-segment">
                 <button className={mode === "Masuk" ? "active" : ""} disabled={today?.phase !== "belum_masuk"} onClick={() => setMode("Masuk")} type="button">Masuk</button>
                 <button className={mode === "Pulang" ? "active" : ""} disabled={today?.phase !== "sudah_masuk"} onClick={() => setMode("Pulang")} type="button">Pulang</button>
@@ -833,7 +892,7 @@ export function MobileAttendance() {
                 {!cameraReady ? <span><UiIcon name="shield" size={18} /> Aktifkan kamera untuk melihat pratinjau</span> : null}
               </div>
               <div className="mobile-actions one">
-                <button className={cameraReady ? "active" : ""} onClick={startCamera} type="button">
+                <button className={cameraReady ? "active" : ""} disabled={submitting} onClick={startCamera} type="button">
                   <UiIcon name={cameraReady ? "refresh" : "shield"} size={18} />
                   {cameraReady ? "Muat ulang kamera" : "Aktifkan kamera"}
                 </button>
@@ -852,10 +911,11 @@ export function MobileAttendance() {
                 <summary>Sebelum mengirim</summary>
                 <p>Pastikan wajah terlihat jelas dan Anda berada di lokasi kerja. Sistem memeriksa jadwal, lokasi, waktu, duplikasi, dan kecocokan wajah. Pratinjau foto bukan tanda verifikasi berhasil.</p>
               </details>
-              <button className="mobile-submit" disabled={!cameraReady || submitting} onClick={submitAttendance} type="button">
+              <button className="mobile-submit" disabled={!canCapture || !cameraReady || submitting} onClick={submitAttendance} type="button">
                 <span>{submitting ? "Menyimpan…" : `Kirim absensi ${mode.toLowerCase()}`}</span>
                 <UiIcon name={submitting ? "refresh" : "arrow-right"} size={19} />
               </button>
+              </>}
             </section>
           ) : null}
 

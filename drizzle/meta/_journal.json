@@ -92,6 +92,13 @@
       "when": 1795579427712,
       "tag": "0012_monthly_only_payroll",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "6",
+      "when": 1795580294556,
+      "tag": "0013_employee_active_inactive",
+      "breakpoints": true
     }
   ]
 }

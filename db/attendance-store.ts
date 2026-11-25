@@ -77,7 +77,7 @@ export type ApiEmployee = {
   shiftKey?: ApiShiftKey;
   fallbackShiftKey?: ApiShiftKey | null;
   position: string;
-  status: "Aktif" | "Cuti" | "Nonaktif";
+  status: "Aktif" | "Nonaktif";
   faceEnrollment: "Terdaftar" | "Belum";
 };
 
@@ -176,7 +176,7 @@ type EmployeeRow = {
   outlet_id: string;
   fallback_shift_key: ApiShiftKey | null;
   position: string;
-  status: "Aktif" | "Cuti" | "Nonaktif";
+  status: "Aktif" | "Nonaktif";
   face_enrollment: "Terdaftar" | "Belum";
 };
 
@@ -541,6 +541,8 @@ async function initializeAttendanceSchema() {
   await ensureColumn("attendance_records", "received_at", "TEXT");
   await ensureColumn("attendance_records", "source", "TEXT NOT NULL DEFAULT 'legacy'");
   await db.batch([
+    // The retired manual leave status already blocked employee sign-in.
+    db.prepare("UPDATE employees SET status = 'Nonaktif', updated_at = CURRENT_TIMESTAMP WHERE status = 'Cuti'"),
     db.prepare(`
       UPDATE admins
       SET username = CASE WHEN id = 'adm-1' THEN 'superadmin' ELSE 'admin-' || rowid END

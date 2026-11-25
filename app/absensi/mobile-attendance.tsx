@@ -17,7 +17,7 @@ type MobileEmployee = {
   name: string;
   outletId: string;
   position: string;
-  status: "Aktif" | "Cuti" | "Nonaktif";
+  status: "Aktif" | "Nonaktif";
 };
 
 type MobileOutlet = {

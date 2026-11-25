@@ -151,6 +151,8 @@ test("workforce requests cover supported CRUD, private evidence, grants, and app
     assert.equal(approved.request.status, "approved");
     assert.equal(approved.request.paid, true);
     assert.equal(approved.request.chargedDays, 1);
+    const master = await h.api("/api/master", { cookie: h.adminCookie });
+    assert.equal(master.employees.find(employee => employee.id === h.employees[0].id).status, "Aktif");
     await expectProblem(h, adminUploadPath, { method: "DELETE", cookie: h.managerCookies[0] }, 409, "ATTACHMENT_NOT_ALLOWED");
 
     const balance = await h.api(`/api/operations/requests/balances?employeeId=${h.employees[0].id}&asOf=${dates.leave}`, {

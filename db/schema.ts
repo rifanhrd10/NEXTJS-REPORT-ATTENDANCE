@@ -72,7 +72,7 @@ export const employees = sqliteTable("employees", {
     .references(() => outlets.id),
   fallbackShiftKey: text("fallback_shift_key", { enum: ["shift1", "shift2"] }),
   position: text("position").notNull().default("Karyawan"),
-  status: text("status", { enum: ["Aktif", "Cuti", "Nonaktif"] })
+  status: text("status", { enum: ["Aktif", "Nonaktif"] })
     .notNull()
     .default("Aktif"),
   faceEnrollment: text("face_enrollment", { enum: ["Terdaftar", "Belum"] })

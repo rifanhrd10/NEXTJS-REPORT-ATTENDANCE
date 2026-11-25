@@ -126,7 +126,7 @@ function parseEmployee(value: unknown): ApiEmployee {
     outletId: stringField(employee, "outletId", { max: 64, pattern: IDENTIFIER_PATTERN }),
     position: stringField(employee, "position", { max: 120 }),
     shiftKey: fallbackShiftKey,
-    status: enumField(employee, "status", ["Aktif", "Cuti", "Nonaktif"] as const) ?? "Aktif",
+    status: enumField(employee, "status", ["Aktif", "Nonaktif"] as const) ?? "Aktif",
   };
 }
 

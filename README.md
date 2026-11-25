@@ -44,6 +44,7 @@ No default password or signing secret exists. Create each employee PIN through t
 
 - **Posisi → Nonaktif** shows existing inactive positions. Edit a position's status to reactivate the same record; its name is still reserved while inactive. Renaming a different position to that name does not merge the two.
 - **Karyawan → Nonaktif** shows deactivated employees. Deactivation revokes employee sessions without deleting the employee record, their code, or their attendance, requests, and payroll history. Edit the same record to reactivate it, rather than creating a duplicate.
+- Master employee status is either **Aktif** or **Nonaktif**. Dated leave is handled in **Cuti & Persetujuan** and does not change the master status. The retired manual **Cuti** status migrates to **Nonaktif** to keep those accounts blocked until an admin explicitly reactivates them.
 - **Laporan Absensi → Karyawan → Detail** includes inactive employees and loads the selected reporting period. Locked payroll slips stay unchanged. Attendance photos follow the separate evidence retention policy.
 
 ## Retail operations
@@ -59,7 +60,7 @@ Detailed contracts: [roster](docs/roster-operations.md), [requests and approvals
 
 ### Rollout requirements
 
-Apply all pending migrations through `0012_monthly_only_payroll.sql` before deploying. Provision dated rosters before reopening employee attendance: check-in no longer guesses the nearest outlet/shift and rejects employees without a working assignment. Existing attendance evidence and locked payroll slips are retained.
+Apply all pending migrations through `0013_employee_active_inactive.sql` before deploying. Provision dated rosters before reopening employee attendance: check-in no longer guesses the nearest outlet/shift and rejects employees without a working assignment. Existing attendance evidence and locked payroll slips are retained.
 
 Grant real leave entitlements and configure staffing requirements; no automatic annual entitlement is invented. In **Lembur & Payroll**, set the monthly base salary and hourly overtime rate for each employee, then review the outlet's attendance deduction percentages. Lock only finished periods with configured salaries and resolved requests.
 

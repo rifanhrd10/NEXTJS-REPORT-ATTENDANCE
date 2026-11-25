@@ -25,7 +25,7 @@ type AttendanceType = "Masuk" | "Pulang" | "Izin" | "Cuti";
 type AttendanceNoteType = "" | "Izin" | "Cuti";
 type AttendanceStatus = "Tepat waktu" | "Terlambat" | "Ditolak";
 type AdminRole = "Super Admin" | "HR Admin" | "Outlet Manager";
-type EmploymentStatus = "Aktif" | "Cuti" | "Nonaktif";
+type EmploymentStatus = "Aktif" | "Nonaktif";
 type SalaryPeriodKey = "period1" | "period2";
 
 type Shift = {
@@ -802,7 +802,7 @@ export function AttendanceApp({
     [employees],
   );
   const listedEmployees = employees.filter((employee) =>
-    employeeStatusView === "all" || (employee.status === "Nonaktif") === (employeeStatusView === "inactive"),
+    (employee.status === "Nonaktif") === (employeeStatusView === "inactive"),
   );
   const listedPositions = positions.filter((position) =>
     positionStatusView === "all" || (position.status === "Nonaktif") === (positionStatusView === "inactive"),
@@ -1635,7 +1635,7 @@ export function AttendanceApp({
             <DataPanel
               actions={
                 <div className="master-list-actions">
-                  <MasterStatusFilter label="Status karyawan" value={employeeStatusView} onChange={setEmployeeStatusView} currentLabel="Aktif / Cuti" inactiveCount={inactiveEmployeeCount} />
+                  <MasterStatusFilter label="Status karyawan" value={employeeStatusView} onChange={setEmployeeStatusView} includeAll={false} inactiveCount={inactiveEmployeeCount} />
                   <button className="secondary-button" onClick={() => openEmployeeModal()} type="button">
                     <UiIcon name="plus" size={16} />Tambah karyawan
                   </button>
@@ -2055,7 +2055,6 @@ export function AttendanceApp({
                 }
               >
                 <option>Aktif</option>
-                <option>Cuti</option>
                 <option>Nonaktif</option>
               </select>
             </label>
@@ -3310,14 +3309,14 @@ function DataPanel({
 }
 
 function MasterStatusFilter({
-  label, value, onChange, currentLabel = "Aktif", inactiveCount,
+  label, value, onChange, includeAll = true, inactiveCount,
 }: {
-  label: string; value: MasterStatusView; onChange: (value: MasterStatusView) => void; currentLabel?: string; inactiveCount: number;
+  label: string; value: MasterStatusView; onChange: (value: MasterStatusView) => void; includeAll?: boolean; inactiveCount: number;
 }) {
   return <select aria-label={label} value={value} onChange={(event) => onChange(event.target.value as MasterStatusView)}>
-    <option value="current">{currentLabel}</option>
+    <option value="current">Aktif</option>
     <option value="inactive">Nonaktif ({inactiveCount})</option>
-    <option value="all">Semua status</option>
+    {includeAll && <option value="all">Semua status</option>}
   </select>;
 }
 

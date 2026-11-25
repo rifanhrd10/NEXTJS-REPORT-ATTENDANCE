@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import { createHarness } from "./crud-harness.mjs";
 
@@ -143,5 +144,24 @@ test("master data CRUD preserves values, credentials, and access boundaries", as
     await h.api("/api/master", { cookie: h.managerCookies[0], body: { regions: [h.region] } }, 403);
     const managerMaster = await h.api("/api/master", { cookie: h.managerCookies[0] });
     assert.deepEqual(managerMaster.outlets.map(o => o.id), [h.outlets[0].id]);
+  });
+
+  await t.test("retiring manual leave keeps prior accounts blocked and rejects new manual leave", async () => {
+    const [active, legacy] = h.employees;
+    const rejected = await h.api("/api/master", {
+      cookie: h.adminCookie,
+      body: { employees: [{ ...legacy, status: "Cuti" }] },
+    }, 422);
+    assert.equal(rejected.code, "INVALID_FIELD");
+    assert.equal((await read()).employees.find(row => row.id === legacy.id).status, "Aktif");
+
+    h.db.prepare("UPDATE employees SET status='Cuti' WHERE id=?").run(legacy.id);
+    h.db.exec(readFileSync(new URL("../drizzle/0013_employee_active_inactive.sql", import.meta.url), "utf8"));
+    const { employees } = await read();
+    assert.equal(employees.find(row => row.id === legacy.id).status, "Nonaktif");
+    assert.equal(employees.find(row => row.id === active.id).status, "Aktif");
+    await h.api("/api/v1/mobile/auth/login", {
+      body: { code: legacy.code, pin: "731946", device: { id: "android:legacy-employee", platform: "android" } },
+    }, 401);
   });
 });

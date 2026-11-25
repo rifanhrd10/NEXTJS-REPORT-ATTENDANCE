@@ -184,8 +184,8 @@ const NAV_ICONS: Record<AdminTabId, UiIconName> = {
 };
 
 
-function SoraBrand({ compact = false }: { compact?: boolean }) {
-  return <div className={`sora-brand${compact ? " compact" : ""}`}>
+function SoraBrand() {
+  return <div className="sora-brand">
     {/* The supplied raster wordmark is intentionally served without image optimization. */}
     {/* eslint-disable-next-line @next/next/no-img-element */}
     <img src="/sora-logo.png" alt="SORA Software" width="800" height="187" />
@@ -735,6 +735,11 @@ export function AttendanceApp({
     if (dashboardDestination) tabHeading.current?.focus();
   }, [dashboardDestination]);
   const [navigationOpen, setNavigationOpen] = useState(false);
+  const navigationToggle = useRef<HTMLButtonElement>(null);
+  const navigationClose = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (navigationOpen) navigationClose.current?.focus();
+  }, [navigationOpen]);
   const [loginUsername, setLoginUsername] = useState("");
   const [loginPassword, setLoginPassword] = useState("");
   const [loginError, setLoginError] = useState("");
@@ -949,6 +954,7 @@ export function AttendanceApp({
     clearBrowserPreference(ADMIN_ACTIVE_TAB_STORAGE_KEY);
     clearBrowserPreference(ADMIN_REPORT_STATE_STORAGE_KEY);
     setCurrentAdmin(null);
+    setNavigationOpen(false);
     setDashboardDestination(null);
     setReportAttendance(null);
     setEmployeeStatusView("current");
@@ -960,9 +966,14 @@ export function AttendanceApp({
     setReportSalaryPeriodStartKey(currentSalaryPeriodStartKey());
   }
 
+  function closeNavigation() {
+    setNavigationOpen(false);
+    navigationToggle.current?.focus();
+  }
+
   function handleAdminTabChange(tab: AdminTabId, destination: DashboardDestination | null = null) {
     if (!adminCanOpenTab(currentAdmin, tab)) return;
-    setNavigationOpen(false);
+    if (navigationOpen) closeNavigation();
     window.localStorage.setItem(ADMIN_ACTIVE_TAB_STORAGE_KEY, tab);
     persistBrowserPreference(
       ADMIN_ACTIVE_TAB_STORAGE_KEY,
@@ -1524,28 +1535,32 @@ export function AttendanceApp({
   }
 
   const sectionName = ADMIN_NAV_GROUPS.find(({ items }) => items.some(([id]) => id === visibleTab))?.title;
+  const storedScope = currentAdmin.outletScope;
+  const outletScopeLabel = !storedScope || storedScope === "all"
+    ? "Semua outlet"
+    : outlets.find((outlet) => outlet.id === storedScope)?.name ?? storedScope;
 
   return (
-    <main className={`app-shell${navigationOpen ? " navigation-open" : ""}`} onKeyDown={(event) => { if (event.key === "Escape") setNavigationOpen(false); }}>
-      {navigationOpen ? <button className="navigation-scrim" aria-label="Tutup navigasi" onClick={() => setNavigationOpen(false)} /> : null}
+    <main className={`app-shell${navigationOpen ? " navigation-open" : ""}`} onKeyDown={(event) => {
+      if (event.key === "Escape" && navigationOpen) closeNavigation();
+    }}>
+      {navigationOpen ? <button className="navigation-scrim" type="button" tabIndex={-1} aria-label="Tutup navigasi" onClick={closeNavigation} /> : null}
       <aside className="sidebar" id="admin-navigation">
-        <div className="sidebar-brand"><SoraBrand compact /><button className="sidebar-close" type="button" aria-label="Tutup navigasi" onClick={() => setNavigationOpen(false)}><UiIcon name="close" /></button></div>
-        <div className="sidebar-scope"><UiIcon name="store" size={17} /><span>{currentAdmin?.outletScope ?? "Semua outlet"}</span></div>
+        <div className="sidebar-header">
+          <div className="sidebar-brand">
+            <div className="sidebar-wordmark">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src="/sora-mark.png" alt="" width="420" height="300" />
+              <span>SORA <small>Attendance</small></span>
+            </div>
+            <button ref={navigationClose} className="sidebar-close" type="button" aria-label="Tutup navigasi" onClick={closeNavigation}><UiIcon name="close" /></button>
+          </div>
+          <div className="sidebar-scope" title={outletScopeLabel}><UiIcon name="store" size={16} /><span>{outletScopeLabel}</span></div>
+        </div>
         <nav aria-label="Navigasi admin">
           {ADMIN_NAV_GROUPS.map((group) => ({
             ...group,
-            items: group.items.filter(([id]) => {
-              if (id === "admin") return currentAdmin?.role === "Super Admin";
-              if (
-                id === "wilayah" ||
-                id === "outlet" ||
-                id === "posisi" ||
-                id === "karyawan"
-              ) {
-                return currentAdmin?.role === "Super Admin" || currentAdmin?.role === "HR Admin";
-              }
-              return true;
-            }),
+            items: group.items.filter(([id]) => adminCanOpenTab(currentAdmin, id)),
           }))
             .filter((group) => group.items.length > 0)
             .map((group) => (
@@ -1554,13 +1569,13 @@ export function AttendanceApp({
                 <div className="nav-stack">
                   {group.items.map(([id, label]) => (
                     <button
-                      className={visibleTab === id ? "nav-item active" : "nav-item"}
+                      className="nav-item"
                       key={id}
                       onClick={() => handleAdminTabChange(id)}
                       type="button"
                       aria-current={visibleTab === id ? "page" : undefined}
                     >
-                      <UiIcon name={NAV_ICONS[id]} size={19} /><span>{label}</span>{visibleTab === id ? <span className="nav-active-indicator" /> : null}
+                      <UiIcon name={NAV_ICONS[id]} size={18} /><span>{label}</span>
                     </button>
                   ))}
                 </div>
@@ -1568,15 +1583,21 @@ export function AttendanceApp({
             ))}
         </nav>
         <div className="sidebar-footer">
-          <div className="sidebar-account"><span className="sidebar-avatar">{currentAdmin?.name.slice(0, 2).toUpperCase() ?? "AD"}</span><div><strong>{currentAdmin?.name ?? "Administrator"}</strong><small>{currentAdmin?.role ?? "Admin"}</small></div></div>
-          <button className="sidebar-logout" onClick={handleLogout} type="button"><UiIcon name="logout" size={18} />Keluar</button>
+          <div className="sidebar-account">
+            <span className="sidebar-avatar" aria-hidden="true">{currentAdmin.name.slice(0, 2).toUpperCase()}</span>
+            <div title={currentAdmin.name}>
+              <strong>{currentAdmin.name}</strong>
+              {currentAdmin.name !== currentAdmin.role && <small>{currentAdmin.role}</small>}
+            </div>
+          </div>
+          <button className="sidebar-logout" onClick={handleLogout} type="button" aria-label="Keluar" title="Keluar"><UiIcon name="logout" size={19} /></button>
         </div>
       </aside>
 
       <section className="workspace">
         <header className="topbar">
           <div className="topbar-title">
-            <button className="navigation-toggle" type="button" aria-label="Buka navigasi" aria-expanded={navigationOpen} aria-controls="admin-navigation" onClick={() => setNavigationOpen(!navigationOpen)}><UiIcon name="menu" /></button>
+            <button ref={navigationToggle} className="navigation-toggle" type="button" aria-label="Buka navigasi" aria-expanded={navigationOpen} aria-controls="admin-navigation" onClick={() => setNavigationOpen(true)}><UiIcon name="menu" /></button>
             <span className="topbar-page-icon" aria-hidden="true"><UiIcon name={NAV_ICONS[visibleTab]} size={27} /></span>
             <div className="topbar-heading">
               <span className="topbar-section">{sectionName}</span>

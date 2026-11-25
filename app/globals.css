@@ -328,59 +328,47 @@ input:disabled, select:disabled, textarea:disabled { cursor: not-allowed; backgr
   font-weight: 700;
 }
 
-.report-filter {
-  display: grid;
-  grid-template-columns: minmax(220px, 0.45fr) minmax(280px, 0.55fr);
-  gap: 14px;
-}
-
-.report-nav-panel {
+.workflow-switch {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: var(--ui-card-padding);
-}
-
-.sheet-tabs {
-  display: inline-flex;
-  flex-wrap: wrap;
-  gap: 6px;
+  gap: 4px;
+  width: fit-content;
+  max-width: 100%;
+  padding: 4px;
   border: 1px solid var(--line);
-  border-radius: 8px;
-  background: #f8fafc;
-  padding: 6px;
+  border-radius: 10px;
+  background: var(--panel);
 }
-
-.sheet-tab {
+.workflow-switch button {
   min-height: var(--ui-control-height);
-  border: 0;
+  padding: 7px 14px;
   border-radius: 6px;
-  background: transparent;
-  color: #344255;
-  padding: 9px 16px;
+  color: #46546c;
   font-size: var(--ui-label-size);
-  font-weight: 500;
+  font-weight: 550;
 }
+.workflow-switch button:hover { background: var(--background); }
+.workflow-switch button[aria-pressed="true"] { background: var(--primary-soft); color: var(--primary-dark); font-weight: 650; }
 
-.sheet-tab.active {
-  background: #ffffff;
-  color: var(--primary-dark);
-}
-
-.salary-period-controls {
-  display: flex;
-  flex-wrap: wrap;
+.report-payroll-link { display: inline-flex; align-items: center; gap: 7px; }
+.report-period {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
-  justify-content: flex-end;
-  gap: 8px;
+  gap: 10px;
+  width: fit-content;
+  max-width: 100%;
+  margin-bottom: 16px;
+  text-align: center;
 }
+.report-period strong, .report-period span { display: block; }
+.report-period span { color: #586780; font-size: .8125rem; }
+.report-period strong { font-size: var(--ui-text-size); font-weight: 600; }
 
 .period-step {
   display: inline-grid;
   place-items: center;
-  width: 40px;
+  width: var(--ui-control-height);
   min-height: var(--ui-control-height);
   border: 1px solid var(--line);
   border-radius: 8px;
@@ -389,40 +377,6 @@ input:disabled, select:disabled, textarea:disabled { cursor: not-allowed; backgr
   padding: 0;
   font-size: 20px;
   font-weight: 500;
-}
-
-.period-toggle {
-  display: inline-flex;
-  gap: 6px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: #f8fafc;
-  padding: 5px;
-}
-
-.period-toggle button {
-  display: inline-grid;
-  gap: 2px;
-  min-width: 112px;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  color: #344255;
-  padding: 8px 12px;
-  font-size: var(--ui-label-size);
-  font-weight: 500;
-  text-align: left;
-}
-
-.period-toggle button small {
-  color: var(--muted);
-  font-size: .8125rem;
-  font-weight: 400;
-}
-
-.period-toggle button.active {
-  background: #ffffff;
-  color: var(--primary-dark);
 }
 
 .master-table { min-width: 34rem; }
@@ -664,13 +618,6 @@ input:disabled, select:disabled, textarea:disabled { cursor: not-allowed; backgr
 .salary-slip {
   display: grid;
   gap: 18px;
-}
-
-.salary-detail-actions {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: 10px;
 }
 
 .salary-slip-header {
@@ -1341,7 +1288,6 @@ input:disabled, select:disabled, textarea:disabled { cursor: not-allowed; backgr
   }
 
   .form-grid,
-  .report-filter,
   .sidebar nav,
   .outlet-row,
   .outlet-map-preview {
@@ -1398,7 +1344,7 @@ input:disabled, select:disabled, textarea:disabled { cursor: not-allowed; backgr
 
   .sidebar,
   .topbar,
-  .salary-detail-actions,
+  .report-detail-actions,
   .mobile-bottom-nav,
   .mobile-shell {
     display: none !important;

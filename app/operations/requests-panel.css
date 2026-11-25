@@ -67,6 +67,11 @@
 }
 
 .requests-panel__card > h3 { margin: 0; color: var(--foreground); font-size: 15px; font-weight: 600; line-height: 1.4; }
+.requests-panel__create-actions { padding: 12px; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
+.requests-panel__create-actions > span { margin-right: auto; color: var(--muted); font-size: var(--ui-label-size); font-weight: 600; }
+.requests-panel__advanced { grid-column: 1 / -1; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--background); }
+.requests-panel__advanced summary { cursor: pointer; color: var(--foreground); font-size: var(--ui-label-size); font-weight: 600; }
+.requests-panel__advanced[open] summary { margin-bottom: 10px; }
 .requests-panel__form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; min-width: 0; }
 .requests-panel__form > label:has(textarea),
 .requests-panel__form > button,

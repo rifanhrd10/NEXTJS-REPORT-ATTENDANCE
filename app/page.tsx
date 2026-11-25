@@ -32,9 +32,7 @@ export default async function Home() {
       initialAdmin={admin}
       initialNow={Date.now()}
       initialReportEmployeeDetailId={initialReportState?.employeeDetailId ?? null}
-      initialReportOutletId={initialReportState?.outletId ?? "outlet-1"}
       initialReportSalaryPeriodStartKey={initialReportState?.salaryPeriodStartKey ?? null}
-      initialReportSheet={initialReportState?.sheet ?? "employee"}
     />
   );
 }

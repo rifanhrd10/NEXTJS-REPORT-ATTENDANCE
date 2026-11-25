@@ -10,7 +10,7 @@ import {
   clearBrowserPreference,
   persistBrowserPreference,
 } from "./admin-session";
-import type { AdminReportSheet, AdminTabId } from "./admin-session";
+import type { AdminTabId } from "./admin-session";
 import { AttendanceCalendar } from "./operations/attendance-calendar";
 import { DashboardPanel, type DashboardDestination } from "./operations/dashboard-panel";
 import { RosterAdminPanel } from "./operations/roster-panel";
@@ -26,7 +26,6 @@ type AttendanceNoteType = "" | "Izin" | "Cuti";
 type AttendanceStatus = "Tepat waktu" | "Terlambat" | "Ditolak";
 type AdminRole = "Super Admin" | "HR Admin" | "Outlet Manager";
 type EmploymentStatus = "Aktif" | "Nonaktif";
-type SalaryPeriodKey = "period1" | "period2";
 
 type Shift = {
   name: string;
@@ -322,13 +321,6 @@ function dateKey(value: string) {
   return `${year}-${month}-${day}`;
 }
 
-function dateOnlyLabel(value: string) {
-  return new Intl.DateTimeFormat("id-ID", {
-    dateStyle: "medium",
-    timeZone: "Asia/Jakarta",
-  }).format(new Date(value));
-}
-
 function clockOnlyLabel(value?: string) {
   if (!value) return "-";
   return new Intl.DateTimeFormat("id-ID", {
@@ -364,105 +356,36 @@ function minutesFromIso(value: string) {
   return hour * 60 + minute;
 }
 
-function localDateKeyFromDate(date: Date) {
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+function currentSalaryPeriodStartKey(date: string) {
+  const [year, month, day] = date.split("-").map(Number);
+  if (day <= 13) return new Date(Date.UTC(year, month - 2, 29)).toISOString().slice(0, 10);
+  return `${date.slice(0, 8)}${day <= 28 ? "14" : "29"}`;
 }
 
-function dateFromLocalDateKey(value: string) {
-  const [year, month, day] = value.split("-").map(Number);
-  return new Date(year, month - 1, day);
-}
-
-function currentSalaryPeriodStartKey(now = new Date()) {
-  const currentYear = now.getFullYear();
-  const currentMonth = now.getMonth();
-  const currentDate = now.getDate();
-
-  if (currentDate <= 13) {
-    return localDateKeyFromDate(new Date(currentYear, currentMonth - 1, 29));
-  }
-
-  if (currentDate <= 28) {
-    return localDateKeyFromDate(new Date(currentYear, currentMonth, 14));
-  }
-
-  return localDateKeyFromDate(new Date(currentYear, currentMonth, 29));
-}
-
-function salaryPeriodKeyFromStartDate(startDate: Date): SalaryPeriodKey {
-  return startDate.getDate() === 14 ? "period2" : "period1";
-}
-
-function salaryPeriodEndDate(startDate: Date) {
-  return startDate.getDate() === 14
-    ? new Date(startDate.getFullYear(), startDate.getMonth(), 28)
-    : new Date(startDate.getFullYear(), startDate.getMonth() + 1, 13);
-}
-
-function payrollMonthFromSalaryPeriodStart(startDate: Date) {
-  return startDate.getDate() === 14
-    ? new Date(startDate.getFullYear(), startDate.getMonth(), 1)
-    : new Date(startDate.getFullYear(), startDate.getMonth() + 1, 1);
-}
-
-function salaryPeriodStartKeyForPayrollMonth(
-  period: SalaryPeriodKey,
-  payrollMonth: Date,
-) {
-  return period === "period1"
-    ? localDateKeyFromDate(
-        new Date(payrollMonth.getFullYear(), payrollMonth.getMonth() - 1, 29),
-      )
-    : localDateKeyFromDate(
-        new Date(payrollMonth.getFullYear(), payrollMonth.getMonth(), 14),
-      );
+function salaryPeriodEndKey(startKey: string) {
+  const [year, month, day] = startKey.split("-").map(Number);
+  if (day === 14) return `${startKey.slice(0, 8)}28`;
+  // When February has no 29th, the first period starts on March 1.
+  return new Date(Date.UTC(year, day === 1 ? month - 1 : month, 13)).toISOString().slice(0, 10);
 }
 
 function shiftSalaryPeriodStartKey(startKey: string, direction: -1 | 1) {
-  const startDate = dateFromLocalDateKey(startKey);
-  const isPeriodTwo = startDate.getDate() === 14;
-  const shiftedDate =
-    direction === -1
-      ? isPeriodTwo
-        ? new Date(startDate.getFullYear(), startDate.getMonth() - 1, 29)
-        : new Date(startDate.getFullYear(), startDate.getMonth(), 14)
-      : isPeriodTwo
-        ? new Date(startDate.getFullYear(), startDate.getMonth(), 29)
-        : new Date(startDate.getFullYear(), startDate.getMonth() + 1, 14);
-
-  return localDateKeyFromDate(shiftedDate);
+  return direction === -1 ? currentSalaryPeriodStartKey(shiftDate(startKey, -1)) : shiftDate(salaryPeriodEndKey(startKey), 1);
 }
 
-function salaryPeriodFromStartKey(startKey: string) {
-  const startDate = dateFromLocalDateKey(startKey);
-  const endDate = salaryPeriodEndDate(startDate);
-  const period = salaryPeriodKeyFromStartDate(startDate);
-  const rangeFormatter = new Intl.DateTimeFormat("id-ID", {
-    day: "numeric",
-    month: "long",
-    timeZone: "Asia/Jakarta",
-  });
-  const dayCount =
-    Math.round((endDate.getTime() - startDate.getTime()) / 86_400_000) + 1;
+const reportRangeFormatter = new Intl.DateTimeFormat("id-ID", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+const reportDayFormatter = new Intl.DateTimeFormat("id-ID", { day: "2-digit", month: "short", timeZone: "UTC" });
 
+function attendanceReportPeriod(startKey: string) {
+  const start = new Date(`${startKey}T00:00:00Z`);
+  const end = new Date(`${salaryPeriodEndKey(startKey)}T00:00:00Z`);
+  const dayCount = Math.round((end.getTime() - start.getTime()) / 86_400_000) + 1;
   return {
+    label: reportRangeFormatter.formatRange(start, end),
     days: Array.from({ length: dayCount }, (_, index) => {
-      const date = new Date(startDate);
-      date.setDate(startDate.getDate() + index);
-      return {
-        key: localDateKeyFromDate(date),
-        label: new Intl.DateTimeFormat("id-ID", {
-          day: "2-digit",
-          month: "short",
-          timeZone: "Asia/Jakarta",
-        }).format(date),
-      };
+      const day = new Date(start.getTime() + index * 86_400_000);
+      return { key: day.toISOString().slice(0, 10), label: reportDayFormatter.format(day) };
     }),
-    endDate,
-    key: period,
-    label: `${period === "period1" ? "Periode 1" : "Periode 2"} · ${rangeFormatter.format(startDate)}–${rangeFormatter.format(endDate)}`,
-    payrollMonth: payrollMonthFromSalaryPeriodStart(startDate),
-    startDate,
   };
 }
 
@@ -706,17 +629,13 @@ export function AttendanceApp({
   initialAdmin,
   initialNow,
   initialReportEmployeeDetailId = null,
-  initialReportOutletId = "outlet-1",
   initialReportSalaryPeriodStartKey = null,
-  initialReportSheet = "employee",
 }: {
   initialActiveTab?: AdminTabId;
   initialAdmin: AdminPrincipal | null;
   initialNow: number;
   initialReportEmployeeDetailId?: string | null;
-  initialReportOutletId?: string;
   initialReportSalaryPeriodStartKey?: string | null;
-  initialReportSheet?: AdminReportSheet;
 }) {
   const [currentAdmin, setCurrentAdmin] = useState(initialAdmin);
   const isLoggedIn = currentAdmin !== null;
@@ -770,16 +689,11 @@ export function AttendanceApp({
   const [editingRegion, setEditingRegion] = useState<string | null>(null);
   const [editingPosition, setEditingPosition] = useState<string | null>(null);
   const [crudModal, setCrudModal] = useState<CrudModal>(null);
-  const [reportSheet, setReportSheet] =
-    useState<AdminReportSheet>(
-      initialReportSheet === "outlet" ? "employee" : initialReportSheet,
-    );
   const [reportEmployeeDetailId, setReportEmployeeDetailId] = useState<string | null>(
     initialReportEmployeeDetailId,
   );
-  const [reportOutletId, setReportOutletId] = useState(initialReportOutletId);
   const [reportSalaryPeriodStartKey, setReportSalaryPeriodStartKey] = useState(
-    () => initialReportSalaryPeriodStartKey ?? currentSalaryPeriodStartKey(dateFromLocalDateKey(initialDates.jakarta)),
+    () => initialReportSalaryPeriodStartKey ?? currentSalaryPeriodStartKey(initialDates.jakarta),
   );
   const [outletLocationNote, setOutletLocationNote] = useState("");
   const [outletLocationTone, setOutletLocationTone] =
@@ -816,9 +730,6 @@ export function AttendanceApp({
     () => admins.filter((admin) => admin.status === "Aktif"),
     [admins],
   );
-  const activeReportOutletId = activeOutlets.some((outlet) => outlet.id === reportOutletId)
-    ? reportOutletId
-    : activeOutlets[0]?.id ?? reportOutletId;
   const outletDraftCoordinatesValid =
     coordinateIsValid(outletDraft.latitude) && coordinateIsValid(outletDraft.longitude);
   const outletDraftCoordinates = outletCoordinates(outletDraft);
@@ -878,15 +789,13 @@ export function AttendanceApp({
   }, [isLoggedIn]);
 
   const reportAttendanceQuery = useMemo(() => {
-    if (!isLoggedIn || visibleTab !== "laporan" || reportSheet === "salary") return null;
-    if (reportSheet === "employee" && !reportEmployeeDetailId) return null;
-    const start = dateFromLocalDateKey(reportSalaryPeriodStartKey);
+    if (!isLoggedIn || visibleTab !== "laporan" || !reportEmployeeDetailId) return null;
     return new URLSearchParams({
       from: reportSalaryPeriodStartKey,
-      to: localDateKeyFromDate(salaryPeriodEndDate(start)),
-      ...(reportEmployeeDetailId ? { employeeId: reportEmployeeDetailId } : { outletId: activeReportOutletId }),
+      to: salaryPeriodEndKey(reportSalaryPeriodStartKey),
+      employeeId: reportEmployeeDetailId,
     }).toString();
-  }, [isLoggedIn, visibleTab, reportSheet, reportEmployeeDetailId, reportSalaryPeriodStartKey, activeReportOutletId]);
+  }, [isLoggedIn, visibleTab, reportEmployeeDetailId, reportSalaryPeriodStartKey]);
   const currentReport = reportAttendance?.query === reportAttendanceQuery ? reportAttendance : null;
   const attendance = currentReport?.records ?? attendanceSeed;
 
@@ -906,11 +815,10 @@ export function AttendanceApp({
   }, [reportAttendanceQuery]);
 
   useEffect(() => {
+    if (!isLoggedIn) return;
     const reportState = JSON.stringify({
       employeeDetailId: reportEmployeeDetailId,
-      outletId: activeReportOutletId,
       salaryPeriodStartKey: reportSalaryPeriodStartKey,
-      sheet: reportSheet,
     });
 
     window.localStorage.setItem(ADMIN_REPORT_STATE_STORAGE_KEY, reportState);
@@ -919,12 +827,7 @@ export function AttendanceApp({
       reportState,
       60 * 60 * 24 * 30,
     );
-  }, [
-    activeReportOutletId,
-    reportEmployeeDetailId,
-    reportSalaryPeriodStartKey,
-    reportSheet,
-  ]);
+  }, [isLoggedIn, reportEmployeeDetailId, reportSalaryPeriodStartKey]);
 
   async function handleLogin(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -960,10 +863,8 @@ export function AttendanceApp({
     setEmployeeStatusView("current");
     setPositionStatusView("current");
     setActiveTab("kalender");
-    setReportSheet("employee");
     setReportEmployeeDetailId(null);
-    setReportOutletId("outlet-1");
-    setReportSalaryPeriodStartKey(currentSalaryPeriodStartKey());
+    setReportSalaryPeriodStartKey(currentSalaryPeriodStartKey(initialDates.jakarta));
   }
 
   function closeNavigation() {
@@ -1455,11 +1356,8 @@ export function AttendanceApp({
         const nextOutlets = outlets.map((item) =>
           item.id === crudModal.id ? { ...item, status: "Nonaktif" as const } : item,
         );
-        const nextActiveOutletId =
-          nextOutlets.find((item) => item.status === "Aktif")?.id ?? "outlet-1";
         await pushAdminMasterToApi({ outlets: nextOutlets });
         setOutlets(nextOutlets);
-        if (reportOutletId === crudModal.id) setReportOutletId(nextActiveOutletId);
       }
       if (crudModal.entity === "region") {
         const nextRegions = regions.map((item) =>
@@ -1628,22 +1526,17 @@ export function AttendanceApp({
 
         {visibleTab === "laporan" ? (
           <AttendanceReport
-            activeOutlets={activeOutlets}
             attendance={attendance}
             attendanceLoading={Boolean(reportAttendanceQuery && !currentReport)}
             attendanceError={currentReport?.error}
             employees={employees}
-            initialDate={initialDates.utc}
+            onOpenPayroll={() => handleAdminTabChange("payroll")}
             onEditAttendanceDay={openAttendanceEditModal}
             outlets={outlets}
             reportEmployeeDetailId={reportEmployeeDetailId}
-            reportOutletId={activeReportOutletId}
             reportSalaryPeriodStartKey={reportSalaryPeriodStartKey}
-            reportSheet={reportSheet}
             setReportEmployeeDetailId={setReportEmployeeDetailId}
-            setReportOutletId={setReportOutletId}
             setReportSalaryPeriodStartKey={setReportSalaryPeriodStartKey}
-            setReportSheet={setReportSheet}
           />
         ) : null}
 
@@ -2776,41 +2669,31 @@ function tabTitle(tab: string) {
 
 
 function AttendanceReport({
-  activeOutlets,
   attendance,
   attendanceLoading,
   attendanceError,
   employees,
-  initialDate,
+  onOpenPayroll,
   onEditAttendanceDay,
   outlets,
   reportEmployeeDetailId,
-  reportOutletId,
   reportSalaryPeriodStartKey,
-  reportSheet,
   setReportEmployeeDetailId,
-  setReportOutletId,
   setReportSalaryPeriodStartKey,
-  setReportSheet,
 }: {
-  activeOutlets: Outlet[];
   attendance: AttendanceRecord[];
   attendanceLoading: boolean;
   attendanceError?: string;
   employees: Employee[];
-  initialDate: string;
+  onOpenPayroll: () => void;
   onEditAttendanceDay: (employeeId: string, workDate: string) => void;
   outlets: Outlet[];
   reportEmployeeDetailId: string | null;
-  reportOutletId: string;
   reportSalaryPeriodStartKey: string;
-  reportSheet: AdminReportSheet;
   setReportEmployeeDetailId: (value: string | null) => void;
-  setReportOutletId: (value: string) => void;
   setReportSalaryPeriodStartKey: (
     value: string | ((currentValue: string) => string),
   ) => void;
-  setReportSheet: (value: AdminReportSheet) => void;
 }) {
   const salaryPeriodStartKey = reportSalaryPeriodStartKey;
   const setSalaryPeriodStartKey = setReportSalaryPeriodStartKey;
@@ -2818,11 +2701,9 @@ function AttendanceReport({
     (employee) => employee.id === reportEmployeeDetailId,
   );
   const selectedSalaryPeriod = useMemo(
-    () => salaryPeriodFromStartKey(salaryPeriodStartKey),
+    () => attendanceReportPeriod(salaryPeriodStartKey),
     [salaryPeriodStartKey],
   );
-  const salaryPeriod = selectedSalaryPeriod.key;
-  const salaryPeriodLabel = selectedSalaryPeriod.label;
 
   const employeeDetailRows = useMemo(() => {
     if (!reportEmployeeDetailId) return [];
@@ -2911,170 +2792,10 @@ function AttendanceReport({
     });
   }, [attendance, outlets, reportEmployeeDetailId, selectedSalaryPeriod.days]);
 
-  const outletRows = useMemo(() => {
-    const groups = new Map<string, AttendanceRecord[]>();
-
-    attendance
-      .filter((record) => record.outletId === reportOutletId)
-      .forEach((record) => {
-        const key = `${record.employeeId}-${record.workDate ?? dateKey(record.time)}`;
-        groups.set(key, [...(groups.get(key) ?? []), record]);
-      });
-
-    return Array.from(groups.values())
-      .map((records) => {
-        const sortedRecords = [...records].sort(
-          (first, second) =>
-            new Date(first.time).getTime() - new Date(second.time).getTime(),
-        );
-        const inRecord = sortedRecords.find((record) => record.type === "Masuk");
-        const outRecord = [...sortedRecords]
-          .reverse()
-          .find((record) => record.type === "Pulang");
-        const noteRecord = sortedRecords.find(
-          (record) => record.type === "Izin" || record.type === "Cuti",
-        );
-        const baseRecord = inRecord ?? outRecord ?? noteRecord ?? sortedRecords[0];
-        const employee = employees.find((item) => item.id === baseRecord.employeeId);
-        const outlet = outlets.find((item) => item.id === baseRecord.outletId);
-        const shift = outlet?.shifts[baseRecord.shiftKey];
-        const shiftStart = shift ? minutesFromTime(shift.start) : 0;
-        let shiftEnd = shift ? minutesFromTime(shift.end) : 0;
-        let outMinutes = outRecord ? minutesFromIso(outRecord.time) : 0;
-
-        if (shift && shiftEnd <= shiftStart) shiftEnd += 24 * 60;
-        if (outRecord && outMinutes < shiftStart) outMinutes += 24 * 60;
-
-        const earlyLeaveMinutes = outRecord
-          ? Math.max(0, shiftEnd - outMinutes)
-          : null;
-        const rejectedRecord = sortedRecords.find(
-          (record) => record.status === "Ditolak",
-        );
-        const lateMinutes = attendanceLateMinutes(inRecord, outlet);
-        const note = noteRecord
-          ? noteRecord.attendanceNote
-            ? `${noteRecord.type}: ${noteRecord.attendanceNote}`
-            : noteRecord.type
-          : rejectedRecord
-            ? rejectedRecord.faceStatus
-            : !outRecord
-              ? "Belum absen pulang"
-              : earlyLeaveMinutes && earlyLeaveMinutes > 0
-                ? "Pulang cepat"
-                : lateMinutes > 0
-                  ? "Terlambat"
-                  : "Lengkap";
-
-        return {
-          date: dateOnlyLabel(baseRecord.time),
-          dateSort: baseRecord.workDate ?? dateKey(baseRecord.time),
-          employeeName: employee?.name ?? "-",
-          inRecord,
-          inTime: noteRecord ? "-" : clockOnlyLabel(inRecord?.time),
-          lateMinutes: noteRecord ? 0 : lateMinutes,
-          note,
-          outRecord,
-          shiftName: noteRecord ? "-" : attendanceShiftLabel(baseRecord.shiftKey),
-          outTime: noteRecord ? "-" : clockOnlyLabel(outRecord?.time),
-          earlyLeaveMinutes: noteRecord ? null : earlyLeaveMinutes,
-        };
-      })
-      .sort((first, second) => second.dateSort.localeCompare(first.dateSort));
-  }, [attendance, employees, outlets, reportOutletId]);
-
-  const showOutletReport = false;
-  const reportPeriodControls = (
-    <div className="salary-period-controls">
-      <button
-        aria-label="Periode sebelumnya"
-        className="period-step"
-        onClick={() => {
-          setSalaryPeriodStartKey((startKey) =>
-            shiftSalaryPeriodStartKey(startKey, -1),
-          );
-        }}
-        type="button"
-      >
-        ‹
-      </button>
-      <div className="period-toggle" role="tablist" aria-label="Periode laporan">
-        <button
-          className={salaryPeriod === "period1" ? "active" : ""}
-          onClick={() => {
-            setSalaryPeriodStartKey(
-              salaryPeriodStartKeyForPayrollMonth(
-                "period1",
-                selectedSalaryPeriod.payrollMonth,
-              ),
-            );
-          }}
-          type="button"
-        >
-          Periode 1
-          <small>29–13</small>
-        </button>
-        <button
-          className={salaryPeriod === "period2" ? "active" : ""}
-          onClick={() => {
-            setSalaryPeriodStartKey(
-              salaryPeriodStartKeyForPayrollMonth(
-                "period2",
-                selectedSalaryPeriod.payrollMonth,
-              ),
-            );
-          }}
-          type="button"
-        >
-          Periode 2
-          <small>14–28</small>
-        </button>
-      </div>
-      <button
-        aria-label="Periode berikutnya"
-        className="period-step"
-        onClick={() => {
-          setSalaryPeriodStartKey((startKey) =>
-            shiftSalaryPeriodStartKey(startKey, 1),
-          );
-        }}
-        type="button"
-      >
-        ›
-      </button>
-    </div>
-  );
-
-
   return (
     <section className="content-grid">
-      <section className="panel report-nav-panel" aria-label="Navigasi laporan absensi">
-        <div className="sheet-tabs" role="tablist" aria-label="Jenis laporan">
-          <button
-            className={reportSheet === "employee" ? "sheet-tab active" : "sheet-tab"}
-            onClick={() => {
-              setReportSheet("employee");
-              setReportEmployeeDetailId(null);
-            }}
-            type="button"
-          >
-            Karyawan
-          </button>
-          <button
-            className={reportSheet === "salary" ? "sheet-tab active" : "sheet-tab"}
-            onClick={() => {
-              setReportSheet("salary");
-              setReportEmployeeDetailId(null);
-            }}
-            type="button"
-          >
-            Gaji
-          </button>
-        </div>
-      </section>
-
-      {reportSheet === "employee" && !reportEmployeeDetailId ? (
-        <DataPanel title="Daftar karyawan">
+      {!reportEmployeeDetailId ? (
+        <DataPanel title="Pilih karyawan" actions={<button className="ghost-button report-payroll-link" type="button" onClick={onOpenPayroll}><UiIcon name="wallet" size={17} />Buka Payroll</button>}>
           <div className="table-wrap" role="region" aria-label="Karyawan dalam laporan" tabIndex={0}>
             <table className="employee-report-table">
               <thead>
@@ -3111,25 +2832,21 @@ function AttendanceReport({
               </tbody>
             </table>
           </div>
+          {employees.length === 0 && <p className="empty-state">Belum ada karyawan.</p>}
         </DataPanel>
-      ) : null}
-
-      {reportSheet === "employee" && reportEmployeeDetailId ? (
+      ) : (
         <DataPanel
-          actions={
-            <div className="salary-detail-actions">
-              <button
-                className="ghost-button"
-                onClick={() => setReportEmployeeDetailId(null)}
-                type="button"
-              >
-                Kembali ke daftar
-              </button>
-              {reportPeriodControls}
-            </div>
-          }
-          title={`Absensi ${selectedReportEmployee?.name ?? "Karyawan"} · ${salaryPeriodLabel}`}
+          actions={<button className="ghost-button report-detail-actions" onClick={() => setReportEmployeeDetailId(null)} type="button">Kembali ke daftar</button>}
+          title={`Absensi ${selectedReportEmployee?.name ?? "karyawan"}`}
         >
+          <div className="report-period" role="group" aria-label="Periode absensi">
+            <button className="period-step" type="button" aria-label="Periode sebelumnya" onClick={() => setSalaryPeriodStartKey((start) => shiftSalaryPeriodStartKey(start, -1))}>‹</button>
+            <div aria-live="polite">
+              <span>Periode absensi</span>
+              <strong>{selectedSalaryPeriod.label}</strong>
+            </div>
+            <button className="period-step" type="button" aria-label="Periode berikutnya" onClick={() => setSalaryPeriodStartKey((start) => shiftSalaryPeriodStartKey(start, 1))}>›</button>
+          </div>
           {attendanceLoading && <p className="empty-state" role="status">Memuat riwayat absensi…</p>}
           {attendanceError && <p className="form-error" role="alert">{attendanceError}</p>}
           {!attendanceLoading && !attendanceError && <div className="table-wrap" role="region" aria-label="Riwayat absensi karyawan" tabIndex={0}>
@@ -3184,7 +2901,7 @@ function AttendanceReport({
                         }
                         type="button"
                       >
-                        Edit
+                        Koreksi
                       </button>
                     </td>
                   </tr>
@@ -3193,88 +2910,7 @@ function AttendanceReport({
             </table>
           </div>}
         </DataPanel>
-      ) : null}
-
-      {showOutletReport && reportSheet === "outlet" ? (
-        <>
-          <DataPanel title="Filter sheet outlet">
-            <div className="report-filter">
-              <label>
-                Pilih outlet
-                <select
-                  value={reportOutletId}
-                  onChange={(event) => setReportOutletId(event.target.value)}
-                >
-                  {activeOutlets.map((outlet) => (
-                    <option key={outlet.id} value={outlet.id}>
-                      {outlet.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            </div>
-          </DataPanel>
-
-          <DataPanel title="Laporan outlet">
-            <div className="table-wrap">
-              <table className="report-table">
-                <thead>
-                  <tr>
-                    <th>Karyawan</th>
-                    <th>Tanggal</th>
-                    <th>Shift</th>
-                    <th>In</th>
-                    <th>Bukti In</th>
-                    <th>Out</th>
-                    <th>Bukti Out</th>
-                    <th>Telat</th>
-                    <th>Pulang Cepat</th>
-                    <th>Keterangan</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {outletRows.length ? (
-                    outletRows.map((row) => (
-                      <tr key={`${row.employeeName}-${row.date}`}>
-                        <td>{row.employeeName}</td>
-                        <td>{row.date}</td>
-                        <td>{row.shiftName}</td>
-                        <td>{row.inTime}</td>
-                        <td>
-                          <AttendanceEvidence record={row.inRecord} />
-                        </td>
-                        <td>{row.outTime}</td>
-                        <td>
-                          <AttendanceEvidence record={row.outRecord} />
-                        </td>
-                        <td>{row.lateMinutes} menit</td>
-                        <td>
-                          {row.earlyLeaveMinutes === null
-                            ? "-"
-                            : `${row.earlyLeaveMinutes} menit`}
-                        </td>
-                        <td>
-                          <span className={`badge ${statusTone(row.note)}`}>
-                            {row.note}
-                          </span>
-                        </td>
-                      </tr>
-                    ))
-                  ) : (
-                    <tr>
-                      <td colSpan={10}>
-                        Belum ada data absensi untuk outlet ini.
-                      </td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </DataPanel>
-        </>
-      ) : null}
-
-      {reportSheet === "salary" ? <PayrollAdminPanel today={initialDate} /> : null}
+      )}
     </section>
   );
 }

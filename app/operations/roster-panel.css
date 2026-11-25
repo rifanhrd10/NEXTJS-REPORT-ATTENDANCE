@@ -142,6 +142,22 @@
   line-height: 1.3;
 }
 
+.roster-section-heading {
+  gap: 12px;
+}
+
+.roster-section-heading > h3 {
+  margin: 0;
+  color: var(--foreground);
+  font-size: 17px;
+  font-weight: 600;
+}
+
+.roster-edit-form {
+  scroll-margin-top: 20px;
+  border-color: color-mix(in srgb, var(--primary) 32%, var(--line));
+}
+
 .roster-card > p,
 .roster-help {
   margin: 0;

@@ -1,6 +1,7 @@
 import { adminCanAccessOutlet, requireAdmin } from "../../_lib/admin-auth";
 import { apiJson, ApiProblem, handleApiError, readJsonBody, requestId, requireSameOrigin } from "../../_lib/http";
 import {
+  createRosterAssignments,
   decideShiftSwap,
   deleteRosterAssignment,
   deleteStaffingRequirement,
@@ -72,13 +73,24 @@ export async function POST(request: Request) {
     const admin = await requireAdmin(request, ["Super Admin", "HR Admin", "Outlet Manager"]);
     const body = await readJsonBody(request);
     const action = text(body, "action");
-    if (action === "assignment.save") {
+    if (action === "assignment.save" || action === "assignment.create-many") {
       const kind = body.kind;
       if (kind !== "work" && kind !== "off") throw new ApiProblem(422, "INVALID_FIELD", "kind tidak valid.");
+      const target = {
+        employeeId: text(body, "employeeId"), outletId: text(body, "outletId"),
+        shiftKey: shift(body.shiftKey), kind, reason: text(body, "reason"),
+      } as const;
+      if (action === "assignment.create-many") {
+        if (!Array.isArray(body.workDates) || !body.workDates.every((value) => typeof value === "string")) {
+          throw new ApiProblem(422, "INVALID_DATES", "Pilih tanggal kerja yang akan dibuat.");
+        }
+        const assignments = await createRosterAssignments(admin, { ...target, workDates: body.workDates });
+        return apiJson({ ok: true, assignments }, { status: 201, requestId: id });
+      }
       const assignment = await saveRosterAssignment(admin, {
-        ...(body.id ? { id: text(body, "id") } : {}),
-        employeeId: text(body, "employeeId"), outletId: text(body, "outletId"), workDate: text(body, "workDate"),
-        shiftKey: shift(body.shiftKey), kind, start: text(body, "start"), end: text(body, "end"), reason: text(body, "reason"),
+        ...target, ...(body.id ? { id: text(body, "id") } : {}),
+        workDate: text(body, "workDate"),
+        ...(body.start !== undefined || body.end !== undefined ? { start: text(body, "start"), end: text(body, "end") } : {}),
       });
       return apiJson({ ok: true, assignment }, { requestId: id });
     }

@@ -60,6 +60,45 @@ async function createSwap(pair, reason) {
 }
 
 test("roster assignment, staffing requirement, and shift swap CRUD", async (t) => {
+  await t.test("multi-date assignment uses outlet hours and never partially writes on conflict", async () => {
+    const path = "/api/operations/roster";
+    const range = `${path}?from=2040-02-01&to=2040-02-12`;
+    const body = {
+      action: "assignment.create-many",
+      employeeId: employees[0].id, outletId: outlets[0].id, shiftKey: "shift2",
+      kind: "work", reason: "Rencana shift sore", start: "00:01", end: "00:02",
+      workDates: ["2040-02-02", "2040-02-06", "2040-02-12"],
+    };
+    await expectProblem(path, { cookie: managerCookies[1], body }, 403, "OUTLET_FORBIDDEN");
+    await expectProblem(path, { cookie: adminCookie, body: { ...body, workDates: ["2040-02-30"] } }, 422, "INVALID_DATE");
+    const created = await api(path, { cookie: adminCookie, body }, 201);
+    assert.deepEqual(created.assignments.map(({ workDate, start, end }) => [workDate, start, end]),
+      body.workDates.map(date => [date, "16:00", "23:00"]));
+
+    await expectProblem(path, { cookie: adminCookie, body: {
+      ...body, kind: "off", workDates: ["2040-02-01", body.workDates[1]], reason: "Rencana libur",
+    } }, 409, "ROSTER_CONFLICT");
+
+    const { assignments, history } = await api(range, { cookie: adminCookie });
+    assert.deepEqual(assignments.map(item => item.id), created.assignments.map(item => item.id));
+    assert.deepEqual(history.map(item => item.work_date).sort(), body.workDates);
+    const employeeRead = await api("/api/v1/mobile/roster?from=2040-02-01&to=2040-02-12", { headers: employeeAHeaders });
+    assert.deepEqual(employeeRead.assignments.map(item => item.workDate), body.workDates);
+  });
+
+  await t.test("editing without hour overrides preserves the old snapshot until the shift changes", async () => {
+    const old = await createAssignment({ workDate: "2040-02-16", start: "08:30", end: "16:30" });
+    const path = "/api/operations/roster";
+    const body = {
+      action: "assignment.save", id: old.id, employeeId: old.employeeId, outletId: old.outletId,
+      workDate: old.workDate, kind: "work", shiftKey: old.shiftKey, reason: "Ralat catatan jadwal",
+    };
+    const same = await api(path, { cookie: adminCookie, body });
+    assert.deepEqual([same.assignment.start, same.assignment.end], ["08:30", "16:30"]);
+    const switched = await api(path, { cookie: adminCookie, body: { ...body, shiftKey: "shift2" } });
+    assert.deepEqual([switched.assignment.start, switched.assignment.end], ["16:00", "23:00"]);
+  });
+
   await t.test("assignment create, read, update, conflict, and delete", async () => {
     const created = await createAssignment();
     assert.equal(created.employeeId, employees[0].id);

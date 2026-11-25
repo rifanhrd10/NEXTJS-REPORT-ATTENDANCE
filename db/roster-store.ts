@@ -397,18 +397,76 @@ async function assertNoOverlap(db: D1DatabaseLike, employeeId: string, startAt: 
     throw new ApiProblem(409, "SHIFT_OVERLAP", "Jadwal bertumpang tindih dengan shift lain, termasuk shift lintas malam dan zona waktu berbeda.");
   }
 }
-export async function saveRosterAssignment(admin: AdminPrincipal, input: Omit<RosterAssignment, "id"> & { id?: string; reason: string }) {
-  validDate(input.workDate); if (!TIME.test(input.start) || !TIME.test(input.end)) throw new ApiProblem(422, "INVALID_TIME", "Jam shift harus HH:mm.");
-  if (!input.reason.trim()) throw new ApiProblem(422, "REASON_REQUIRED", "Alasan perubahan wajib diisi.");
+type AssignmentTarget = Pick<RosterAssignment, "employeeId" | "outletId" | "shiftKey" | "kind"> & { reason: string };
+type AssignmentOutlet = {
+  timezone: string;
+  shift_1_start: string; shift_1_end: string;
+  shift_2_start: string; shift_2_end: string;
+};
+
+async function loadAssignmentTarget(admin: AdminPrincipal, input: AssignmentTarget) {
+  const reason = input.reason.trim();
+  if (!reason) throw new ApiProblem(422, "REASON_REQUIRED", "Alasan perubahan wajib diisi.");
   if (!canAccess(admin, input.outletId)) throw new ApiProblem(403, "OUTLET_FORBIDDEN", "Outlet di luar cakupan admin.");
-  await ensureRosterSchema(); const db = await getD1();
+  await ensureRosterSchema();
+  const db = await getD1();
   const employee = await db.prepare("SELECT id,outlet_id,status FROM employees WHERE id=?").bind(input.employeeId).first<{ id: string; outlet_id: string; status: string }>();
   if (!employee || employee.status === "Nonaktif") throw new ApiProblem(422, "EMPLOYEE_INVALID", "Karyawan aktif tidak ditemukan.");
   if (admin.role === "Outlet Manager" && employee.outlet_id !== admin.outletScope) {
     throw new ApiProblem(403, "EMPLOYEE_FORBIDDEN", "Karyawan di luar cakupan outlet admin.");
   }
-  const outlet = await db.prepare("SELECT id,timezone FROM outlets WHERE id=? AND status='Aktif'").bind(input.outletId).first<{ id: string; timezone: string }>();
+  const outlet = await db.prepare(`SELECT timezone,shift_1_start,shift_1_end,shift_2_start,shift_2_end
+    FROM outlets WHERE id=? AND status='Aktif'`).bind(input.outletId).first<AssignmentOutlet>();
   if (!outlet) throw new ApiProblem(422, "OUTLET_INVALID", "Outlet aktif tidak ditemukan.");
+  return { db, outlet, reason };
+}
+
+function outletHours(outlet: AssignmentOutlet, input: AssignmentTarget) {
+  if (input.kind === "off") return { start: "00:00", end: "00:00" };
+  return input.shiftKey === "shift1"
+    ? { start: outlet.shift_1_start, end: outlet.shift_1_end }
+    : { start: outlet.shift_2_start, end: outlet.shift_2_end };
+}
+
+function checkShiftHours(start: string, end: string) {
+  if (!TIME.test(start) || !TIME.test(end)) throw new ApiProblem(422, "INVALID_TIME", "Jam shift harus HH:mm.");
+}
+
+export async function createRosterAssignments(admin: AdminPrincipal, input: AssignmentTarget & { workDates: string[] }) {
+  const workDates = input.workDates;
+  if (workDates.length < 1 || workDates.length > 31 || new Set(workDates).size !== workDates.length) {
+    throw new ApiProblem(422, "INVALID_DATES", "Pilih 1–31 tanggal kerja yang berbeda.");
+  }
+  for (const workDate of workDates) validDate(workDate);
+  const { db, outlet, reason } = await loadAssignmentTarget(admin, input);
+  const { start, end } = outletHours(outlet, input);
+  checkShiftHours(start, end);
+  await ensureRosterPayrollGuards(db);
+  await ensureRosterIntegrityGuards(db);
+
+  const assignments = workDates.map((workDate): RosterAssignment => ({
+    id: crypto.randomUUID(), employeeId: input.employeeId, outletId: input.outletId,
+    workDate, shiftKey: input.shiftKey, kind: input.kind, start, end,
+  }));
+  const rows = JSON.stringify(assignments.map((item) => ({
+    id: item.id, date: item.workDate, interval: shiftInterval(item.workDate, start, end, outlet.timezone),
+    historyId: crypto.randomUUID(), snapshot: item,
+  })));
+  // Both inserts are transactional. The roster triggers and unique index apply to every selected date.
+  await rosterMutationBatch(db, [
+    db.prepare(`INSERT INTO roster_assignments(id,employee_id,outlet_id,work_date,shift_key,kind,start,end,start_at,end_at,reason,actor_admin_id)
+      SELECT value->>'$.id',?,?,value->>'$.date',?,?,?,?,value->>'$.interval.start',value->>'$.interval.end',?,?
+      FROM json_each(?)`).bind(input.employeeId,input.outletId,input.shiftKey,input.kind,start,end,reason,admin.id,rows),
+    db.prepare(`INSERT INTO roster_change_history(id,assignment_id,employee_id,work_date,action,before_json,after_json,reason,actor_type,actor_id)
+      SELECT value->>'$.historyId',value->>'$.id',?,value->>'$.date','created',NULL,value->'$.snapshot',?,'admin',?
+      FROM json_each(?)`).bind(input.employeeId,reason,admin.id,rows),
+  ]);
+  return assignments;
+}
+
+export async function saveRosterAssignment(admin: AdminPrincipal, input: AssignmentTarget & { id?: string; workDate: string; start?: string; end?: string }) {
+  validDate(input.workDate);
+  const { db, outlet, reason } = await loadAssignmentTarget(admin, input);
   const previous = input.id ? await db.prepare("SELECT * FROM roster_assignments WHERE id=?").bind(input.id).first<AssignmentRow>() : null;
   if (input.id && !previous) throw new ApiProblem(404, "ROSTER_NOT_FOUND", "Jadwal tidak ditemukan.");
   if (previous && !canAccess(admin, previous.outlet_id)) throw new ApiProblem(403, "OUTLET_FORBIDDEN", "Jadwal di luar cakupan admin.");
@@ -417,28 +475,34 @@ export async function saveRosterAssignment(admin: AdminPrincipal, input: Omit<Ro
       AND (requester_assignment_id=? OR counterpart_assignment_id=?) LIMIT 1`).bind(previous.id,previous.id).first();
     if (activeSwap) throw new ApiProblem(409,"SWAP_PENDING","Jadwal memiliki permintaan pertukaran aktif.");
   }
+  // Edits to other fields keep the original schedule snapshot unless the outlet, shift, or kind changes.
+  const originalHours = previous && previous.outlet_id === input.outletId && previous.shift_key === input.shiftKey && previous.kind === input.kind
+    ? { start: previous.start, end: previous.end }
+    : outletHours(outlet, input);
+  const { start, end } = input.start !== undefined && input.end !== undefined ? { start: input.start, end: input.end } : originalHours;
+  checkShiftHours(start, end);
   await assertPayrollUnlocked(input.employeeId, input.workDate);
   if (previous && (previous.employee_id !== input.employeeId || previous.work_date !== input.workDate)) await assertPayrollUnlocked(previous.employee_id, previous.work_date);
   await ensureRosterPayrollGuards(db);
   await ensureRosterIntegrityGuards(db);
   await assertNoAbsence(db, input.employeeId, input.workDate, input.kind);
   const id = input.id ?? crypto.randomUUID(); const next: RosterAssignment = { id, employeeId: input.employeeId, outletId: input.outletId,
-    workDate: input.workDate, shiftKey: input.shiftKey, kind: input.kind, start: input.start, end: input.end };
-  const nextInterval = shiftInterval(input.workDate, input.start, input.end, outlet.timezone);
+    workDate: input.workDate, shiftKey: input.shiftKey, kind: input.kind, start, end };
+  const nextInterval = shiftInterval(input.workDate, start, end, outlet.timezone);
   if (input.kind === "work") await assertNoOverlap(db, input.employeeId, nextInterval.start, nextInterval.end, id);
   const historyId = crypto.randomUUID(); const after = JSON.stringify(next); const before = previous ? JSON.stringify(assignment(previous)) : null;
   let results: unknown[];
   if (previous) results = await rosterMutationBatch(db, [
     db.prepare(`UPDATE roster_assignments SET employee_id=?,outlet_id=?,work_date=?,shift_key=?,kind=?,start=?,end=?,start_at=?,end_at=?,reason=?,actor_admin_id=?,version=version+1,updated_at=CURRENT_TIMESTAMP WHERE id=? AND version=?`)
-      .bind(input.employeeId,input.outletId,input.workDate,input.shiftKey,input.kind,input.start,input.end,nextInterval.start,nextInterval.end,input.reason.trim(),admin.id,id,previous.version),
+      .bind(input.employeeId,input.outletId,input.workDate,input.shiftKey,input.kind,start,end,nextInterval.start,nextInterval.end,reason,admin.id,id,previous.version),
     db.prepare(`INSERT INTO roster_change_history(id,assignment_id,employee_id,work_date,action,before_json,after_json,reason,actor_type,actor_id)
-      SELECT ?,?,?,?,?,?,?,?,?,? WHERE changes()=1`).bind(historyId,id,input.employeeId,input.workDate,"updated",before,after,input.reason.trim(),"admin",admin.id),
+      SELECT ?,?,?,?,?,?,?,?,?,? WHERE changes()=1`).bind(historyId,id,input.employeeId,input.workDate,"updated",before,after,reason,"admin",admin.id),
   ]);
   else results = await rosterMutationBatch(db, [
     db.prepare(`INSERT INTO roster_assignments(id,employee_id,outlet_id,work_date,shift_key,kind,start,end,start_at,end_at,reason,actor_admin_id)
-      VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`).bind(id,input.employeeId,input.outletId,input.workDate,input.shiftKey,input.kind,input.start,input.end,nextInterval.start,nextInterval.end,input.reason.trim(),admin.id),
+      VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`).bind(id,input.employeeId,input.outletId,input.workDate,input.shiftKey,input.kind,start,end,nextInterval.start,nextInterval.end,reason,admin.id),
     db.prepare(`INSERT INTO roster_change_history(id,assignment_id,employee_id,work_date,action,before_json,after_json,reason,actor_type,actor_id)
-      VALUES(?,?,?,?,?,?,?,?,?,?)`).bind(historyId,id,input.employeeId,input.workDate,"created",null,after,input.reason.trim(),"admin",admin.id),
+      VALUES(?,?,?,?,?,?,?,?,?,?)`).bind(historyId,id,input.employeeId,input.workDate,"created",null,after,reason,"admin",admin.id),
   ]);
   if (previous && !changed(results[0])) throw new ApiProblem(409, "ROSTER_STALE", "Jadwal telah berubah. Muat ulang data.");
   return assignment((await db.prepare("SELECT * FROM roster_assignments WHERE id=?").bind(id).first<AssignmentRow>())!);

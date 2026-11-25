@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { UiIcon } from "../ui-icon";
 import { AdminMetric, AdminOverview, AdminRefreshButton } from "./admin-overview";
+import { RosterDatePicker } from "./roster-date-picker";
 import { formatDisplayDate } from "./time";
 import "./roster-panel.css";
 
@@ -31,28 +32,79 @@ const ACTOR_LABEL:Record<string,string>={admin:"Admin",employee:"Karyawan",syste
 
 type AdminSection = "schedule" | "staffing" | "swaps" | "history";
 
+function emptyAssignment() {
+  return { employeeId: "", outletId: "", shiftKey: "shift1" as Assignment["shiftKey"], kind: "work" as Assignment["kind"], reason: "" };
+}
+
 export function RosterAdminPanel({ today }: { today: string }) {
   const [from,setFrom]=useState(today);const [to,setTo]=useState(plusDays(today,13));const [outletFilter,setOutletFilter]=useState("");
   const [data,setData]=useState<AdminData|null>(null);const [loading,setLoading]=useState(true);const [error,setError]=useState("");const [saving,setSaving]=useState(false);
   const [section,setSection]=useState<AdminSection>("schedule");const [assignmentFormOpen,setAssignmentFormOpen]=useState(false);const [requirementFormOpen,setRequirementFormOpen]=useState(false);
-  const [assignmentForm,setAssignmentForm]=useState({id:"",employeeId:"",outletId:"",workDate:today,shiftKey:"shift1" as "shift1"|"shift2",kind:"work" as "work"|"off",start:"08:00",end:"16:00",reason:""});
+  const [assignmentForm,setAssignmentForm]=useState(emptyAssignment);
+  const [assignmentDates,setAssignmentDates]=useState<string[]>([]);
+  const [editingAssignment,setEditingAssignment]=useState<Assignment|null>(null);
+  const [assignmentError,setAssignmentError]=useState("");
+  const [assignmentMessage,setAssignmentMessage]=useState("");
   const [requirementForm,setRequirementForm]=useState({id:"",outletId:"",shiftKey:"shift1" as "shift1"|"shift2",position:"*",minimum:"1"});
   const assignmentFormRef=useRef<HTMLFormElement>(null);const requirementFormRef=useRef<HTMLFormElement>(null);
   const load=useCallback(()=>{setLoading(true);const params=new URLSearchParams({from,to});if(outletFilter)params.set("outletId",outletFilter);return fetch(`/api/operations/roster?${params}`,{credentials:"same-origin"}).then(responseJson).then((payload)=>{setData(payload);setError("");}).catch((reason)=>setError(reason instanceof Error?reason.message:"Data roster gagal dimuat.")).finally(()=>setLoading(false));},[from,to,outletFilter]);
   useEffect(()=>{void load();},[load]);
-  useEffect(()=>{if(!assignmentFormOpen)return;requestAnimationFrame(()=>{assignmentFormRef.current?.scrollIntoView({behavior:"smooth",block:"start"});assignmentFormRef.current?.querySelector<HTMLElement>("select, input")?.focus({preventScroll:true});});},[assignmentFormOpen,assignmentForm.id]);
+  useEffect(()=>{if(!assignmentFormOpen)return;const frame=requestAnimationFrame(()=>{assignmentFormRef.current?.scrollIntoView({behavior:"smooth",block:"start"});assignmentFormRef.current?.querySelector<HTMLElement>("select, input")?.focus({preventScroll:true});});return()=>cancelAnimationFrame(frame);},[assignmentFormOpen,editingAssignment?.id]);
   useEffect(()=>{if(!requirementFormOpen)return;requestAnimationFrame(()=>{requirementFormRef.current?.scrollIntoView({behavior:"smooth",block:"start"});requirementFormRef.current?.querySelector<HTMLElement>("select, input")?.focus({preventScroll:true});});},[requirementFormOpen,requirementForm.id]);
   const outlets=data?.options.outlets??[];const employees=data?.options.employees??[];
   const selectedOutlet=outlets.find((item)=>item.id===assignmentForm.outletId);
+  const shiftHours = editingAssignment && editingAssignment.outletId === assignmentForm.outletId && editingAssignment.shiftKey === assignmentForm.shiftKey && editingAssignment.kind === assignmentForm.kind
+    ? editingAssignment
+    : assignmentForm.shiftKey === "shift1"
+      ? {start: selectedOutlet?.shift_1_start ?? "", end: selectedOutlet?.shift_1_end ?? ""}
+      : {start: selectedOutlet?.shift_2_start ?? "", end: selectedOutlet?.shift_2_end ?? ""};
   const positions=useMemo(()=>["*",...new Set((data?.options.employees??[]).map((item)=>item.position).filter(Boolean))],[data]);
-  function setShift(shiftKey:"shift1"|"shift2",outlet=selectedOutlet){setAssignmentForm((current)=>({...current,shiftKey,start:shiftKey==="shift1"?(outlet?.shift_1_start??current.start):(outlet?.shift_2_start??current.start),end:shiftKey==="shift1"?(outlet?.shift_1_end??current.end):(outlet?.shift_2_end??current.end)}));}
-  function resetAssignment(){setAssignmentForm({id:"",employeeId:"",outletId:"",workDate:today,shiftKey:"shift1",kind:"work",start:"08:00",end:"16:00",reason:""});setAssignmentFormOpen(false);}
+  function resetAssignment() {
+    setAssignmentForm(emptyAssignment());
+    setAssignmentDates([]);
+    setEditingAssignment(null);
+    setAssignmentError("");
+    setAssignmentFormOpen(false);
+  }
   function resetRequirement(){setRequirementForm({id:"",outletId:"",shiftKey:"shift1",position:"*",minimum:"1"});setRequirementFormOpen(false);}
   async function submit(payload:Record<string,unknown>,onSuccess?:()=>void){setSaving(true);setError("");try{await adminPost(payload);await load();onSuccess?.();}catch(reason){setError(reason instanceof Error?reason.message:"Perubahan gagal disimpan.");}finally{setSaving(false);}}
-  function saveAssignment(event:FormEvent){event.preventDefault();void submit({action:"assignment.save",...assignmentForm},resetAssignment);}
+  async function saveAssignment(event: FormEvent) {
+    event.preventDefault();
+    if (saving || !assignmentDates.length) return;
+    setSaving(true);
+    setAssignmentError("");
+    setAssignmentMessage("");
+    try {
+      if (editingAssignment) {
+        await adminPost({action:"assignment.save", ...assignmentForm, id:editingAssignment.id, workDate:assignmentDates[0]});
+      } else {
+        await adminPost({action:"assignment.create-many", ...assignmentForm, workDates:assignmentDates});
+      }
+      setAssignmentMessage(editingAssignment ? "Jadwal diperbarui." : `Jadwal disimpan untuk ${assignmentDates.length} tanggal.`);
+      resetAssignment();
+      await load();
+    } catch (reason) {
+      setAssignmentError(reason instanceof Error ? reason.message : "Jadwal gagal disimpan.");
+    } finally {
+      setSaving(false);
+    }
+  }
   function saveRequirement(event:FormEvent){event.preventDefault();void submit({action:"requirement.save",...requirementForm,minimum:Number(requirementForm.minimum)},resetRequirement);}
-  function openNewAssignment(){setSection("schedule");setAssignmentForm({id:"",employeeId:"",outletId:"",workDate:today,shiftKey:"shift1",kind:"work",start:"08:00",end:"16:00",reason:""});setAssignmentFormOpen(true);}
-  function editAssignment(item:Assignment){setSection("schedule");setAssignmentForm({id:item.id,employeeId:item.employeeId,outletId:item.outletId,workDate:item.workDate,shiftKey:item.shiftKey,kind:item.kind,start:item.start,end:item.end,reason:item.reason});setAssignmentFormOpen(true);}
+  function openNewAssignment() {
+    setSection("schedule");
+    resetAssignment();
+    setAssignmentMessage("");
+    setAssignmentFormOpen(true);
+  }
+  function editAssignment(item: Assignment) {
+    setSection("schedule");
+    setAssignmentForm({employeeId:item.employeeId,outletId:item.outletId,shiftKey:item.shiftKey,kind:item.kind,reason:item.reason});
+    setAssignmentDates([item.workDate]);
+    setEditingAssignment(item);
+    setAssignmentError("");
+    setAssignmentMessage("");
+    setAssignmentFormOpen(true);
+  }
   function openNewRequirement(){setSection("staffing");setRequirementForm({id:"",outletId:"",shiftKey:"shift1",position:"*",minimum:"1"});setRequirementFormOpen(true);}
   function editRequirement(item:Requirement){setSection("staffing");setRequirementForm({id:item.id,outletId:item.outletId,shiftKey:item.shiftKey,position:item.position,minimum:String(item.minimum)});setRequirementFormOpen(true);}
   if(loading&&!data)return <section className="roster-panel roster-loading" aria-busy="true"><UiIcon name="refresh" size={20}/><p>Memuat roster…</p></section>;
@@ -86,14 +138,25 @@ export function RosterAdminPanel({ today }: { today: string }) {
       </div>
     </AdminOverview>
     {section==="schedule"?<>
-      {assignmentFormOpen?<form ref={assignmentFormRef} className="roster-card form-grid roster-edit-form" onSubmit={saveAssignment}><h3 tabIndex={-1}>{assignmentForm.id?"Ubah jadwal":"Tambah jadwal"}</h3>
+      {assignmentMessage && <p className="roster-card" role="status">{assignmentMessage}</p>}
+      {assignmentFormOpen?<form ref={assignmentFormRef} className="roster-card form-grid roster-edit-form" onSubmit={saveAssignment}><h3 tabIndex={-1}>{editingAssignment?"Ubah jadwal":"Tambah jadwal"}</h3>
         <label>Karyawan<select required value={assignmentForm.employeeId} onChange={(e)=>setAssignmentForm((current)=>({...current,employeeId:e.target.value}))}><option value="">Pilih karyawan</option>{employees.map((item)=><option key={item.id} value={item.id}>{item.name} · {item.position}</option>)}</select></label>
-        <label>Outlet tugas<select required value={assignmentForm.outletId} onChange={(e)=>{const outlet=outlets.find((item)=>item.id===e.target.value);setAssignmentForm((current)=>({...current,outletId:e.target.value,start:current.shiftKey==="shift1"?(outlet?.shift_1_start??current.start):(outlet?.shift_2_start??current.start),end:current.shiftKey==="shift1"?(outlet?.shift_1_end??current.end):(outlet?.shift_2_end??current.end)}));}}><option value="">Pilih outlet</option>{outlets.map((item)=><option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
-        <label>Tanggal<input required type="date" value={assignmentForm.workDate} onChange={(e)=>setAssignmentForm((current)=>({...current,workDate:e.target.value}))}/></label>
+        <label>Outlet tugas<select required value={assignmentForm.outletId} onChange={(e)=>setAssignmentForm((current)=>({...current,outletId:e.target.value}))}><option value="">Pilih outlet</option>{outlets.map((item)=><option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
         <label>Status<select value={assignmentForm.kind} onChange={(e)=>setAssignmentForm((current)=>({...current,kind:e.target.value as "work"|"off"}))}><option value="work">Masuk kerja</option><option value="off">Libur terjadwal</option></select></label>
-        {assignmentForm.kind==="work"?<><label>Shift<select value={assignmentForm.shiftKey} onChange={(e)=>setShift(e.target.value as "shift1"|"shift2")}><option value="shift1">Shift 1</option><option value="shift2">Shift 2</option></select></label><label>Mulai<input required type="time" value={assignmentForm.start} onChange={(e)=>setAssignmentForm((current)=>({...current,start:e.target.value}))}/></label><label>Selesai<input required type="time" value={assignmentForm.end} onChange={(e)=>setAssignmentForm((current)=>({...current,end:e.target.value}))}/></label></>:null}
+        {assignmentForm.kind === "work" && <>
+          <label>Shift<select value={assignmentForm.shiftKey} onChange={(e)=>setAssignmentForm((current)=>({...current,shiftKey:e.target.value as Assignment["shiftKey"]}))}>
+            <option value="shift1">{selectedOutlet?.shift_1_name || "Shift 1"}</option>
+            <option value="shift2">{selectedOutlet?.shift_2_name || "Shift 2"}</option>
+          </select></label>
+          <label>Mulai<input type="time" value={shiftHours.start} disabled /></label>
+          <label>Selesai<input type="time" value={shiftHours.end} disabled /></label>
+        </>}
+        {editingAssignment
+          ? <label>Tanggal kerja<input required type="date" value={assignmentDates[0] ?? ""} onChange={(e)=>setAssignmentDates(e.target.value ? [e.target.value] : [])}/></label>
+          : <RosterDatePicker today={today} dates={assignmentDates} onChange={setAssignmentDates} />}
         <label className="roster-span">Alasan<input required value={assignmentForm.reason} maxLength={500} onChange={(e)=>setAssignmentForm((current)=>({...current,reason:e.target.value}))} placeholder={assignmentForm.kind==="off"?"Alasan libur terjadwal":"Penugasan lintas outlet, rotasi, atau perubahan"}/></label>
-        <div className="button-row roster-span"><button className="primary-button" disabled={saving} type="submit">Simpan jadwal</button><button className="ghost-button" type="button" onClick={resetAssignment}>Batal</button></div>
+        {assignmentError && <p className="form-error roster-span" role="alert">{assignmentError}</p>}
+        <div className="button-row roster-span"><button className="primary-button" disabled={saving || !assignmentDates.length} type="submit">Simpan jadwal</button><button className="ghost-button" disabled={saving} type="button" onClick={resetAssignment}>Batal</button></div>
       </form>:null}
       <div className="roster-card">{data?.assignments.length ? (
         <div className="table-wrap" role="region" aria-label="Daftar jadwal" tabIndex={0}>

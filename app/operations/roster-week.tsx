@@ -3,7 +3,7 @@ import { UiIcon } from "../ui-icon";
 import type { RosterSlot } from "./roster-plan";
 import { formatDisplayDate, shiftDate } from "./time";
 
-export type WeekAssignment = { id: string; employeeId: string; employeeName?: string; outletId: string; outletName?: string; workDate: string; shiftKey: "shift1" | "shift2"; kind: "work" | "off"; start: string; end: string; reason: string };
+export type WeekAssignment = { id: string; employeeId: string; employeeName?: string; employeeStatus?: string; outletId: string; outletName?: string; workDate: string; shiftKey: "shift1" | "shift2"; kind: "work" | "off"; start: string; end: string; reason: string };
 export type WeekEmployee = { id: string; name: string; outlet_id: string; position: string };
 type EmployeeWeek = { employee: WeekEmployee; active: boolean; assignments: Map<string, WeekAssignment> };
 type Actions = {

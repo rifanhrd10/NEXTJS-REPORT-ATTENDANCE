@@ -66,7 +66,7 @@ export function RosterAdminPanel({ today }: { today: string }) {
   const [historyFrom, setHistoryFrom] = useState(today);
   const [historyTo, setHistoryTo] = useState(plusDays(today, 13));
   const [outletFilter, setOutletFilter] = useState("");
-  const [employeeFilter, setEmployeeFilter] = useState("");
+  const [selectedEmployeeId, setEmployeeFilter] = useState("");
   const filterId = useId();
   const [showFilters, setShowFilters] = useState(false);
   const [loaded, setLoaded] = useState<{ key: string; data: AdminData } | null>(null);
@@ -95,8 +95,11 @@ export function RosterAdminPanel({ today }: { today: string }) {
     setLoading(true);
     setError("");
     try {
-      const payload = await responseJson(await fetch(`/api/operations/roster?${query}`, { credentials: "same-origin" }));
-      if (request === latestLoad.current) setLoaded({ key: query, data: payload });
+      const payload: AdminData = await responseJson(await fetch(`/api/operations/roster?${query}`, { credentials: "same-origin" }));
+      if (request === latestLoad.current) {
+        setLoaded({ key: query, data: payload });
+        setOutletFilter((id) => id && !payload.options.outlets.some((outlet) => outlet.id === id) ? "" : id);
+      }
     } catch (failure) {
       if (request === latestLoad.current) setError(failure instanceof Error ? failure.message : "Data roster gagal dimuat.");
     } finally {
@@ -111,9 +114,13 @@ export function RosterAdminPanel({ today }: { today: string }) {
   const outletsById = useMemo(() => new Map(master?.outlets.map((item) => [item.id, item])), [master]);
   const employeeChoices = useMemo(() => {
     const options = new Map(master?.employees.map((employee) => [employee.id, employee.name]));
-    for (const item of loaded?.data.assignments ?? []) if (item.employeeName && !options.has(item.employeeId)) options.set(item.employeeId, item.employeeName);
+    for (const item of loaded?.data.assignments ?? []) {
+      if (item.employeeStatus === "Aktif" && item.employeeName && !options.has(item.employeeId)) options.set(item.employeeId, item.employeeName);
+    }
     return [...options].sort((a, b) => a[1].localeCompare(b[1], "id"));
   }, [loaded, master]);
+  const selectedEmployee = employeeChoices.find(([id]) => id === selectedEmployeeId);
+  const employeeFilter = selectedEmployee?.[0] ?? "";
   const selectedOutlet=outlets.find((item)=>item.id===assignmentForm.outletId);
   const shiftHours = editingAssignment && editingAssignment.outletId === assignmentForm.outletId && editingAssignment.shiftKey === assignmentForm.shiftKey && editingAssignment.kind === assignmentForm.kind
     ? editingAssignment
@@ -234,7 +241,7 @@ export function RosterAdminPanel({ today }: { today: string }) {
       <div className="roster-mobile-filter">
         <div className="roster-mobile-filter-copy">
           <span>{outletsById.get(outletFilter)?.name ?? "Semua outlet"}</span>
-          {section === "schedule" && employeeFilter && <span>{employeeChoices.find(([id]) => id === employeeFilter)?.[1] ?? "Karyawan terpilih"}</span>}
+          {section === "schedule" && selectedEmployee && <span>{selectedEmployee[1]}</span>}
         </div>
         <button className="secondary-button" type="button" aria-controls={filterId} aria-expanded={showFilters} onClick={() => setShowFilters(!showFilters)}>
           Filter <UiIcon name="chevron-down" size={16} />
@@ -245,7 +252,6 @@ export function RosterAdminPanel({ today }: { today: string }) {
           <label>Minggu berisi tanggal<input type="date" value={weekStart} onChange={(e) => { if (e.target.value) setWeekStart(rosterWeekStart(e.target.value)); }} /></label>
           <label>Karyawan<select value={employeeFilter} onChange={(e) => setEmployeeFilter(e.target.value)}><option value="">Semua karyawan</option>
             {employeeChoices.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
-            {employeeFilter && !employeeChoices.some(([id]) => id === employeeFilter) && <option value={employeeFilter}>Karyawan terpilih</option>}
           </select></label>
         </>}
         {section === "history" && <>

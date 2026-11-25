@@ -20,6 +20,7 @@ export type RosterAssignmentDetail = RosterAssignment & {
   actorAdminId: string;
   version: number;
   employeeName?: string;
+  employeeStatus?: string;
   outletName?: string;
   position?: string;
 };
@@ -44,7 +45,7 @@ type AssignmentRow = {
   id: string; employee_id: string; outlet_id: string; work_date: string;
   shift_key: RosterAssignment["shiftKey"]; kind: RosterAssignment["kind"];
   start: string; end: string; start_at: number; end_at: number; reason: string; actor_admin_id: string; version: number;
-  employee_name?: string; outlet_name?: string; position?: string;
+  employee_name?: string; employee_status?: string; outlet_name?: string; position?: string;
 };
 type SwapRow = {
   id: string; requester_employee_id: string; requester_name?: string; counterpart_employee_id: string;
@@ -66,6 +67,7 @@ function assignment(row: AssignmentRow): RosterAssignmentDetail {
   return { id: row.id, employeeId: row.employee_id, outletId: row.outlet_id, workDate: row.work_date,
     shiftKey: row.shift_key, kind: row.kind, start: row.start, end: row.end, reason: row.reason,
     actorAdminId: row.actor_admin_id, version: row.version, employeeName: row.employee_name,
+    employeeStatus: row.employee_status,
     outletName: row.outlet_name, position: row.position };
 }
 function swap(row: SwapRow): ShiftSwapRequest {
@@ -281,7 +283,7 @@ export async function getRosterAssignment(employeeId: string, workDate: string):
 }
 export async function listRosterAssignmentDetails(from: string, to: string, outletId?: string) {
   validRange(from, to); await ensureRosterSchema(); const db = await getD1();
-  const query = `SELECT r.*,e.name employee_name,e.position,o.name outlet_name FROM roster_assignments r
+  const query = `SELECT r.*,e.name employee_name,e.status employee_status,e.position,o.name outlet_name FROM roster_assignments r
     JOIN employees e ON e.id=r.employee_id JOIN outlets o ON o.id=r.outlet_id
     WHERE r.work_date BETWEEN ? AND ? ${outletId ? "AND r.outlet_id=?" : ""} ORDER BY r.work_date,r.start,e.name`;
   const statement = db.prepare(query).bind(from, to, ...(outletId ? [outletId] : []));
@@ -632,4 +634,4 @@ export async function listEmployeeRosterChanges(employeeId:string,from:string,to
   return results.map((row)=>({id:row.id,workDate:row.work_date,action:row.action,reason:row.reason,createdAt:row.created_at}));
 }
 
-export async function listRosterOptions(outletId?:string){await ensureRosterSchema();const db=await getD1();const {results:employees=[]}=await db.prepare(`SELECT id,name,code,outlet_id,position FROM employees WHERE status<>'Nonaktif' ${outletId?"AND outlet_id=?":""} ORDER BY name`).bind(...(outletId?[outletId]:[])).all();const {results:outlets=[]}=await db.prepare(`SELECT id,name,timezone,shift_1_name,shift_1_start,shift_1_end,shift_2_name,shift_2_start,shift_2_end FROM outlets WHERE status='Aktif' ${outletId?"AND id=?":""} ORDER BY name`).bind(...(outletId?[outletId]:[])).all();return {employees,outlets};}
+export async function listRosterOptions(outletId?:string){await ensureRosterSchema();const db=await getD1();const {results:employees=[]}=await db.prepare(`SELECT id,name,code,outlet_id,position FROM employees WHERE status='Aktif' ${outletId?"AND outlet_id=?":""} ORDER BY name`).bind(...(outletId?[outletId]:[])).all();const {results:outlets=[]}=await db.prepare(`SELECT id,name,timezone,shift_1_name,shift_1_start,shift_1_end,shift_2_name,shift_2_start,shift_2_end FROM outlets WHERE status='Aktif' ${outletId?"AND id=?":""} ORDER BY name`).bind(...(outletId?[outletId]:[])).all();return {employees,outlets};}

@@ -355,3 +355,23 @@ test("roster assignment and shift swap CRUD", async (t) => {
     await expectProblem("/api/v1/mobile/roster", { headers: employeeAHeaders, body: { action: "swap.cancel", swapId: adminRejectedSwap.swapId } }, 409, "SWAP_STALE");
   });
 });
+
+test("an inactive colleague’s roster stays in admin history but cannot be picked for a new swap", async () => {
+  const [viewer, colleague] = employees;
+  const workDate = "2042-01-10";
+  const range = `from=${workDate}&to=${workDate}`;
+  const headers = employeeAHeaders;
+  const { assignment } = await api("/api/operations/roster", {
+    cookie: adminCookie,
+    body: assignmentPayload({ employeeId: colleague.id, workDate }),
+  });
+  const mobileRoster = () => api(`/api/v1/mobile/roster?${range}`, { headers });
+  assert.ok((await mobileRoster()).counterparts.some(({ id }) => id === assignment.id));
+
+  await api("/api/master", { cookie: adminCookie, body: { employees: [{ ...colleague, status: "Nonaktif" }] } });
+
+  assert.ok(!(await mobileRoster()).counterparts.some(({ id }) => id === assignment.id));
+  const roster = await api(`/api/operations/roster?${range}`, { cookie: adminCookie });
+  assert.equal(roster.assignments.find(({ id }) => id === assignment.id)?.employeeName, colleague.name);
+  assert.deepEqual(roster.options.employees.map(({ id }) => id).filter((id) => [viewer.id, colleague.id].includes(id)), [viewer.id]);
+});

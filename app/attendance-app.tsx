@@ -2695,6 +2695,8 @@ function AttendanceReport({
     value: string | ((currentValue: string) => string),
   ) => void;
 }) {
+  const [showArchive, setShowArchive] = useState(false);
+  const listedEmployees = employees.filter((employee) => employee.status === (showArchive ? "Nonaktif" : "Aktif"));
   const salaryPeriodStartKey = reportSalaryPeriodStartKey;
   const setSalaryPeriodStartKey = setReportSalaryPeriodStartKey;
   const selectedReportEmployee = employees.find(
@@ -2795,8 +2797,17 @@ function AttendanceReport({
   return (
     <section className="content-grid">
       {!reportEmployeeDetailId ? (
-        <AdminOverview eyebrow="Laporan absensi" title="Pilih karyawan" actions={<button className="secondary-button report-payroll-link" type="button" onClick={onOpenPayroll}><UiIcon name="wallet" size={17} />Buka Payroll</button>}>
-          {employees.length > 0 ? <div className="table-wrap" role="region" aria-label="Karyawan dalam laporan" tabIndex={0}>
+        <AdminOverview eyebrow="Laporan absensi" title={showArchive ? "Arsip karyawan" : "Pilih karyawan"} actions={
+          <div className="master-list-actions">
+            {(showArchive || employees.some((employee) => employee.status === "Nonaktif")) && (
+              <button className="secondary-button" type="button" onClick={() => setShowArchive(!showArchive)}>
+                {showArchive ? "Karyawan aktif" : "Arsip karyawan"}
+              </button>
+            )}
+            <button className="secondary-button report-payroll-link" type="button" onClick={onOpenPayroll}><UiIcon name="wallet" size={17} />Buka Payroll</button>
+          </div>
+        }>
+          {listedEmployees.length > 0 ? <div className="table-wrap" role="region" aria-label={showArchive ? "Karyawan dalam arsip" : "Karyawan dalam laporan"} tabIndex={0}>
             <table className="employee-report-table">
               <thead>
                 <tr>
@@ -2807,7 +2818,7 @@ function AttendanceReport({
                 </tr>
               </thead>
               <tbody>
-                {employees.map((employee, index) => (
+                {listedEmployees.map((employee, index) => (
                   <tr key={employee.id}>
                     <td className="table-number">{index + 1}</td>
                     <td>
@@ -2831,7 +2842,7 @@ function AttendanceReport({
                 ))}
               </tbody>
             </table>
-          </div> : <p className="empty-state">Belum ada karyawan.</p>}
+          </div> : <p className="empty-state">{showArchive ? "Tidak ada karyawan nonaktif." : "Belum ada karyawan aktif."}</p>}
         </AdminOverview>
       ) : (
         <AdminOverview eyebrow="Laporan absensi"

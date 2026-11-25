@@ -39,7 +39,7 @@ export async function GET(request: Request) {
     const employeeOutletIds = new Set(assignments.map((item) => item.outletId));
     employeeOutletIds.add(principal.employee.outletId);
     const counterparts = allAssignments
-      .filter((item) => item.employeeId !== principal.employee.id && employeeOutletIds.has(item.outletId) && item.kind === "work")
+      .filter((item) => item.employeeId !== principal.employee.id && item.employeeStatus === "Aktif" && employeeOutletIds.has(item.outletId) && item.kind === "work")
       .map(({ id, employeeId, outletId, workDate, shiftKey, kind, start, end, version, employeeName, outletName, position }) => ({ id, employeeId, outletId, workDate, shiftKey, kind, start, end, version, employeeName, outletName, position }));
     return apiJson({ ok: true, viewerEmployeeId: principal.employee.id, assignments, swaps, counterparts, changes }, { requestId: id });
   } catch (error) {

@@ -78,6 +78,13 @@
       "when": 1795573748314,
       "tag": "0010_attendance_deduction_policies",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "6",
+      "when": 1795576931624,
+      "tag": "0011_monthly_payroll_rates",
+      "breakpoints": true
     }
   ]
 }

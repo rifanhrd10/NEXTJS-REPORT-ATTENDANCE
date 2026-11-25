@@ -1,14 +1,16 @@
 # Payroll operations
 
-Payroll preserves the existing configurable regional daily-base-salary model for regular pay. An employee rate may override that daily rate, but hourly regular pay is never silently substituted. Overtime requires an explicit configured hourly rate; the application does not invent a statutory multiplier. A period containing approved overtime cannot be locked when that employee/date lacks an effective overtime rate.
+HR or Super Admin sets each employee's effective-dated salary scheme in **Lembur & Payroll → Tarif gaji dan lembur**. Employees without an effective monthly configuration use the daily scheme. Overtime requires an explicit hourly rate. A period containing approved overtime cannot be locked when that employee/date lacks an effective rate.
 
 ## Time and amount model
 
 - **Scheduled** comes from the dated roster snapshot. Overnight shifts end on the next date when `end <= start`.
 - **Actual regular** is the overlap of the first check-in/latest check-out with the roster window, minus overlapping completed employee breaks.
 - **Payable regular** is actual regular, except an approved paid absence pays the scheduled minutes and an unpaid absence pays zero.
-- **Regular amount** is one configured daily rate when payable regular minutes are positive: employee override first, the check-in salary snapshot second, then the outlet region's configured daily base salary. Zero is a valid configured value at every level and is never replaced by a truthy fallback.
-- **Lateness before adoption** uses the employee's legacy rate: by default 10 minutes of grace, IDR 10,000 after grace, and daily-pay forfeiture after 20 minutes. HR may override those values. An effective outlet attendance policy replaces these legacy penalties; it does not change daily pay or overtime rates.
+- **Daily salary (Harian)** pays one daily rate when payable regular minutes are positive: employee override first, the check-in salary snapshot second, then the outlet region's daily rate. An explicit zero stays zero.
+- **Monthly salary (Bulanan)** accrues a calendar-day share of the employee's configured salary on every effective date, including rest days and days without a roster. A full calendar month at the same rate pays exactly the configured salary before deductions and overtime. For split periods, use the actual calendar dates; cumulative rupiah rounding makes adjacent periods add up to the full amount. An approved unpaid absence excludes that date's share; attendance violations do not forfeit the share.
+- **Payroll outlet** for a monthly rate is the employee's assigned outlet when the rate is saved. Cross-outlet roster, absences, and overtime are still included in that outlet's slip. For a permanent transfer set a new rate with an effective date after updating the employee's outlet. A monthly employee is paid by only one outlet per date.
+- **Daily lateness before adoption** uses the employee's legacy rate: defaults are 10 minutes of grace, IDR 10,000 after grace, and daily-pay forfeiture after 20 minutes. An effective outlet percentage policy replaces those rules. Monthly employees never use the legacy penalties.
 - **Approved overtime** is the approved overtime window.
 - **Actual overtime** is the overlap of recorded attendance and that approved window.
 - **Payable overtime** is actual overtime minus overlapping completed breaks.
@@ -16,7 +18,7 @@ Payroll preserves the existing configurable regional daily-base-salary model for
 
 ## Percentage attendance deductions
 
-In **Lembur & Payroll → Potongan presensi**, HR and Super Admin select an outlet, set an effective date, and save the monthly reference salary and each percentage. The first form is prefilled with IDR 1,800,000. Until a rule is saved and effective for the work date, the legacy policy still applies. A new effective date starts a new version; a saved version can be edited for payroll that is not locked.
+In **Potongan presensi**, configure percentages per outlet and effective date. The outlet's reference amount (prefilled with IDR 1,800,000) applies to daily employees only, after a policy is saved and effective. Monthly employees use their own configured monthly salary as the deduction base, with the payroll outlet's percentage policy or the defaults below when no policy applies yet.
 
 | Violation | Default rate | At IDR 1,800,000 |
 | --- | ---: | ---: |
@@ -26,7 +28,7 @@ In **Lembur & Payroll → Potongan presensi**, HR and Super Admin select an outl
 | Exactly one punch missing | 2.50% | 45,000 |
 | No punches and no approved absence | 5.00% | 90,000 |
 
-Deducted rupiah per violation = monthly reference salary × rate, rounded to a whole rupiah. A rate of zero makes that violation cost zero. Classification uses whole minutes between effective accepted punch times and the roster in the outlet timezone. When both punches exist, lateness and early checkout are independent and can add up. After shift end, a missing punch or no punches replaces both timing penalties rather than stacking with them. Approved leave, permission, sick leave, and unscheduled days incur no percentage deduction.
+Deducted rupiah per violation = applicable salary basis × rate, rounded to a whole rupiah. A rate of zero makes that violation cost zero. Classification uses whole minutes between effective accepted punches and the roster in the work outlet's timezone. Lateness and early checkout can add up. After shift end, a missing punch or no punches replaces those timing penalties. Approved leave, permission, sick leave, and unscheduled days incur no percentage deduction.
 
 A finished rostered day with one missing punch can be locked when a percentage policy applies. Unfinished shifts, unresolved open breaks, and pending requests still block closing. Locked slip snapshots preserve the applied rate, salary basis, reasons, and amounts and are not recomputed when a rule changes.
 
@@ -44,15 +46,16 @@ Returns `{ periods, overtime, rates, slips, employees, outlets, deductionPolicie
 
 JSON actions:
 
-- `create-rate`: `{ action, employeeId, regularDailyRate?, overtimeHourlyRate, lateGraceMinutes?, lateDeduction?, forfeitAfterMinutes?: number|null, currency, effectiveFrom, effectiveTo? }` → `{ rateId }`. `regularDailyRate` is an optional override; omission preserves the regional daily rate. Explicit zero values are preserved for the regular override, overtime rate, grace, and deduction; they are not replaced by defaults. Omitted policy fields use the visible previous-policy defaults `10`, `10000`, and `20`; explicit `null` disables forfeiture. Rate windows for an employee may not overlap.
+- `create-rate`: `{ action, employeeId, salaryScheme?, monthlyBaseSalary?, regularDailyRate?, replaceOpenRate?, overtimeHourlyRate, lateGraceMinutes?, lateDeduction?, forfeitAfterMinutes?: number|null, currency, effectiveFrom, effectiveTo? }` → `{ rateId }`. Omitted `salaryScheme` means `daily`. `monthly` requires a positive whole-rupiah `monthlyBaseSalary` and no `regularDailyRate`. For daily, `regularDailyRate` overrides the region rate; zero remains valid. Omitted legacy policy fields use `10`, `10000`, and `20`; explicit `null` disables daily-pay forfeiture. Rate date ranges may not overlap. With `replaceOpenRate: true` the previous open rate ends the day before the new rate begins, provided no locked dates are affected.
+- `end-monthly-rate`: `{ action, rateId, effectiveTo }` → `{ ok: true }`. Sets the last paid date for an open monthly rate, including for a nonactive employee. Payroll lock requires an end date for nonactive employees with open monthly rates covering the period. Locked pay dates cannot be removed.
 - `save-deduction-policy`: `{ action, outletId, effectiveFrom, monthlyBaseSalary, basisPoints }` → `{ ok: true }`. Upserts the indicated outlet/date. `monthlyBaseSalary` is a positive whole rupiah amount. `basisPoints` must specify `late30`, `late60`, `lateOver60`, `early30`, `early60`, `earlyOver60`, `missingPunch`, and `unexcused` as integers 0–10,000 (`75` means 0.75%).
-- `create-preview`: `{ action, outletId, dateFrom, dateTo }` → `{ preview }`. Preview includes slips and `missingRateEmployees`.
+- `create-preview`: `{ action, outletId, dateFrom, dateTo }` → `{ preview }`. Preview includes slips, `missingRateEmployees`, and `inactiveMonthlyEmployees`. Slips identify the daily, monthly, or mixed scheme.
 - `refresh-preview`: `{ action, periodId }` → a newly computed preview while the period remains unlocked.
 - `lock`: `{ action, periodId }` → atomically creates immutable slip snapshots and employee/day locks. It rejects missing rates, pending overlapping overtime/workforce requests, overlapping locks, and lock races.
 - `decide-overtime`: `{ action, overtimeId, decision, approvedStart, approvedEnd, reason }`. Decision must win a guarded pending-row update. Approved hours may be narrowed but may not overlap roster hours.
 - `add-adjustment`: `{ action, slipId, amount, reason }` → `{ adjustmentId }`. `amount` is signed and non-zero. Adjustments never rewrite the original slip snapshot.
 
-Rates are versioned create/list records rather than mutable rows. Preview periods support create, list, and refresh only while unlocked. After `lock`, period and slip snapshots have no update/delete API and database triggers reject direct update/delete; corrections are append-only signed adjustments, which are immutable themselves.
+Rates are date-versioned. Closing an open rate does not rewrite locked payroll. Preview periods support create, list, and refresh only while unlocked. Locked period and slip snapshots have no update/delete API and are guarded by database triggers; monetary corrections are append-only signed adjustments.
 
 ### `GET /api/operations/payroll/export?periodId=...`
 
@@ -77,7 +80,7 @@ Returns a printable itemized HTML slip for the authenticated employee only. It d
 
 ## Tables and exports
 
-Owned tables are `payroll_rates`, `payroll_attendance_policies`, `overtime_requests`, `employee_breaks`, `payroll_periods`, `payroll_period_days`, `payroll_slips`, `payroll_adjustments`, and `payroll_employee_lock_days`.
+Owned tables are `payroll_rates`, `payroll_monthly_rates`, `payroll_attendance_policies`, `overtime_requests`, `employee_breaks`, `payroll_periods`, `payroll_period_days`, `payroll_slips`, `payroll_adjustments`, and `payroll_employee_lock_days`.
 
 Store exports:
 

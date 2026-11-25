@@ -20,6 +20,12 @@ export const payrollRates = sqliteTable("payroll_rates", {
   index("payroll_rates_lookup_idx").on(table.employeeId, table.effectiveFrom, table.effectiveTo),
 ]);
 
+export const payrollMonthlyRates = sqliteTable("payroll_monthly_rates", {
+  rateId: text("rate_id").primaryKey().notNull().references(() => payrollRates.id),
+  monthlyBaseSalary: integer("monthly_base_salary").notNull(),
+  payrollOutletId: text("payroll_outlet_id").notNull().references(() => outlets.id),
+});
+
 export const payrollAttendancePolicies = sqliteTable("payroll_attendance_policies", {
   outletId: text("outlet_id").notNull().references(() => outlets.id),
   effectiveFrom: text("effective_from").notNull(),

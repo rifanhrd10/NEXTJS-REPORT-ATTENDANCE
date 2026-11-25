@@ -22,6 +22,8 @@
 .payroll-card :is(input, select, textarea), .payroll-adjustment :is(input, select, textarea), .payroll-decision :is(input, select, textarea) { width: 100%; min-width: 0; min-height: var(--ui-control-height); padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: #fff; color: var(--foreground); font: inherit; font-size: var(--ui-field-size); }
 .payroll-card textarea, .payroll-decision textarea { min-height: 82px; resize: vertical; }
 .payroll-panel :is(input, select, textarea):focus-visible { outline: 3px solid color-mix(in srgb, var(--primary) 18%, transparent); border-color: var(--primary); }
+.payroll-card .payroll-replace-rate { display: flex; align-items: flex-start; column-gap: 8px; }
+.payroll-replace-rate input[type="checkbox"] { width: 16px; min-height: 16px; flex: 0 0 16px; margin: 2px 0 0; }
 .payroll-two, .payroll-three { display: grid; gap: 12px; min-width: 0; }
 .payroll-two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .payroll-three { grid-template-columns: repeat(3, minmax(0, 1fr)); }

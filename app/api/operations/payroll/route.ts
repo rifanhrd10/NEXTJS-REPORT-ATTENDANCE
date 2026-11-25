@@ -6,6 +6,7 @@ import {
   createPayrollRate,
   getOvertimeEntryById,
   decideOvertimeRequest,
+  endMonthlyPayrollRate,
   listOvertimeEntries,
   listAttendanceDeductionPolicies,
   listPayrollPeriods,
@@ -18,7 +19,7 @@ import {
 import { deductionRules, type DeductionRates } from "../../../operations/attendance-deductions";
 import { requireAdmin } from "../../_lib/admin-auth";
 import { ApiProblem, apiJson, handleApiError, readJsonBody, requestId, requireSameOrigin } from "../../_lib/http";
-import { dateKeyField, enumField, numberField, stringField, timeField } from "../../_lib/validation";
+import { booleanField, dateKeyField, enumField, numberField, stringField, timeField } from "../../_lib/validation";
 
 async function scopedOutletIds(admin: AdminPrincipal) {
   if (admin.role !== "Outlet Manager") return undefined;
@@ -73,7 +74,10 @@ export async function GET(request: Request) {
       .filter((employee) => !outletIds || outletIds.includes(employee.outletId))
       .map(({ id: employeeId, code, name, outletId, position, status }) => ({ employeeId, code, name, outletId, position, status }));
     const scopedEmployeeIds = new Set(employees.map((employee) => employee.employeeId));
-    return apiJson({ ok: true, from, to, periods, overtime, rates: rates.filter((rate) => scopedEmployeeIds.has(rate.employeeId)), slips, employees, outlets: master.outlets.filter((outlet) => !outletIds || outletIds.includes(outlet.id)), deductionPolicies, canEditDeductions: admin.role === "Super Admin" || admin.role === "HR Admin", ...(preview ? { preview } : {}) }, { requestId: id });
+    const scopedRates = rates.filter((rate) => rate.payrollOutletId
+      ? !outletIds || outletIds.includes(rate.payrollOutletId)
+      : scopedEmployeeIds.has(rate.employeeId));
+    return apiJson({ ok: true, from, to, periods, overtime, rates: scopedRates, slips, employees, outlets: master.outlets.filter((outlet) => !outletIds || outletIds.includes(outlet.id)), deductionPolicies, canEditDeductions: admin.role === "Super Admin" || admin.role === "HR Admin", ...(preview ? { preview } : {}) }, { requestId: id });
   } catch (error) { return handleApiError(error, id); }
 }
 
@@ -83,7 +87,7 @@ export async function POST(request: Request) {
     requireSameOrigin(request);
     const admin = await requireAdmin(request, ["Super Admin", "HR Admin", "Outlet Manager"]);
     const body = await readJsonBody(request, 64 * 1024);
-    const action = enumField(body, "action", ["create-rate", "create-preview", "refresh-preview", "lock", "decide-overtime", "add-adjustment", "save-deduction-policy"] as const);
+    const action = enumField(body, "action", ["create-rate", "end-monthly-rate", "create-preview", "refresh-preview", "lock", "decide-overtime", "add-adjustment", "save-deduction-policy"] as const);
     if (action === "save-deduction-policy") {
       if (admin.role === "Outlet Manager") throw new ApiProblem(403, "FORBIDDEN", "Manager outlet tidak dapat mengatur potongan presensi.");
       const outletId = stringField(body, "outletId", { min: 1, max: 128 });
@@ -101,8 +105,31 @@ export async function POST(request: Request) {
       if (admin.role === "Outlet Manager") throw new ApiProblem(403, "FORBIDDEN", "Manager outlet tidak dapat mengatur tarif payroll.");
       const employeeId = stringField(body, "employeeId", { min: 1, max: 128 });
       await requireEmployeeScope(admin, employeeId);
-      const rateId = await createPayrollRate({ employeeId, regularDailyRate: numberField(body, "regularDailyRate", { min: 0, max: 1_000_000_000, optional: true }), overtimeHourlyRate: numberField(body, "overtimeHourlyRate", { min: 0, max: 1_000_000_000 }), lateGraceMinutes: numberField(body, "lateGraceMinutes", { min: 0, max: 1440, optional: true }) ?? 10, lateDeduction: numberField(body, "lateDeduction", { min: 0, max: 1_000_000_000, optional: true }) ?? 10_000, forfeitAfterMinutes: body.forfeitAfterMinutes === null ? null : numberField(body, "forfeitAfterMinutes", { min: 0, max: 1440, optional: true }) ?? 20, currency: stringField(body, "currency", { min: 3, max: 3 }).toUpperCase(), effectiveFrom: dateKeyField(stringField(body, "effectiveFrom"), "effectiveFrom"), effectiveTo: body.effectiveTo ? dateKeyField(stringField(body, "effectiveTo"), "effectiveTo") : null, actorAdminId: admin.id, requestId: id });
+      const rateId = await createPayrollRate({
+        employeeId,
+        salaryScheme: body.salaryScheme == null ? "daily" : enumField(body, "salaryScheme", ["daily", "monthly"] as const),
+        monthlyBaseSalary: numberField(body, "monthlyBaseSalary", { min: 1, max: 1_000_000_000, optional: true }),
+        replaceOpenRate: booleanField(body, "replaceOpenRate", { optional: true }),
+        regularDailyRate: numberField(body, "regularDailyRate", { min: 0, max: 1_000_000_000, optional: true }),
+        overtimeHourlyRate: numberField(body, "overtimeHourlyRate", { min: 0, max: 1_000_000_000 }),
+        lateGraceMinutes: numberField(body, "lateGraceMinutes", { min: 0, max: 1440, optional: true }) ?? 10,
+        lateDeduction: numberField(body, "lateDeduction", { min: 0, max: 1_000_000_000, optional: true }) ?? 10_000,
+        forfeitAfterMinutes: body.forfeitAfterMinutes === null ? null : numberField(body, "forfeitAfterMinutes", { min: 0, max: 1440, optional: true }) ?? 20,
+        currency: stringField(body, "currency", { min: 3, max: 3 }).toUpperCase(),
+        effectiveFrom: dateKeyField(stringField(body, "effectiveFrom"), "effectiveFrom"),
+        effectiveTo: body.effectiveTo ? dateKeyField(stringField(body, "effectiveTo"), "effectiveTo") : null,
+        actorAdminId: admin.id, requestId: id,
+      });
       return apiJson({ ok: true, rateId }, { requestId: id, status: 201 });
+    }
+    if (action === "end-monthly-rate") {
+      if (admin.role === "Outlet Manager") throw new ApiProblem(403, "FORBIDDEN", "Manager outlet tidak dapat mengatur tarif payroll.");
+      await endMonthlyPayrollRate({
+        rateId: stringField(body, "rateId", { min: 1, max: 128 }),
+        effectiveTo: dateKeyField(stringField(body, "effectiveTo"), "effectiveTo"),
+        actorAdminId: admin.id, requestId: id,
+      });
+      return apiJson({ ok: true }, { requestId: id });
     }
     if (action === "create-preview") {
       const outletId = stringField(body, "outletId", { min: 1, max: 128 });

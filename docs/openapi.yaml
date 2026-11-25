@@ -246,7 +246,7 @@ paths:
       responses:
         "200": { description: Scoped periods, overtime, rates, slips, employees, outlets, and attendance deduction policies }
     post:
-      description: create-rate, save-deduction-policy, create-preview, refresh-preview, lock, decide-overtime, or add-adjustment. See payroll-operations.md.
+      description: create-rate (daily or monthly), end-monthly-rate, save-deduction-policy, create-preview, refresh-preview, lock, decide-overtime, or add-adjustment. See payroll-operations.md.
       responses:
         "200": { description: Payroll action completed }
         "201": { description: Rate, preview, or adjustment created }

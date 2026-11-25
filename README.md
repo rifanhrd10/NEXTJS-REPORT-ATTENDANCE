@@ -64,6 +64,7 @@ No default password or signing secret exists. Create each employee PIN through t
 - Employees use **Layanan** under `/absensi` for schedules, swaps, requests, corrections, overtime, and breaks. In **Layanan → Gaji**, **Lihat slip** jumps to their private printable slips when available.
 - On phones, admin tables keep **Aksi** visible while other columns scroll. The employee home header shows the assigned outlet and its address on separate lines.
 - The employee **Beranda** shows the shift date, outlet clock, scheduled hours, and punches in one card. The primary action is **Absen masuk** or **Absen pulang** when eligible. Completed attendance, a day off, approved absence, or a missing shift shows its status without a punch button. An open overnight shift keeps its work date after midnight.
+- The employee **Absensi** screen shows **Absensi Masuk** or **Absensi Pulang** based on the current shift state. Start the camera inside the preview panel; camera errors appear there. Once the preview is ready, the submit action stays above the bottom navigation. Location is checked on submission.
 
 Detailed contracts: [roster](docs/roster-operations.md), [requests and approvals](docs/workforce-requests.md), [payroll](docs/payroll-operations.md).
 

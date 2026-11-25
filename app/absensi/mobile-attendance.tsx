@@ -10,7 +10,6 @@ import "./mobile-attendance.css";
 
 type MobileStep = "attendance" | "history" | "home" | "login" | "success" | "services";
 type AttendanceMode = "Masuk" | "Pulang";
-type PermissionStateLabel = "denied" | "granted" | "prompt" | "unsupported";
 
 type MobileEmployee = {
   code: string;
@@ -354,12 +353,11 @@ export function MobileAttendance() {
   const [checkingSchedule, setCheckingSchedule] = useState(false);
   const [scheduleError, setScheduleError] = useState("");
   const [history, setHistory] = useState<HistoryState | null>(null);
-  const [mode, setMode] = useState<AttendanceMode>("Masuk");
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
-  const [cameraPermission, setCameraPermission] = useState<PermissionStateLabel>("prompt");
-  const [locationPermission, setLocationPermission] = useState<PermissionStateLabel>("prompt");
+  const [cameraError, setCameraError] = useState("");
+  const [cameraStarting, setCameraStarting] = useState(false);
   const [cameraReady, setCameraReady] = useState(false);
   const [pendingCount, setPendingCount] = useState(0);
   const [clock, setClock] = useState(new Date());
@@ -369,6 +367,8 @@ export function MobileAttendance() {
   const cameraStartId = useRef(0);
   const blockedReason = scheduleError || attendanceBlockReason(today);
   const canCapture = !checkingSchedule && !blockedReason;
+  const mode = today?.phase === "sudah_masuk" ? "Pulang" : "Masuk";
+  const showSubmit = step === "attendance" && canCapture && cameraReady;
 
   const stopCamera = useCallback(() => {
     cameraStartId.current += 1;
@@ -376,6 +376,8 @@ export function MobileAttendance() {
     streamRef.current = null;
     if (videoRef.current) videoRef.current.srcObject = null;
     setCameraReady(false);
+    setCameraError("");
+    setCameraStarting(false);
   }, []);
 
   const loadAttendance = useCallback(async (activeProfile: MobileProfile) => {
@@ -387,7 +389,6 @@ export function MobileAttendance() {
     ]);
     setToday(todayPayload);
     setHistory(historyPayload);
-    setMode(todayPayload.phase === "belum_masuk" ? "Masuk" : "Pulang");
   }, []);
   const flushOutbox = useCallback(
     async (activeProfile: MobileProfile | null) => {
@@ -449,22 +450,6 @@ export function MobileAttendance() {
       void navigator.serviceWorker.register("/attendance-sw.js");
     }
     void listOutboxItems().then((items) => setPendingCount(items.length)).catch(() => undefined);
-    if (navigator.permissions) {
-      void navigator.permissions
-        .query({ name: "camera" as PermissionName })
-        .then((status) => {
-          setCameraPermission(status.state);
-          status.onchange = () => setCameraPermission(status.state);
-        })
-        .catch(() => setCameraPermission("unsupported"));
-      void navigator.permissions
-        .query({ name: "geolocation" })
-        .then((status) => {
-          setLocationPermission(status.state);
-          status.onchange = () => setLocationPermission(status.state);
-        })
-        .catch(() => setLocationPermission("unsupported"));
-    }
     let active = true;
     void mobileApiRequest<MobileProfile & { ok: true }>("/api/v1/mobile/me")
       .then(async (payload) => {
@@ -499,7 +484,6 @@ export function MobileAttendance() {
       .then((value) => {
         if (controller.signal.aborted) return;
         setToday(value);
-        setMode(value.phase === "belum_masuk" ? "Masuk" : "Pulang");
       })
       .catch(() => {
         if (!controller.signal.aborted) setScheduleError("Jadwal tidak dapat diperiksa. Periksa koneksi lalu coba lagi.");
@@ -569,17 +553,16 @@ export function MobileAttendance() {
   }
 
   async function startCamera() {
-    if (!canCapture || submitting) return;
+    if (!canCapture || submitting || cameraStarting) return;
     setError("");
     if (!navigator.mediaDevices?.getUserMedia) {
-      setCameraPermission("unsupported");
-      setError("Browser ini tidak mendukung kamera.");
+      setCameraError("Browser ini tidak mendukung kamera.");
       return;
     }
     stopCamera();
     const startId = cameraStartId.current;
+    setCameraStarting(true);
     try {
-      setMessage("");
       const stream = await navigator.mediaDevices.getUserMedia({
         audio: false,
         video: { facingMode: "user", height: { ideal: 720 }, width: { ideal: 720 } },
@@ -594,14 +577,16 @@ export function MobileAttendance() {
         await videoRef.current.play();
       }
       if (startId !== cameraStartId.current) return;
-      setCameraPermission("granted");
       setCameraReady(true);
-      setMessage("Kamera aktif. Posisikan satu wajah di dalam bingkai.");
-    } catch {
+    } catch (failure) {
       if (startId !== cameraStartId.current) return;
       stopCamera();
-      setCameraPermission("denied");
-      setError("Akses kamera ditolak. Izinkan kamera dari pengaturan situs.");
+      const denied = failure instanceof DOMException && (failure.name === "NotAllowedError" || failure.name === "SecurityError");
+      setCameraError(denied
+        ? "Izin kamera ditolak. Izinkan kamera di pengaturan situs, lalu coba lagi."
+        : "Kamera tidak dapat dibuka. Pastikan kamera tersedia dan tidak dipakai aplikasi lain.");
+    } finally {
+      if (startId === cameraStartId.current) setCameraStarting(false);
     }
   }
 
@@ -614,13 +599,11 @@ export function MobileAttendance() {
   }
 
   async function submitAttendance() {
-    if (!profile || !canCapture || submitting) return;
+    if (!profile || !canCapture || !cameraReady || submitting) return;
     setSubmitting(true);
     setError("");
-    setMessage("Mengambil lokasi dan foto wajah…");
     try {
       const position = await getCurrentPosition();
-      setLocationPermission("granted");
       const payload: SubmitPayload = {
         accuracy: position.coords.accuracy,
         capturedAt: new Date().toISOString(),
@@ -681,14 +664,6 @@ export function MobileAttendance() {
         stopCamera();
         recheckSchedule();
         return;
-      }
-      if (
-        submitError &&
-        typeof submitError === "object" &&
-        "code" in submitError &&
-        submitError.code === 1
-      ) {
-        setLocationPermission("denied");
       }
       setError(locationErrorMessage(submitError));
     } finally {
@@ -777,7 +752,7 @@ export function MobileAttendance() {
     dateStyle: "full",
     timeZone: timezone,
   }).format(clock);
-  const homeMode = canCapture && today ? (today.phase === "sudah_masuk" ? "Pulang" : "Masuk") : null;
+  const homeMode = canCapture && today ? mode : null;
   const complete = today?.phase === "sudah_pulang";
   const homeStatus = checkingSchedule ? "Memeriksa jadwal" : scheduleError && !complete ? "Jadwal belum diperiksa" : homeAttendanceStatus(today);
   const homeNote = scheduleError && !complete ? scheduleError
@@ -815,8 +790,8 @@ export function MobileAttendance() {
   return (
     <main className="mobile-attendance-page">
       <section className="phone-frame">
-        <div className="mobile-home-screen">
-          <header className="mobile-app-header">
+        <div className={`mobile-home-screen${showSubmit ? " mobile-home-screen--capture-ready" : ""}`}>
+          {step !== "attendance" && <header className="mobile-app-header">
             <div className="mobile-header-identity">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img src="/sora-mark.png" alt="" width="420" height="300" />
@@ -832,7 +807,7 @@ export function MobileAttendance() {
               <strong>{profile.homeOutlet.name}</strong>
               {profile.homeOutlet.address && <p>{profile.homeOutlet.address}</p>}
             </div>
-          </header>
+          </header>}
 
           <div className="mobile-alert-stack" aria-live="polite">
             {pendingCount > 0 ? (
@@ -842,7 +817,7 @@ export function MobileAttendance() {
               </p>
             ) : null}
             {message ? <p className="mobile-alert mobile-alert--info" role="status"><UiIcon name="bell" size={18} /><span>{message}</span></p> : null}
-            {error ? <p className="mobile-error" role="alert"><UiIcon name="shield" size={18} /><span>{error}</span></p> : null}
+            {error && step !== "attendance" ? <p className="mobile-error" role="alert"><UiIcon name="shield" size={18} /><span>{error}</span></p> : null}
           </div>
 
           {step === "home" ? (
@@ -873,7 +848,7 @@ export function MobileAttendance() {
                 </article>
               </div>
               {homeMode && (
-                <button className="mobile-presence-menu" onClick={() => { setMode(homeMode); navigate("attendance"); }} type="button">
+                <button className="mobile-presence-menu" onClick={() => navigate("attendance")} type="button">
                   <span>{homeMode === "Masuk" ? "Absen masuk" : "Absen pulang"}</span>
                   <UiIcon name="arrow-right" size={19} />
                 </button>
@@ -883,50 +858,41 @@ export function MobileAttendance() {
 
           {step === "attendance" ? (
             <section className="mobile-attendance-flow" aria-labelledby="mobile-attendance-title">
-              <div className="mobile-screen-heading">
-                <h2 className="section-heading" id="mobile-attendance-title">Absensi</h2>
-              </div>
+              <header className="mobile-screen-heading mobile-capture-heading">
+                <div>
+                  <h2 className="section-heading" id="mobile-attendance-title">{canCapture ? `Absensi ${mode}` : "Absensi"}</h2>
+                  <p>{today?.outlet?.name ?? profile.homeOutlet.name}</p>
+                </div>
+                <div className="mobile-capture-time">
+                  <strong>{currentTime}</strong>
+                  <span>{today ? dateLabel(today.date) : currentDate}</span>
+                </div>
+              </header>
               {checkingSchedule ? <p className="mobile-alert mobile-alert--info" role="status">Memeriksa jadwal absensi…</p> : blockedReason ? (
                 <div className="mobile-history-card">
                   <p className="mobile-note" role="status">{blockedReason}</p>
                   {(scheduleError || today?.phase !== "sudah_pulang") && <button className="secondary-button" type="button" onClick={recheckSchedule}>Periksa lagi</button>}
                 </div>
               ) : <>
-              <div className="mobile-segment">
-                <button className={mode === "Masuk" ? "active" : ""} disabled={today?.phase !== "belum_masuk"} onClick={() => setMode("Masuk")} type="button">Masuk</button>
-                <button className={mode === "Pulang" ? "active" : ""} disabled={today?.phase !== "sudah_masuk"} onClick={() => setMode("Pulang")} type="button">Pulang</button>
-              </div>
-              <div className="mobile-scan-time"><span>{currentDate}</span><strong>{currentTime}</strong></div>
-              <div className="mobile-camera">
-                <video ref={videoRef} aria-label="Pratinjau kamera" autoPlay muted playsInline />
-                <div className="mobile-camera-frame" aria-hidden="true" />
-                {!cameraReady ? <span><UiIcon name="shield" size={18} /> Aktifkan kamera untuk melihat pratinjau</span> : null}
-              </div>
-              <div className="mobile-actions one">
-                <button className={cameraReady ? "active" : ""} disabled={submitting} onClick={startCamera} type="button">
-                  <UiIcon name={cameraReady ? "refresh" : "shield"} size={18} />
-                  {cameraReady ? "Muat ulang kamera" : "Aktifkan kamera"}
-                </button>
-              </div>
-              <div className="mobile-check-grid">
-                <article className={cameraPermission === "granted" ? "ok" : cameraPermission === "denied" ? "denied" : ""}>
-                  <div><UiIcon name="shield" size={18} /><span>Kamera</span></div>
-                  <strong>{cameraPermission === "denied" ? "Izin ditolak" : cameraPermission === "granted" ? "Siap" : cameraPermission === "unsupported" ? "Tidak didukung" : "Belum diizinkan"}</strong>
-                </article>
-                <article className={locationPermission === "granted" ? "ok" : locationPermission === "denied" ? "denied" : ""}>
-                  <div><UiIcon name="location" size={18} /><span>Lokasi</span></div>
-                  <strong>{locationPermission === "denied" ? "Izin ditolak" : locationPermission === "granted" ? "Siap" : "Diperiksa saat dikirim"}</strong>
-                </article>
-              </div>
-              <details className="mobile-requirements">
-                <summary>Sebelum mengirim</summary>
-                <p>Pastikan wajah terlihat jelas dan Anda berada di lokasi kerja. Sistem memeriksa jadwal, lokasi, waktu, duplikasi, dan kecocokan wajah. Pratinjau foto bukan tanda verifikasi berhasil.</p>
-              </details>
-              <button className="mobile-submit" disabled={!canCapture || !cameraReady || submitting} onClick={submitAttendance} type="button">
-                <span>{submitting ? "Menyimpan…" : `Kirim absensi ${mode.toLowerCase()}`}</span>
-                <UiIcon name={submitting ? "refresh" : "arrow-right"} size={19} />
-              </button>
+                <div className="mobile-camera">
+                  <video ref={videoRef} aria-label="Pratinjau kamera" autoPlay muted playsInline />
+                  {cameraReady ? <div className="mobile-camera-frame" aria-hidden="true" /> : (
+                    <div className="mobile-camera-prompt">
+                      <UiIcon name="shield" size={24} />
+                      {cameraError ? <p role="alert">{cameraError}</p> : <p>Aktifkan kamera untuk foto absensi.</p>}
+                      <button className="mobile-camera-start primary-button" disabled={cameraStarting || submitting} onClick={startCamera} type="button">
+                        {cameraStarting ? "Membuka kamera…" : cameraError ? "Coba lagi" : "Aktifkan kamera"}
+                      </button>
+                    </div>
+                  )}
+                </div>
+                {cameraReady && <div className="mobile-capture-tools">
+                  <p className="mobile-note" role="status">Posisikan wajah di dalam bingkai.</p>
+                  <button className="secondary-button" disabled={submitting} onClick={startCamera} type="button">Ulangi kamera</button>
+                </div>}
+                <p className="mobile-capture-location"><UiIcon name="location" size={16} /> Lokasi diperiksa saat dikirim.</p>
               </>}
+              {error && <p className="mobile-error" role="alert"><UiIcon name="shield" size={18} /><span>{error}</span></p>}
             </section>
           ) : null}
 
@@ -955,7 +921,15 @@ export function MobileAttendance() {
           ) : null}
           {step === "services" ? <EmployeeOperations /> : null}
         </div>
-        <FooterNavigation active={step} onNavigate={navigate} />
+        <div className="mobile-bottom-dock">
+          {showSubmit && <div className="mobile-submit-bar">
+            <button className="mobile-submit" disabled={submitting} onClick={submitAttendance} type="button">
+              <span>{submitting ? "Menyimpan…" : `Kirim absensi ${mode.toLowerCase()}`}</span>
+              <UiIcon name={submitting ? "refresh" : "arrow-right"} size={19} />
+            </button>
+          </div>}
+          <FooterNavigation active={step} onNavigate={navigate} />
+        </div>
       </section>
     </main>
   );

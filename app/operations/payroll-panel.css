@@ -60,6 +60,8 @@
 .payroll-deduction-table input { max-width: 108px; min-width: 5rem; text-align: right; }
 .payroll-decision, .payroll-adjustment { display: grid; gap: 12px; padding: 14px; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
 .payroll-link-button { display: inline-flex; align-items: center; justify-content: center; min-height: var(--ui-control-height); padding: 10px 12px; border: 1px solid var(--primary); border-radius: 8px; color: var(--primary-dark); background: var(--primary-soft); font-size: var(--ui-label-size); font-weight: 600; text-decoration: none; white-space: nowrap; }
+.payroll-employee > .payroll-link-button { justify-self: start; min-height: 44px; }
+#slip-gaji-karyawan { scroll-margin-top: 16px; }
 .payroll-mobile-row, .payroll-slip-card { padding: 12px; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
 .payroll-mobile-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .payroll-mobile-row + .payroll-mobile-row { margin-top: -6px; }

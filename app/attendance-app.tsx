@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { FormEvent, MouseEvent } from "react";
 import type { AdminPrincipal } from "../db/auth-store";
 
@@ -2532,8 +2532,17 @@ export function AttendanceApp({
       ) : null}
 
       {crudModal?.type === "attendance" ? (
-        <CrudModalShell title={attendanceEditDraft.noteType ? `Ajukan ${attendanceEditDraft.noteType.toLowerCase()}` : "Koreksi absensi"} onClose={closeCrudModal} error={uiError}>
-          <form className="form-grid modal-form" onSubmit={saveAttendanceEdit}>
+        <CrudModalShell
+          title={attendanceEditDraft.noteType ? `Ajukan ${attendanceEditDraft.noteType.toLowerCase()}` : "Koreksi absensi"}
+          description={`${employees.find((employee) => employee.id === attendanceEditDraft.employeeId)?.name ?? attendanceEditDraft.employeeId} · ${reportRangeFormatter.format(new Date(`${attendanceEditDraft.workDate}T00:00:00Z`))}`}
+          onClose={closeCrudModal}
+          error={uiError}
+          footer={<>
+            <button className="primary-button" form="attendance-correction" type="submit">Ajukan</button>
+            <button className="ghost-button" onClick={closeCrudModal} type="button">Batal</button>
+          </>}
+        >
+          <form className="form-grid modal-form" id="attendance-correction" onSubmit={saveAttendanceEdit}>
             <label>
               Jam masuk
               <input
@@ -2615,14 +2624,6 @@ export function AttendanceApp({
             </label>
             {attendanceEditDraft.noteType === "Cuti" && <p className="hint span-two">Cuti berbayar memerlukan saldo.</p>}
             {attendanceEditDraft.noteType === "Izin" && <p className="hint span-two">Izin tidak berbayar.</p>}
-            <div className="button-row span-two">
-              <button className="primary-button" type="submit">
-                Ajukan
-              </button>
-              <button className="ghost-button" onClick={closeCrudModal} type="button">
-                Batal
-              </button>
-            </div>
           </form>
         </CrudModalShell>
       ) : null}
@@ -2849,7 +2850,8 @@ function AttendanceReport({
           </div>
           {attendanceLoading && <p className="empty-state" role="status">Memuat riwayat absensi…</p>}
           {attendanceError && <p className="form-error" role="alert">{attendanceError}</p>}
-          {!attendanceLoading && !attendanceError && <div className="table-wrap" role="region" aria-label="Riwayat absensi karyawan" tabIndex={0}>
+          {!attendanceLoading && !attendanceError && <>
+          <div className="table-wrap report-desktop" role="region" aria-label="Riwayat absensi karyawan" tabIndex={0}>
             <table className="report-table">
               <thead>
                 <tr>
@@ -2908,7 +2910,43 @@ function AttendanceReport({
                 ))}
               </tbody>
             </table>
-          </div>}
+          </div>
+          <ul className="report-day-list" aria-label="Riwayat absensi karyawan">
+            {employeeDetailRows.map((row) => (
+              <li className="report-day-card" key={row.dateKey}>
+                <div className="report-day-heading">
+                  <time dateTime={row.dateKey}>{row.date}</time>
+                  <span className={`badge ${statusTone(row.note)}`}>{row.note}</span>
+                </div>
+                <dl className="report-day-timing">
+                  <div><dt>Masuk</dt><dd>{row.inTime}</dd></div>
+                  <div><dt>Pulang</dt><dd>{row.outTime}</dd></div>
+                </dl>
+                <button
+                  className="mini-button"
+                  aria-label={`Koreksi absensi ${row.date}`}
+                  onClick={() => onEditAttendanceDay(reportEmployeeDetailId, row.dateKey)}
+                  type="button"
+                >
+                  Koreksi
+                </button>
+                {(row.inRecord || row.outRecord || row.outletName !== "-") && (
+                  <details className="report-day-details">
+                    <summary>Rincian absensi</summary>
+                    <dl>
+                      <div className="report-day-location"><dt>Outlet</dt><dd>{row.outletName}</dd></div>
+                      <div className="report-day-location"><dt>Shift</dt><dd>{row.shiftName}</dd></div>
+                      <div><dt>Terlambat</dt><dd>{row.lateMinutes === null ? "—" : `${row.lateMinutes} menit`}</dd></div>
+                      <div><dt>Pulang cepat</dt><dd>{row.earlyLeaveMinutes === null ? "—" : `${row.earlyLeaveMinutes} menit`}</dd></div>
+                      <div><dt>Bukti masuk</dt><dd><AttendanceEvidence record={row.inRecord} /></dd></div>
+                      <div><dt>Bukti pulang</dt><dd><AttendanceEvidence record={row.outRecord} /></dd></div>
+                    </dl>
+                  </details>
+                )}
+              </li>
+            ))}
+          </ul>
+          </>}
         </DataPanel>
       )}
     </section>
@@ -2930,6 +2968,7 @@ function AttendanceEvidence({ record }: { record?: AttendanceRecord }) {
         // eslint-disable-next-line @next/next/no-img-element
         <img
           alt={`Foto absensi ${record.type}`}
+          loading="lazy"
           src={`/api/attendance/evidence/${encodeURIComponent(record.id)}`}
         />
       ) : null}
@@ -2976,23 +3015,39 @@ function CrudModalShell({
   children,
   onClose,
   error,
+  description,
+  footer,
 }: {
   title: string;
   children: React.ReactNode;
   onClose: () => void;
   error?: string;
+  description?: string;
+  footer?: React.ReactNode;
 }) {
+  const titleId = useId();
+  const descriptionId = useId();
   return (
     <div className="modal-backdrop" role="presentation">
-      <section className="crud-modal" aria-modal="true" role="dialog">
+      <section
+        aria-describedby={description ? descriptionId : undefined}
+        aria-labelledby={titleId}
+        aria-modal="true"
+        className={footer ? "crud-modal crud-modal--pinned-actions" : "crud-modal"}
+        role="dialog"
+      >
         <div className="modal-header">
-          <h3>{title}</h3>
+          <div>
+            <h3 id={titleId}>{title}</h3>
+            {description && <p className="modal-context" id={descriptionId}>{description}</p>}
+          </div>
           <button aria-label="Tutup modal" className="modal-close" onClick={onClose} type="button">
             <UiIcon name="close" size={20} />
           </button>
         </div>
         {error ? <p className="form-error" role="alert">{error}</p> : null}
         {children}
+        {footer && <div className="button-row modal-footer">{footer}</div>}
       </section>
     </div>
   );

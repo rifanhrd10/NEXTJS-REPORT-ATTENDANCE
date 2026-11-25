@@ -47,7 +47,7 @@ No default password or signing secret exists. Create each employee PIN through t
 - **Posisi → Nonaktif** shows existing inactive positions. Edit a position's status to reactivate the same record; its name is still reserved while inactive. Renaming a different position to that name does not merge the two.
 - **Karyawan → Nonaktif** shows deactivated employees. Deactivation revokes employee sessions without deleting the employee record, their code, or their attendance, requests, and payroll history. Edit the same record to reactivate it, rather than creating a duplicate.
 - Master employee status is either **Aktif** or **Nonaktif**. Dated leave is handled in **Cuti & Persetujuan** and does not change the master status. The retired manual **Cuti** status migrates to **Nonaktif** to keep those accounts blocked until an admin explicitly reactivates them.
-- In **Laporan Absensi**, choose an employee (including inactive employees), then navigate by the displayed date range. Corrections go to **Cuti & Persetujuan**. The **Buka Payroll** shortcut opens the payroll page; reports never embed payroll settings. Attendance photos follow the separate evidence retention policy.
+- In **Laporan Absensi**, choose an employee (including inactive employees), then navigate by date range. On phones, each day shows check-in, check-out, and status; open **Rincian absensi** for outlet, shift, and evidence. **Koreksi** shows the employee and date with actions kept visible, and routes submissions to **Cuti & Persetujuan**. The **Buka Payroll** shortcut opens payroll settings separately. Attendance photos follow the evidence retention policy.
 
 ## Retail operations
 
@@ -56,7 +56,7 @@ No default password or signing secret exists. Create each employee PIN through t
 - **Jadwal & Kebutuhan Staf** opens the schedule list. Use **Tambah jadwal** for work or time off, **Kebutuhan staf** for minimum rules, and the separate **Pertukaran** and **Riwayat** sections for swaps and changes.
 - **Cuti & Persetujuan** opens the approval queue. Open only the form you need for leave, permission, sick leave, or attendance correction. **Saldo** and **Pengganti penyetuju** are separate. Requesters cannot approve their own requests; paid entitlement usage excludes roster off days.
 - **Lembur & Payroll** opens **Periode** for previews, locked slips, and adjustments. Review overtime in **Lembur** and configure monthly salaries, overtime rates, and deduction percentages in **Pengaturan**.
-- Employees use **Layanan** under `/absensi` for schedules, swaps, requests, corrections, overtime, breaks, and private printable slips.
+- Employees use **Layanan** under `/absensi` for schedules, swaps, requests, corrections, overtime, and breaks. In **Layanan → Gaji**, **Lihat slip** jumps to their private printable slips when available.
 - On phones, admin tables keep **Aksi** visible while other columns scroll. The employee home header shows the assigned outlet and its address on separate lines.
 
 Detailed contracts: [roster](docs/roster-operations.md), [requests and approvals](docs/workforce-requests.md), [payroll](docs/payroll-operations.md).

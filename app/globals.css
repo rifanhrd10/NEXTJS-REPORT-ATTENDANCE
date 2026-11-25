@@ -383,6 +383,7 @@ input:disabled, select:disabled, textarea:disabled { cursor: not-allowed; backgr
 .master-table--employees { min-width: 42rem; }
 .report-table { min-width: 54rem; }
 .employee-report-table { min-width: 28rem; }
+.report-day-list { display: none; }
 
 .icon-button {
   display: inline-flex;
@@ -582,6 +583,9 @@ input:disabled, select:disabled, textarea:disabled { cursor: not-allowed; backgr
   font-size: 20px;
   font-weight: 600;
 }
+
+.modal-context { margin: 4px 0 0; color: var(--muted); font-size: var(--ui-label-size); overflow-wrap: anywhere; }
+.modal-footer { padding: 0 var(--ui-card-padding) var(--ui-card-padding); }
 
 .modal-close {
   display: grid;
@@ -1253,6 +1257,7 @@ input:disabled, select:disabled, textarea:disabled { cursor: not-allowed; backgr
 
 @media (max-width: 720px), (pointer: coarse) {
   :root { --ui-field-size: 1rem; }
+  summary { min-height: 44px; padding-block: 11px; }
 }
 
 @media (max-width: 720px) {
@@ -1268,6 +1273,24 @@ input:disabled, select:disabled, textarea:disabled { cursor: not-allowed; backgr
   .salary-slip-header { align-items: flex-start; flex-direction: column; }
   .modal-backdrop { padding: 10px; }
   .crud-modal { width: 100%; max-height: calc(100dvh - 20px); }
+  .crud-modal--pinned-actions { display: flex; flex-direction: column; overflow: hidden; }
+  .crud-modal--pinned-actions > .modal-form { min-height: 0; overflow-y: auto; overscroll-behavior: contain; scroll-padding: 12px; }
+  .crud-modal--pinned-actions > :not(.modal-form) { flex-shrink: 0; }
+  .crud-modal--pinned-actions > .modal-footer { padding: 10px var(--ui-card-padding); border-top: 1px solid var(--line); }
+  .report-desktop { display: none; }
+  .report-day-list { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
+  .report-day-card { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 10px; min-width: 0; padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
+  .report-day-heading, .report-day-details { grid-column: 1 / -1; }
+  .report-day-heading { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+  .report-day-heading time { white-space: nowrap; font-weight: 600; }
+  .report-day-heading .badge { min-width: 0; max-width: 72%; white-space: normal; overflow-wrap: anywhere; }
+  .report-day-card dl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin: 0; }
+  .report-day-card dt { color: var(--muted); font-size: .8125rem; }
+  .report-day-card dd { margin: 2px 0 0; overflow-wrap: anywhere; font-size: var(--ui-text-size); font-variant-numeric: tabular-nums; }
+  .report-day-details { border-top: 1px solid var(--line); }
+  .report-day-location { grid-column: 1 / -1; }
+  .report-day-details > summary { color: var(--primary-dark); font-size: var(--ui-label-size); font-weight: 600; cursor: pointer; }
+  .report-day-details .attendance-evidence { min-width: 0; }
   .workspace :is(.mini-button, .modal-close), .crud-modal .modal-close, .workspace .roster-actions button { min-width: 44px; min-height: 44px; }
   .workflow-switch { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); width: 100%; }
   .workflow-switch:has(> button:nth-child(4)) { grid-auto-flow: row; grid-template-columns: repeat(2, minmax(0, 1fr)); }

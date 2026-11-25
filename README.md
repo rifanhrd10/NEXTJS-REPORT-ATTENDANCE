@@ -52,11 +52,12 @@ No default password or signing secret exists. Create each employee PIN through t
 ## Retail operations
 
 - **Dashboard** surfaces incomplete attendance after shift end, pending leave/permission/sick requests, and ended payroll previews awaiting review. Each action opens its operational page. The attendance snapshot compares accepted check-ins with dated rosters, distinguishes upcoming shifts from overdue arrivals, and ranks active outlets by issues. Dates follow each outlet's timezone. Review payroll deductions in **Lembur & Payroll**, not on the attendance dashboard.
-- **Kalender Kehadiran** is the default admin landing page: month/week views, day details, outlet/employee/status filters, exceptions, outlet summaries, and CSV export. Visible pages refresh every 30 seconds; this is polling, not instantaneous push.
+- **Kalender Kehadiran** opens in **Minggu** on phones and **Bulan** on desktop. The phone week fits all seven days without horizontal scrolling; tap a date for status details, or switch to **Bulan** or **Rekap**. Visible pages refresh every 30 seconds.
 - **Jadwal & Kebutuhan Staf** opens the schedule list. Use **Tambah jadwal** for work or time off, **Kebutuhan staf** for minimum rules, and the separate **Pertukaran** and **Riwayat** sections for swaps and changes.
 - **Cuti & Persetujuan** opens the approval queue. Open only the form you need for leave, permission, sick leave, or attendance correction. **Saldo** and **Pengganti penyetuju** are separate. Requesters cannot approve their own requests; paid entitlement usage excludes roster off days.
 - **Lembur & Payroll** opens **Periode** for previews, locked slips, and adjustments. Review overtime in **Lembur** and configure monthly salaries, overtime rates, and deduction percentages in **Pengaturan**.
 - Employees use **Layanan** under `/absensi` for schedules, swaps, requests, corrections, overtime, breaks, and private printable slips.
+- On phones, admin tables keep **Aksi** visible while other columns scroll. The employee home header shows the assigned outlet and its address on separate lines.
 
 Detailed contracts: [roster](docs/roster-operations.md), [requests and approvals](docs/workforce-requests.md), [payroll](docs/payroll-operations.md).
 

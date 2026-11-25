@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { MONITOR_STATUS } from "./monitor-model";
 import type { MonitorData, MonitorRow, MonitorStatus } from "./monitor-model";
 import { dashboardRowIsIncomplete, dashboardRowNeedsAttention } from "./dashboard-data";
@@ -11,6 +11,16 @@ import "./calendar.css";
 const alertStatuses: Partial<Record<MonitorStatus, true>> = {waiting: true, absent: true, incomplete: true, late: true, early: true, rejected: true, unplanned: true};
 const todayKey = () => dateInZone(new Date(), "Asia/Jakarta");
 const dateLabel = (date: string) => new Intl.DateTimeFormat("id-ID", {dateStyle: "long", timeZone: "UTC"}).format(new Date(`${date}T00:00:00Z`));
+const weekDateFormatter = new Intl.DateTimeFormat("id-ID", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+const weekdays = ["Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu", "Minggu"];
+const phoneCalendarQuery = "(max-width: 720px)";
+function subscribeToPhoneCalendar(onChange: () => void) {
+  const query = window.matchMedia(phoneCalendarQuery);
+  query.addEventListener("change", onChange);
+  return () => query.removeEventListener("change", onChange);
+}
+const getPhoneCalendar = () => window.matchMedia(phoneCalendarQuery).matches;
+const getServerCalendar = () => null;
 function clock(value: string | null, timezone: string) {
   return value ? new Intl.DateTimeFormat("id-ID", {hour: "2-digit", minute: "2-digit", timeZone: timezone}).format(new Date(value)) : "—";
 }
@@ -30,7 +40,11 @@ export function AttendanceCalendar({ initialDate, initialOutletId = "", initialA
   initialOutletDates?: Record<string, string>;
 }) {
   const [anchor, setAnchor] = useState(initialDate);
-  const [view, setView] = useState<"month" | "week" | "report">("month");
+  const [viewChoice, setViewChoice] = useState<"month" | "week" | "report">();
+  const isPhone = useSyncExternalStore(subscribeToPhoneCalendar, getPhoneCalendar, getServerCalendar);
+  const viewportReady = isPhone !== null;
+  const view = viewChoice ?? (isPhone ? "week" : "month");
+  const compactWeek = isPhone && view === "week";
   const [selectedDate, setSelectedDate] = useState(initialDate);
   const [outletId, setOutletId] = useState(initialOutletId);
   const [employeeId, setEmployeeId] = useState("");
@@ -59,6 +73,7 @@ export function AttendanceCalendar({ initialDate, initialOutletId = "", initialA
   const error = failure?.key === queryKey ? failure.message : "";
   const loading = !data && !error;
   useEffect(() => {
+    if (!viewportReady) return;
     let disposed = false;
     let inFlight = false;
     const controller = new AbortController();
@@ -79,7 +94,7 @@ export function AttendanceCalendar({ initialDate, initialOutletId = "", initialA
     const timer = window.setInterval(onVisible, 30000);
     document.addEventListener("visibilitychange", onVisible);
     return () => {disposed = true; controller.abort(); window.clearInterval(timer); document.removeEventListener("visibilitychange", onVisible);};
-  }, [queryKey, refresh]);
+  }, [viewportReady, queryKey, refresh]);
   const rows = useMemo(() => (data?.rows ?? []).filter((row) =>
     row.date >= range.from && row.date <= range.to && (!status || row.status === status)
   ), [data, range, status]);
@@ -133,12 +148,38 @@ export function AttendanceCalendar({ initialDate, initialOutletId = "", initialA
     {initialAlertFocus && alertsPanel}
     <div className="calendar-metrics">{metrics.map(([label, count, icon], index) => <article className={index === 3 && count > 0 ? "calendar-metric-attention" : ""} key={label}><span className="calendar-metric-icon"><UiIcon name={icon} size={16}/></span><div><span>{label}</span><strong>{count}</strong></div></article>)}</div>
     <section className="calendar-toolbar" aria-label="Filter kalender"><div className="calendar-filter-grid"><label>Outlet<select value={outletId} onChange={(event) => {setOutletId(event.target.value); setEmployeeId("");}}><option value="">Semua outlet dalam akses</option>{data?.outlets.map((outlet) => <option key={outlet.id} value={outlet.id}>{outlet.name}</option>)}</select></label><label>Karyawan<select value={employeeId} onChange={(event) => setEmployeeId(event.target.value)}><option value="">Semua karyawan</option>{data?.employees.map((employee) => <option key={employee.id} value={employee.id}>{employee.name}</option>)}</select></label><label>Status<select value={status} onChange={(event) => setStatus(event.target.value as MonitorStatus | "")}><option value="">Semua status</option>{Object.entries(MONITOR_STATUS).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label><label>Tanggal<input type="date" value={anchor} onChange={(event) => {if (event.target.value) {setAnchor(event.target.value); setSelectedDate(event.target.value);}}} /></label></div></section>
-    <div className="calendar-navigation"><div className="calendar-period-actions"><button className="secondary-button calendar-nav-button" type="button" aria-label="Periode sebelumnya" onClick={() => move(-1)}><UiIcon name="arrow-left" size={16}/><span>Sebelumnya</span></button><button className="ghost-button" type="button" onClick={() => {setAnchor(todayKey()); setSelectedDate(todayKey());}}>Hari ini</button><button className="secondary-button calendar-nav-button" type="button" aria-label="Periode berikutnya" onClick={() => move(1)}><span>Berikutnya</span><UiIcon name="arrow-right" size={16}/></button></div><h3>{view === "week" ? `${dateLabel(range.from)} – ${dateLabel(range.to)}` : new Intl.DateTimeFormat("id-ID", {month: "long", year: "numeric", timeZone: "UTC"}).format(new Date(`${range.from}T00:00:00Z`))}</h3><div className="calendar-view-switch" aria-label="Tampilan kalender">{([["month", "Bulan"], ["week", "Minggu"], ["report", "Rekap"]] as const).map(([key, label]) => <button type="button" key={key} aria-pressed={view === key} onClick={() => setView(key)}>{label}</button>)}</div></div>
+    <div className="calendar-navigation">
+      <div className="calendar-period-actions">
+        <button className="secondary-button calendar-nav-button" type="button" aria-label="Periode sebelumnya" onClick={() => move(-1)}><UiIcon name="arrow-left" size={16}/><span>Sebelumnya</span></button>
+        <button className="ghost-button" type="button" onClick={() => {const date = todayKey(); setAnchor(date); setSelectedDate(date);}}>Hari ini</button>
+        <button className="secondary-button calendar-nav-button" type="button" aria-label="Periode berikutnya" onClick={() => move(1)}><span>Berikutnya</span><UiIcon name="arrow-right" size={16}/></button>
+      </div>
+      <h3>{view === "week" ? weekDateFormatter.formatRange(new Date(`${range.from}T00:00:00Z`), new Date(`${range.to}T00:00:00Z`)) : new Intl.DateTimeFormat("id-ID", {month: "long", year: "numeric", timeZone: "UTC"}).format(new Date(`${range.from}T00:00:00Z`))}</h3>
+      <div className="calendar-view-switch" role="group" aria-label="Tampilan kalender">
+        {([["month", "Bulan"], ["week", "Minggu"], ["report", "Rekap"]] as const).map(([key, label]) =>
+          <button type="button" key={key} aria-pressed={view === key} onClick={() => {setAnchor(selectedDate); setViewChoice(key);}}>{label}</button>)}
+      </div>
+    </div>
     {loading && !data ? <p role="status">Memuat kalender…</p> : null}
-    {view === "report" ? renderTable(rows) : <div className="calendar-scroll"><div className="calendar-grid" role="group" aria-label="Pilih tanggal untuk detail">
-      {["Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu", "Minggu"].map((day) => <div className="calendar-weekday" key={day}>{day}</div>)}
+    {view === "report" ? renderTable(rows) : <div className="calendar-scroll" role={compactWeek ? undefined : "region"} aria-label={compactWeek ? undefined : "Kalender kehadiran"} tabIndex={compactWeek ? undefined : 0}><div className={`calendar-grid${compactWeek ? " calendar-grid--compact-week" : ""}`} role="group" aria-label="Pilih tanggal untuk detail">
+      {weekdays.map((day, index) => <div className="calendar-weekday" key={day} title={compactWeek ? day : undefined}>{compactWeek ? (index === 6 ? "Min" : day.slice(0, 3)) : day}</div>)}
       {Array.from({length: (new Date(`${range.from}T00:00:00Z`).getUTCDay() + 6) % 7}, (_, index) => <div className="calendar-blank" key={`blank-${index}`} />)}
-      {dates.map((date) => { const entries = days.get(date) ?? []; const counts = new Map<MonitorStatus, number>(); for (const row of entries) counts.set(row.status, (counts.get(row.status) ?? 0) + 1); return <button type="button" key={date} className={`calendar-day ${date === selectedDate ? "selected" : ""} ${date === today ? "today" : ""}`} aria-pressed={date === selectedDate} aria-label={`${dateLabel(date)}, ${entries.length} karyawan`} onClick={() => setSelectedDate(date)}><span className="calendar-day-number">{Number(date.slice(-2))}{date === today ? <small>Hari ini</small> : null}</span>{[...counts].slice(0, 3).map(([key, count]) => <span className={`calendar-status status-${key}`} key={key}>{count} {MONITOR_STATUS[key]}</span>)}{counts.size > 3 ? <small>+{counts.size - 3} status lainnya</small> : null}{entries.length === 0 ? <span className="calendar-no-roster">Belum ada data</span> : null}</button>;})}
+      {dates.map((date) => {
+        const entries = days.get(date) ?? [];
+        const dayNumber = Number(date.slice(-2));
+        const counts = new Map<MonitorStatus, number>();
+        if (!compactWeek) for (const row of entries) counts.set(row.status, (counts.get(row.status) ?? 0) + 1);
+        return <button type="button" key={date} className={`calendar-day ${date === selectedDate ? "selected" : ""} ${date === today ? "today" : ""}`}
+          aria-pressed={date === selectedDate} aria-current={date === today ? "date" : undefined}
+          aria-label={`${dateLabel(date)}, ${entries.length} karyawan`} onClick={() => {setAnchor(date); setSelectedDate(date);}}>
+          <span className="calendar-day-number">{dayNumber}{!compactWeek && date === today ? <small>Hari ini</small> : null}</span>
+          {compactWeek
+            ? <span className={`calendar-week-total${entries.some((row) => alertStatuses[row.status]) ? " status-waiting" : ""}`}>{entries.length || "–"}</span>
+            : <>{[...counts].slice(0, 3).map(([key, count]) => <span className={`calendar-status status-${key}`} key={key}>{count} {MONITOR_STATUS[key]}</span>)}
+              {counts.size > 3 ? <small>+{counts.size - 3} status lainnya</small> : null}
+              {entries.length === 0 ? <span className="calendar-no-roster">Belum ada data</span> : null}</>}
+        </button>;
+      })}
     </div></div>}
     <details className="calendar-help"><summary>Dasar perhitungan</summary><p>Waktu mengikuti zona outlet. Tidak hadir dihitung setelah shift berakhir. Keterlambatan ditandai setelah 10 menit; menit aktual tetap ditampilkan.</p></details>
     <section className="calendar-detail calendar-inspector"><div className="calendar-heading"><h3>{dateLabel(selectedDate)}</h3><button className="secondary-button calendar-icon-button" type="button" disabled={!data} onClick={() => exportRows(view === "report" ? rows : dayRows)}><UiIcon name="download" size={16}/>Ekspor CSV</button></div>{renderTable(dayRows)}</section>

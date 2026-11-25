@@ -76,7 +76,28 @@ export function RosterAdminPanel({ today }: { today: string }) {
         <label className="roster-span">Alasan<input required value={assignmentForm.reason} maxLength={500} onChange={(e)=>setAssignmentForm((current)=>({...current,reason:e.target.value}))} placeholder={assignmentForm.kind==="off"?"Alasan libur terjadwal":"Penugasan lintas outlet, rotasi, atau perubahan"}/></label>
         <div className="button-row roster-span"><button className="primary-button" disabled={saving} type="submit">Simpan jadwal</button><button className="ghost-button" type="button" onClick={resetAssignment}>Batal</button></div>
       </form>:null}
-      <div className="roster-card">{data?.assignments.length?<div className="table-wrap" role="region" aria-label="Daftar jadwal" tabIndex={0}><table><thead><tr><th>Tanggal</th><th>Karyawan</th><th>Outlet</th><th>Jadwal</th><th>Alasan</th><th className="table-action">Aksi</th></tr></thead><tbody>{data.assignments.map((item)=><tr key={item.id}><td>{item.workDate}</td><td>{item.employeeName??item.employeeId}</td><td>{item.outletName??item.outletId}</td><td>{item.kind==="off"?"Libur":`${SHIFT_LABEL[item.shiftKey]} · ${item.start}–${item.end}`}</td><td>{item.reason}</td><td className="table-action"><div className="roster-actions"><button className="ghost-button" type="button" onClick={()=>editAssignment(item)}>Ubah</button><button className="ghost-button" type="button" onClick={()=>{const reason=window.prompt("Alasan penghapusan jadwal:");if(reason)void submit({action:"assignment.delete",id:item.id,reason});}}>Hapus</button></div></td></tr>)}</tbody></table></div>:<p>Belum ada jadwal pada periode ini.</p>}</div>
+      <div className="roster-card">{data?.assignments.length ? (
+        <div className="table-wrap" role="region" aria-label="Daftar jadwal" tabIndex={0}>
+          <table>
+            <thead><tr><th>Karyawan / tanggal</th><th>Outlet</th><th>Jadwal</th><th>Alasan</th><th className="table-action">Aksi</th></tr></thead>
+            <tbody>{data.assignments.map((item) => (
+              <tr key={item.id}>
+                <td><strong>{item.employeeName ?? item.employeeId}</strong><small>{item.workDate}</small></td>
+                <td>{item.outletName ?? item.outletId}</td>
+                <td>{item.kind === "off" ? "Libur" : `${SHIFT_LABEL[item.shiftKey]} · ${item.start}–${item.end}`}</td>
+                <td>{item.reason}</td>
+                <td className="table-action"><div className="roster-actions">
+                  <button className="ghost-button" type="button" onClick={() => editAssignment(item)}>Ubah</button>
+                  <button className="ghost-button" type="button" onClick={() => {
+                    const reason = window.prompt("Alasan penghapusan jadwal:");
+                    if (reason) void submit({action: "assignment.delete", id: item.id, reason});
+                  }}>Hapus</button>
+                </div></td>
+              </tr>
+            ))}</tbody>
+          </table>
+        </div>
+      ) : <p>Belum ada jadwal pada periode ini.</p>}</div>
     </>:null}
     {section==="staffing"?<>
       <div className="section-toolbar roster-section-heading"><h3>Kebutuhan staf</h3>{!requirementFormOpen?<button className="primary-button" type="button" onClick={openNewRequirement}>Tambah aturan</button>:null}</div>

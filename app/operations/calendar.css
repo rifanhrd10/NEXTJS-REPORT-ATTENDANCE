@@ -203,6 +203,7 @@
   border-radius: var(--ui-card-radius, 12px);
   background: var(--panel);
 }
+.calendar-scroll:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 
 .calendar-grid {
   display: grid;
@@ -379,6 +380,18 @@
   .calendar-detail .calendar-heading { flex-direction: column; align-items: stretch; }
   .calendar-detail .calendar-heading > button { width: 100%; }
   .calendar-period-actions .ghost-button { flex: 1; }
+}
+
+@media (max-width: 720px) {
+  .calendar-navigation button { min-height: 44px; }
+  .calendar-nav-button { min-width: 44px; }
+  .calendar-grid.calendar-grid--compact-week { min-width: 0; grid-template-columns: repeat(7, minmax(0, 1fr)); }
+  .calendar-grid--compact-week .calendar-weekday { padding: 8px 1px; font-size: .75rem; }
+  .calendar-grid--compact-week .calendar-day { min-height: 64px; align-items: center; justify-content: center; gap: 2px; padding: 6px 1px; }
+  .calendar-grid--compact-week .calendar-day-number { justify-content: center; width: 26px; height: 26px; padding: 0; }
+  .calendar-grid--compact-week .today .calendar-day-number { border-radius: 50%; background: var(--primary-dark); color: white; }
+  .calendar-week-total { max-width: 100%; padding: 1px 3px; border-radius: 4px; color: #586780; font-size: .6875rem; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+  .calendar-week-total.status-waiting { color: var(--warning); }
 }
 
 @media (prefers-reduced-motion: reduce) {

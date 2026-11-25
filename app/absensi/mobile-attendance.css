@@ -214,10 +214,10 @@
 }
 
 .mobile-app-header {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
   min-width: 0;
   align-items: center;
-  justify-content: space-between;
   gap: 12px;
   overflow: visible;
   border: 1px solid var(--mobile-line);
@@ -246,34 +246,39 @@
 
 .mobile-app-header span {
   display: block;
-  overflow: hidden;
+  overflow-wrap: anywhere;
   color: var(--mobile-muted);
   font-size: 12px;
   font-weight: 500;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .mobile-app-header h1 {
   margin: 3px 0 0;
-  overflow: hidden;
+  overflow-wrap: anywhere;
   color: var(--mobile-ink);
   font-size: 17px;
   line-height: 1.2;
   letter-spacing: -0.015em;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
-.mobile-app-header p {
-  margin: 4px 0 0;
-  overflow: hidden;
+.mobile-header-outlet {
+  grid-column: 1 / -1;
+  min-width: 0;
+  padding-top: 9px;
+  border-top: 1px solid var(--mobile-line);
+  overflow-wrap: anywhere;
+}
+.mobile-header-outlet strong {
+  display: block;
+  color: var(--mobile-ink);
+  font-size: .875rem;
+  line-height: 1.3;
+}
+.mobile-header-outlet p {
+  margin: 2px 0 0;
   color: var(--mobile-muted);
-  font-size: 12px;
-  font-weight: 500;
-  line-height: 1.25;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  font-size: .8125rem;
+  line-height: 1.35;
 }
 
 .mobile-header-badge {

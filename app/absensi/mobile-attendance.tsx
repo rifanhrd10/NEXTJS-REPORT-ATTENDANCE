@@ -750,16 +750,19 @@ export function MobileAttendance() {
           <header className="mobile-app-header">
             <div className="mobile-header-identity">
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src="/sora-mark.png" alt="" width="420" height="315" />
+              <img src="/sora-mark.png" alt="" width="420" height="300" />
               <div>
                 <span>{profile.employee.code} · {profile.employee.position}</span>
                 <h1>{profile.employee.name}</h1>
-                <p>{profile.homeOutlet.name} · {profile.homeOutlet.address}</p>
               </div>
             </div>
             <button className="mobile-header-badge" aria-label="Keluar dari akun" onClick={logout} type="button">
               <UiIcon name="logout" size={21} />
             </button>
+            <div className="mobile-header-outlet">
+              <strong>{profile.homeOutlet.name}</strong>
+              {profile.homeOutlet.address && <p>{profile.homeOutlet.address}</p>}
+            </div>
           </header>
 
           <div className="mobile-alert-stack" aria-live="polite">

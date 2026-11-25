@@ -516,9 +516,10 @@ input:disabled, select:disabled, textarea:disabled { cursor: not-allowed; backgr
 .table-wrap thead th { background: #edf2fa; color: #425676; font-size: var(--ui-label-size); font-weight: 650; white-space: nowrap; }
 .table-wrap tbody :is(th, td) { color: var(--foreground); font-size: var(--ui-text-size); }
 .table-wrap tbody th { font-weight: 550; }
-.table-wrap tbody tr:nth-child(even) { background: #f8fafd; }
-.table-wrap tbody tr:focus-within { background: #edf4ff; }
-@media (hover: hover) { .table-wrap tbody tr:hover { background: #edf4ff; } }
+.table-wrap tbody tr { background: var(--table-row-surface, var(--panel)); }
+.table-wrap tbody tr:nth-child(even) { --table-row-surface: #f8fafd; }
+.table-wrap tbody tr:focus-within { --table-row-surface: #edf4ff; }
+@media (hover: hover) { .table-wrap tbody tr:hover { --table-row-surface: #edf4ff; } }
 .table-wrap tbody tr:last-child > :is(th, td) { border-bottom: 0; }
 .table-wrap td strong { display: block; font-weight: 600; }
 .table-wrap td small { display: block; margin-top: 3px; color: #586780; font-size: .8125rem; line-height: 1.4; }
@@ -1267,6 +1268,28 @@ input:disabled, select:disabled, textarea:disabled { cursor: not-allowed; backgr
   .salary-slip-header { align-items: flex-start; flex-direction: column; }
   .modal-backdrop { padding: 10px; }
   .crud-modal { width: 100%; max-height: calc(100dvh - 20px); }
+  .workspace :is(.mini-button, .modal-close), .crud-modal .modal-close, .workspace .roster-actions button { min-width: 44px; min-height: 44px; }
+  .workflow-switch { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); width: 100%; }
+  .workflow-switch:has(> button:nth-child(4)) { grid-auto-flow: row; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .workflow-switch button { min-width: 0; padding-inline: 6px; line-height: 1.25; overflow-wrap: anywhere; }
+  .workspace .table-wrap .table-action {
+    position: sticky;
+    inset-inline-end: 0;
+    z-index: 1;
+    width: 1%;
+    padding-inline: 8px;
+    border-inline-start: 1px solid var(--line);
+    box-shadow: -5px 0 8px -7px #314567;
+  }
+  .workspace .table-wrap tbody .table-action { background: var(--table-row-surface, var(--panel)); }
+  .workspace .table-action :is(.row-actions, .roster-actions) { flex-direction: column; align-items: stretch; gap: 4px; }
+  .workspace .table-action :is(button, a) { min-width: 44px; min-height: 44px; padding-inline: 8px; }
+  .workspace .payroll-card tr.is-selected > .table-action { background: var(--primary-soft); }
+  .workspace .table-wrap tbody tr:has(> .table-action) > td:first-child { min-width: 8rem; max-width: 9rem; overflow-wrap: break-word; }
+  .employee-report-table .table-number { display: none; }
+  .employee-report-table tbody tr:has(> .table-action) > td:nth-child(2) { min-width: 8rem; max-width: 9rem; overflow-wrap: break-word; }
+  .employee-identity .employee-initials { display: none; }
+  .employee-identity > div { min-width: 0; }
 
   .salary-slip-header > div:last-child {
     justify-items: start;

@@ -37,8 +37,11 @@ function decodeDataUrl(dataUrl: string) {
       `Ukuran foto bukti harus antara 1 dan ${MAX_EVIDENCE_BYTES} byte.`,
     );
   }
-  const bytes = Uint8Array.from(binary, (character) => character.charCodeAt(0));
-  return { bytes, mimeType };
+  return { binary, mimeType };
+}
+
+export function validateFaceEvidence(dataUrl: string) {
+  decodeDataUrl(dataUrl);
 }
 
 export type StoredEvidence = {
@@ -60,16 +63,17 @@ export async function storeFaceEvidence(input: {
     );
   }
   const evidence = decodeDataUrl(input.dataUrl);
+  const bytes = Uint8Array.from(evidence.binary, (character) => character.charCodeAt(0));
   const extension = evidence.mimeType === "image/webp" ? "webp" : "jpg";
   const key = `attendance/${input.employeeId}/${input.eventId}.${extension}`;
-  await bucket.put(key, evidence.bytes, {
+  await bucket.put(key, bytes, {
     customMetadata: {
       employeeId: input.employeeId,
       eventId: input.eventId,
     },
     httpMetadata: { contentType: evidence.mimeType },
   });
-  return { key, mimeType: evidence.mimeType, size: evidence.bytes.byteLength };
+  return { key, mimeType: evidence.mimeType, size: bytes.byteLength };
 }
 
 export async function readFaceEvidence(key: string) {

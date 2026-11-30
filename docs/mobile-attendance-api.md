@@ -80,6 +80,12 @@ Authorization: Bearer <accessToken>
 
 `month` uses `YYYY-MM` and defaults to the current month in the employee’s home outlet timezone. Future months are rejected. The response returns `month` and `rows` for the authenticated employee only, newest `date` first. Empty days and future work dates are omitted. Each row includes `status` (`complete`, `missing-in`, `missing-out`, `rejected`, `leave`, `permission`, or `sick`), `lateMinutes`, and nullable `checkIn` and `checkOut` objects with `time` and `timezone`. This replaces `periodStart` for attendance history; payroll dates are unchanged.
 
+### Verify before submitting (web)
+
+`POST /api/v1/mobile/attendance/verify` takes the same capture payload as Submit. The server checks the current roster, attendance state, and assigned outlet radius before calling the face provider. An accepted location returns `location: { outletName, distance }` and `face: { verified: boolean, message?: string }`. Only a verified face includes `expiresAt`. If GPS, the photo, enrollment, or the provider cannot be verified, no attendance record or private evidence is written.
+
+The server retains only a short-lived verification digest and score in D1; the photo remains in browser memory until **Kirim absensi**. Submit the same capture and `clientEventId` from the same session before expiry. The server rechecks schedule and location and verifies that the photo and capture details match. Native API clients continue to verify evidence during Submit.
+
 ### Submit
 
 ```http
@@ -103,6 +109,7 @@ Content-Type: application/json
 Rules:
 
 - `clientEventId` is a persistent idempotency key. Retrying the same event returns the original record.
+- Web sessions need a matching, unexpired verification for a new event. `422 VERIFICATION_REQUIRED` means the capture must be verified again before submitting.
 - Evidence must be JPEG/WebP and decode to at most 300 KiB. The employee web app encodes JPEG before upload, with a longest side of at most 640 pixels and a storage payload limit of 96 KiB. It reduces quality or dimensions only if the previous pass exceeds that limit. Existing evidence and the public API limit are unchanged.
 - Capture time must be within five minutes of server time. Server receive time is authoritative.
 - Check-in requires a working dated roster and uses only its assigned active outlet. Checkout stays tied to the open check-in outlet, including cross-outlet assignments.
@@ -114,7 +121,7 @@ Rules:
 - Production requires a configured external face/liveness provider. The provider—not the UI—sets `biometricStatus`.
 - Evidence is stored in private R2; API responses never return base64 evidence.
 
-Offline clients may queue the exact payload and idempotency key locally, but must display it as pending until the server accepts it. A queued capture older than five minutes is rejected and requires fresh camera/GPS evidence.
+If the network drops after the employee chooses **Kirim absensi**, the web outbox may retry the exact verified payload and idempotency key. It remains pending until the server accepts it. A capture past its verification deadline requires fresh camera/GPS evidence.
 
 The web outbox sends optional `employeeId` as a guard against stale captures after an account change. The authenticated session always supplies the record's employee; a mismatched `employeeId` returns `409 ATTENDANCE_ACCOUNT_CHANGED`.
 
@@ -144,6 +151,7 @@ The browser camera is capture UX only. It never proves identity or liveness. `FA
 - `TOKEN_EXPIRED` / `INVALID_REFRESH_TOKEN` — refresh or require login.
 - `DEVICE_NOT_TRUSTED` / `ATTESTATION_NOT_CONFIGURED` — native integrity failure.
 - `STALE_CAPTURE` — take fresh GPS and camera evidence.
+- `VERIFICATION_REQUIRED` — complete both checks again for this capture.
 - `OUT_OF_RADIUS` — location uncertainty exceeds outlet radius.
 - `SHIFT_NOT_MATCHED` — server time is outside configured shift detection windows.
 - `CHECK_IN_REQUIRED`, `CHECK_IN_EXISTS`, `CHECK_OUT_EXISTS`, `CHECK_IN_EXPIRED` — attendance state conflict.

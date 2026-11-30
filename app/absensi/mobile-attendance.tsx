@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
-import type { MobileAttendanceHistory } from "../api/_lib/mobile-service";
+import type { MobileAttendanceHistory, verifyMobileAttendance } from "../api/_lib/mobile-service";
 import { UiIcon } from "../ui-icon";
 import { EmployeeOperations } from "../operations/employee-operations";
 import type { BaseShiftKey, Shift, ShiftKey } from "../operations/shifts";
@@ -77,6 +77,12 @@ type SubmitPayload = {
   longitude: number;
   type: AttendanceMode;
 };
+
+type CapturedPhoto = Pick<SubmitPayload, "capturedAt" | "clientEventId" | "employeeId" | "facePhoto" | "type">;
+type AttendanceReview =
+  | { state: "checking" }
+  | { state: "failed"; message: string }
+  | { state: "checked"; result: Awaited<ReturnType<typeof verifyMobileAttendance>>; payload: SubmitPayload };
 
 type OutboxItem = {
   createdAt: string;
@@ -346,6 +352,9 @@ export function MobileAttendance() {
   const [cameraError, setCameraError] = useState("");
   const [cameraStarting, setCameraStarting] = useState(false);
   const [cameraReady, setCameraReady] = useState(false);
+  const [takingPhoto, setTakingPhoto] = useState(false);
+  const [photo, setPhoto] = useState<CapturedPhoto | null>(null);
+  const [review, setReview] = useState<AttendanceReview | null>(null);
   const [pendingCount, setPendingCount] = useState(0);
   const [clock, setClock] = useState(new Date());
   const [lastSuccess, setLastSuccess] = useState<MobileRecord | null>(null);
@@ -355,7 +364,13 @@ export function MobileAttendance() {
   const blockedReason = scheduleError || attendanceBlockReason(today);
   const canCapture = !checkingSchedule && !blockedReason;
   const mode = today?.phase === "sudah_masuk" ? "Pulang" : "Masuk";
-  const showSubmit = step === "attendance" && canCapture && cameraReady;
+  const showSubmit = step === "attendance" && canCapture && photo !== null;
+  const checked = review?.state === "checked" ? review : null;
+  const expiresAt = checked?.result.expiresAt ? Date.parse(checked.result.expiresAt) : 0;
+  const expired = photo !== null && clock.getTime() >= Math.min(
+    Date.parse(photo.capturedAt) + OUTBOX_MAX_AGE_MS, expiresAt || Infinity,
+  );
+  const canSend = showSubmit && checked?.payload.type === mode && checked.result.face.verified && !expired;
   const currentHistoryMonth = step === "history" && profile ? dateInZone(clock, profile.homeOutlet.timezone).slice(0, 7) : "";
   const selectedHistoryMonth = historyMonth || currentHistoryMonth;
   const visibleHistory = selectedHistoryMonth === history?.month ? history : null;
@@ -369,6 +384,13 @@ export function MobileAttendance() {
     setCameraError("");
     setCameraStarting(false);
   }, []);
+
+  const resetCapture = useCallback(() => {
+    stopCamera();
+    setTakingPhoto(false);
+    setPhoto(null);
+    setReview(null);
+  }, [stopCamera]);
 
   const loadAttendance = useCallback(async () => {
     setToday(await mobileApiRequest<TodayState>("/api/v1/mobile/attendance/today"));
@@ -497,7 +519,7 @@ export function MobileAttendance() {
   }
 
   function recheckSchedule() {
-    stopCamera();
+    resetCapture();
     setScheduleError("");
     setCheckingSchedule(true);
   }
@@ -531,7 +553,7 @@ export function MobileAttendance() {
   }
 
   async function logout() {
-    stopCamera();
+    resetCapture();
     try {
       await mobileApiRequest("/api/v1/mobile/auth/logout", { method: "POST" }, false);
     } catch (failure) {
@@ -563,7 +585,7 @@ export function MobileAttendance() {
       setCameraError("Browser ini tidak mendukung kamera.");
       return;
     }
-    stopCamera();
+    resetCapture();
     const startId = cameraStartId.current;
     setCameraStarting(true);
     try {
@@ -594,30 +616,55 @@ export function MobileAttendance() {
     }
   }
 
-  async function captureFacePhoto() {
-    const video = videoRef.current;
-    if (!video || !cameraReady || video.videoWidth === 0 || video.videoHeight === 0) {
-      throw new Error("Aktifkan kamera dan tunggu hingga pratinjau terlihat.");
+  async function verifyCapture(capture: CapturedPhoto) {
+    const attempt = cameraStartId.current;
+    setReview({ state: "checking" });
+    setError("");
+    try {
+      const { coords } = await getCurrentPosition();
+      if (attempt !== cameraStartId.current) return;
+      const payload: SubmitPayload = { ...capture, accuracy: coords.accuracy, latitude: coords.latitude, longitude: coords.longitude };
+      const result = await mobileApiRequest<Awaited<ReturnType<typeof verifyMobileAttendance>>>("/api/v1/mobile/attendance/verify", {
+        body: JSON.stringify(payload),
+        headers: { "Content-Type": "application/json" },
+        method: "POST",
+      });
+      if (attempt === cameraStartId.current) setReview({ state: "checked", result, payload });
+    } catch (failure) {
+      if (attempt === cameraStartId.current) setReview({ state: "failed", message: locationErrorMessage(failure) });
     }
-    return encodeAttendancePhoto(video);
+  }
+
+  async function takePhoto() {
+    const video = videoRef.current;
+    if (!profile || !canCapture || takingPhoto || !cameraReady || !video?.videoWidth || !video.videoHeight) return;
+    const attempt = cameraStartId.current;
+    const capturedAt = new Date().toISOString();
+    setTakingPhoto(true);
+    setError("");
+    try {
+      const facePhoto = await encodeAttendancePhoto(video);
+      if (attempt !== cameraStartId.current) return;
+      const capture: CapturedPhoto = {
+        capturedAt, facePhoto, clientEventId: crypto.randomUUID(), employeeId: profile.employee.id, type: mode,
+      };
+      setTakingPhoto(false);
+      stopCamera();
+      setPhoto(capture);
+      void verifyCapture(capture);
+    } catch (failure) {
+      if (attempt === cameraStartId.current) setError(failure instanceof Error ? failure.message : "Foto tidak dapat diambil.");
+    } finally {
+      if (attempt === cameraStartId.current) setTakingPhoto(false);
+    }
   }
 
   async function submitAttendance() {
-    if (!profile || !canCapture || !cameraReady || submitting) return;
+    if (!checked || !canSend || submitting || expiresAt <= Date.now()) return;
+    const { payload } = checked;
     setSubmitting(true);
     setError("");
     try {
-      const position = await getCurrentPosition();
-      const payload: SubmitPayload = {
-        accuracy: position.coords.accuracy,
-        capturedAt: new Date().toISOString(),
-        clientEventId: crypto.randomUUID(),
-        employeeId: profile.employee.id,
-        facePhoto: await captureFacePhoto(),
-        latitude: position.coords.latitude,
-        longitude: position.coords.longitude,
-        type: mode,
-      };
       const item: OutboxItem = {
         createdAt: payload.capturedAt,
         id: payload.clientEventId,
@@ -627,7 +674,7 @@ export function MobileAttendance() {
       setPendingCount((count) => count + 1);
       if (!navigator.onLine) {
         setMessage("Absensi menunggu dikirim. Sambungkan internet dalam lima menit.");
-        stopCamera();
+        resetCapture();
         setStep("home");
         return;
       }
@@ -646,7 +693,7 @@ export function MobileAttendance() {
         setToday(result.today);
         setLastSuccess(result.record);
         setMessage("");
-        stopCamera();
+        resetCapture();
         setHistory(null);
         setStep("success");
       } catch (submitError) {
@@ -660,14 +707,17 @@ export function MobileAttendance() {
           throw submitError;
         }
         setMessage("Absensi menunggu dikirim dan akan dicoba lagi saat jaringan pulih.");
-        stopCamera();
+        resetCapture();
         setStep("home");
       }
     } catch (submitError) {
       setMessage("");
       if (submitError instanceof MobileApiError && ["ROSTER_REQUIRED", "SCHEDULED_OFF", "APPROVED_ABSENCE"].includes(submitError.code)) {
-        stopCamera();
         recheckSchedule();
+        return;
+      }
+      if (submitError instanceof MobileApiError && ["STALE_CAPTURE", "VERIFICATION_REQUIRED", "OUT_OF_RADIUS"].includes(submitError.code)) {
+        setReview({ state: "failed", message: submitError.message });
         return;
       }
       setError(locationErrorMessage(submitError));
@@ -677,10 +727,11 @@ export function MobileAttendance() {
   }
 
   function navigate(next: MobileStep) {
+    if (submitting) return;
     if (next === "attendance" && step !== "attendance" && navigator.onLine) {
       recheckSchedule();
     } else if (next !== "attendance") {
-      stopCamera();
+      resetCapture();
       setCheckingSchedule(false);
     }
     setMessage("");
@@ -882,7 +933,10 @@ export function MobileAttendance() {
               ) : <>
                 <div className="mobile-camera">
                   <video ref={videoRef} aria-label="Pratinjau kamera" autoPlay muted playsInline />
-                  {cameraReady ? <div className="mobile-camera-frame" aria-hidden="true" /> : (
+                  {photo ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img className="mobile-captured-photo" src={photo.facePhoto} alt="Foto absensi yang baru diambil" />
+                  ) : cameraReady ? <div className="mobile-camera-frame" aria-hidden="true" /> : (
                     <div className="mobile-camera-prompt">
                       <UiIcon name="shield" size={24} />
                       {cameraError ? <p role="alert">{cameraError}</p> : <p>Aktifkan kamera untuk foto absensi.</p>}
@@ -894,9 +948,31 @@ export function MobileAttendance() {
                 </div>
                 {cameraReady && <div className="mobile-capture-tools">
                   <p className="mobile-note" role="status">Posisikan wajah di dalam bingkai.</p>
-                  <button className="secondary-button" disabled={submitting} onClick={startCamera} type="button">Ulangi kamera</button>
+                  <button className="primary-button" disabled={takingPhoto} onClick={takePhoto} type="button">{takingPhoto ? "Mengambil foto…" : "Ambil foto"}</button>
                 </div>}
-                <p className="mobile-capture-location"><UiIcon name="location" size={16} /> Lokasi diperiksa saat dikirim.</p>
+                {photo && <>
+                  <ul className="mobile-capture-checks" aria-label="Status verifikasi absensi" aria-live="polite">
+                    <li data-status={checked && !expired ? "valid" : review?.state === "failed" ? "invalid" : undefined}>
+                      <UiIcon name="location" size={18} />
+                      <div><strong>Lokasi</strong><p>{expired ? "Verifikasi kedaluwarsa." : checked
+                        ? `Dalam radius ${checked.result.location.outletName} · ${checked.result.location.distance} m`
+                        : review?.state === "failed" ? review.message : "Memeriksa lokasi…"}</p></div>
+                    </li>
+                    <li data-status={!expired && checked ? (checked.result.face.verified ? "valid" : "invalid") : undefined}>
+                      <UiIcon name="shield" size={18} />
+                      <div><strong>Wajah</strong><p>{expired ? "Ambil foto baru untuk verifikasi." : checked
+                        ? checked.result.face.verified ? "Wajah terverifikasi" : checked.result.face.message
+                        : review?.state === "failed" ? "Belum diperiksa" : "Menunggu hasil verifikasi…"}</p></div>
+                    </li>
+                  </ul>
+                  <div className="mobile-capture-tools">
+                    <button className="secondary-button" disabled={submitting || cameraStarting} onClick={startCamera} type="button">Foto ulang</button>
+                    {!expired && (review?.state === "failed" || checked?.result.face.verified === false) &&
+                      <button className="secondary-button" disabled={submitting} onClick={() => void verifyCapture(photo)} type="button">
+                        {review?.state === "failed" ? "Cek lokasi lagi" : "Verifikasi lagi"}
+                      </button>}
+                  </div>
+                </>}
               </>}
               {error && <p className="mobile-error" role="alert"><UiIcon name="shield" size={18} /><span>{error}</span></p>}
             </section>
@@ -945,7 +1021,7 @@ export function MobileAttendance() {
         </div>
         <div className="mobile-bottom-dock">
           {showSubmit && <div className="mobile-submit-bar">
-            <button className="mobile-submit" disabled={submitting} onClick={submitAttendance} type="button">
+            <button className="mobile-submit" disabled={submitting || !canSend} onClick={submitAttendance} type="button">
               <span>{submitting ? "Menyimpan…" : `Kirim absensi ${mode.toLowerCase()}`}</span>
               <UiIcon name={submitting ? "refresh" : "arrow-right"} size={19} />
             </button>

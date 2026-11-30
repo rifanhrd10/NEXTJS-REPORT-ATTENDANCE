@@ -162,9 +162,45 @@ paths:
       responses:
         "200": { description: Recorded days for the authenticated employee in the selected month, newest first }
         "422": { $ref: "#/components/responses/Error" }
+  /api/v1/mobile/attendance/verify:
+    post:
+      description: Checks the current roster, outlet radius, and face before web submission without storing attendance or evidence. Submit the same capture in the same session.
+      security:
+        - mobileBearer: []
+        - mobileCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AttendanceSubmit" }
+      responses:
+        "200":
+          description: Accepted location and face result; expiresAt is present only after successful face verification
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok, location, face]
+                properties:
+                  ok: { const: true }
+                  location:
+                    type: object
+                    required: [outletName, distance]
+                    properties:
+                      outletName: { type: string }
+                      distance: { type: number, description: Metres from the outlet }
+                  face:
+                    type: object
+                    required: [verified]
+                    properties:
+                      verified: { type: boolean }
+                      message: { type: string }
+                  expiresAt: { type: string, format: date-time }
+        "409": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
   /api/v1/mobile/attendance/submit:
     post:
-      description: Requires a dated working roster; assigned outlet and shift are authoritative. Approved absence, open break on checkout, and locked payroll conflicts return 409.
+      description: Requires a dated working roster and a matching preflight verification for new web events. Assigned outlet and shift are authoritative. Approved absence, open break on checkout, and locked payroll conflicts return 409.
       security:
         - mobileBearer: []
         - mobileCookie: []

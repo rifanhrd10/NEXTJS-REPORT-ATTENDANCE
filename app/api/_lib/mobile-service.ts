@@ -1,8 +1,10 @@
 import { appendAuditLog } from "../../../db/audit-store";
+import { findAttendanceVerification, saveAttendanceVerification } from "../../../db/attendance-verification-store";
 import {
   deleteFaceEvidence,
   EvidenceStorageError,
   storeFaceEvidence,
+  validateFaceEvidence,
 } from "../../../db/evidence-store";
 import type { StoredEvidence } from "../../../db/evidence-store";
 import {
@@ -336,39 +338,7 @@ async function recentEmployeeRecords(employee: ApiEmployee, now: Date, timeZone:
   });
 }
 
-export async function submitMobileAttendance(
-  principal: MobilePrincipal,
-  payload: ValidatedMobileSubmit,
-  requestId: string,
-  now = new Date(),
-) {
-  const replay = await findMobileAttendanceByClientEvent(
-    payload.clientEventId,
-    principal.employee.id,
-  );
-  if (replay) {
-    if (
-      replay.type !== payload.type ||
-      replay.capturedAt !== payload.capturedAt.toISOString() ||
-      replay.latitude !== payload.latitude ||
-      replay.longitude !== payload.longitude ||
-      replay.accuracy !== payload.accuracy ||
-      replay.deviceId !== principal.deviceId ||
-      !replay.workDate
-    ) {
-      throw new ApiProblem(
-        409,
-        "IDEMPOTENCY_CONFLICT",
-        "clientEventId sudah digunakan untuk payload berbeda.",
-      );
-    }
-    return {
-      record: publicRecord(replay),
-      replay: true,
-      today: await todayResponse(principal.employee, replay.workDate),
-    };
-  }
-
+async function resolveAttendanceTarget(principal: MobilePrincipal, payload: ValidatedMobileSubmit, now: Date) {
   if (Math.abs(now.getTime() - payload.capturedAt.getTime()) > MAX_CAPTURE_SKEW_MS) {
     throw new ApiProblem(
       422,
@@ -501,19 +471,112 @@ export async function submitMobileAttendance(
   if (payload.type === "Pulang" && dayRecords.some((record) => record.type === "Pulang")) {
     throw new ApiProblem(409, "CHECK_OUT_EXISTS", "Karyawan sudah absen pulang.");
   }
+  return { context, date, shiftKey, shiftStart, shiftEnd, target };
+}
 
+type AttendanceTarget = Awaited<ReturnType<typeof resolveAttendanceTarget>>;
+
+async function captureDigest(payload: ValidatedMobileSubmit, resolved: AttendanceTarget) {
+  const bytes = new TextEncoder().encode(JSON.stringify([
+    payload.type, payload.capturedAt.toISOString(), payload.latitude, payload.longitude,
+    payload.accuracy, payload.facePhoto, resolved.target.outlet.id, resolved.date,
+    resolved.shiftKey, resolved.shiftStart, resolved.shiftEnd,
+  ]));
+  const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+  return btoa(String.fromCharCode(...hash));
+}
+
+async function checkAttendanceFace(principal: MobilePrincipal, payload: ValidatedMobileSubmit) {
   if (
     principal.employee.faceEnrollment !== "Terdaftar" &&
     (await faceVerificationRequired())
   ) {
     throw new ApiProblem(422, "FACE_NOT_ENROLLED", "Karyawan belum memiliki enrollment wajah.");
   }
-  const verification = await verifyFaceEvidence({
-    employeeId: principal.employee.id,
-    photo: payload.facePhoto,
+  return verifyFaceEvidence({ employeeId: principal.employee.id, photo: payload.facePhoto });
+}
+
+export async function verifyMobileAttendance(principal: MobilePrincipal, payload: ValidatedMobileSubmit, now = new Date()) {
+  const resolved = await resolveAttendanceTarget(principal, payload, now);
+  const location = { outletName: resolved.target.outlet.name, distance: resolved.target.distance };
+  if (principal.employee.faceEnrollment !== "Terdaftar") {
+    return { location, face: { verified: false as const, message: "Wajah belum terdaftar. Hubungi admin." } };
+  }
+  let verification;
+  try {
+    validateFaceEvidence(payload.facePhoto);
+    verification = await checkAttendanceFace(principal, payload);
+  } catch (error) {
+    if (error instanceof ApiProblem || error instanceof EvidenceStorageError) {
+      return { location, face: { verified: false as const, message: error.message } };
+    }
+    throw error;
+  }
+  if (verification.status !== "verified") {
+    return { location, face: { verified: false as const, message: verification.status === "rejected"
+      ? verification.summary : "Verifikasi wajah belum tersedia. Hubungi admin." } };
+  }
+
+  const expiresAt = Math.min(payload.capturedAt.getTime(), now.getTime()) + MAX_CAPTURE_SKEW_MS;
+  await saveAttendanceVerification({
+    sessionId: principal.sessionId, clientEventId: payload.clientEventId,
+    digest: await captureDigest(payload, resolved), expiresAt, now: now.getTime(), score: verification.score,
   });
-  if (verification.status === "rejected") {
-    throw new ApiProblem(422, "FACE_REJECTED", verification.summary);
+  return { location, face: { verified: true as const }, expiresAt: new Date(expiresAt).toISOString() };
+}
+
+export async function submitMobileAttendance(
+  principal: MobilePrincipal,
+  payload: ValidatedMobileSubmit,
+  requestId: string,
+  now = new Date(),
+) {
+  const replay = await findMobileAttendanceByClientEvent(
+    payload.clientEventId,
+    principal.employee.id,
+  );
+  if (replay) {
+    if (
+      replay.type !== payload.type ||
+      replay.capturedAt !== payload.capturedAt.toISOString() ||
+      replay.latitude !== payload.latitude ||
+      replay.longitude !== payload.longitude ||
+      replay.accuracy !== payload.accuracy ||
+      replay.deviceId !== principal.deviceId ||
+      !replay.workDate
+    ) {
+      throw new ApiProblem(
+        409,
+        "IDEMPOTENCY_CONFLICT",
+        "clientEventId sudah digunakan untuk payload berbeda.",
+      );
+    }
+    return {
+      record: publicRecord(replay),
+      replay: true,
+      today: await todayResponse(principal.employee, replay.workDate),
+    };
+  }
+
+  const resolved = await resolveAttendanceTarget(principal, payload, now);
+  const { context, date, shiftKey, shiftStart, shiftEnd, target } = resolved;
+  let verification;
+  if (principal.platform === "web") {
+    if (principal.employee.faceEnrollment !== "Terdaftar") {
+      throw new ApiProblem(422, "FACE_NOT_ENROLLED", "Wajah belum terdaftar. Hubungi admin.");
+    }
+    const proof = await findAttendanceVerification(
+      principal.sessionId, payload.clientEventId, await captureDigest(payload, resolved), now.getTime(),
+    );
+    if (!proof) {
+      throw new ApiProblem(422, "VERIFICATION_REQUIRED", "Verifikasi foto dan lokasi belum lengkap atau sudah kedaluwarsa.");
+    }
+    verification = { score: proof.score, status: "verified" as const, summary: "Wajah terverifikasi oleh provider." };
+  } else {
+    verification = await checkAttendanceFace(principal, payload);
+    if (verification.status === "rejected") {
+      throw new ApiProblem(422, "FACE_REJECTED", verification.summary);
+    }
   }
 
   const eventId = crypto.randomUUID();

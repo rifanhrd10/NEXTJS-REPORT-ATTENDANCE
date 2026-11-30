@@ -429,7 +429,7 @@ export async function revokeAdminSession(token: string) {
     .run();
 }
 
-export async function registerMobileDevice(input: {
+export async function createMobileSession({ attested, deviceId, employeeId, platform }: {
   attested: boolean;
   deviceId: string;
   employeeId: string;
@@ -437,46 +437,45 @@ export async function registerMobileDevice(input: {
 }) {
   await ensureAuthSchema();
   const db = await getD1();
-  const registered = await db
-    .prepare(`
-      INSERT INTO mobile_devices (id, employee_id, platform, attested, last_seen_at)
-      VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP)
-      ON CONFLICT(id) DO UPDATE SET
-        platform = excluded.platform,
-        attested = CASE WHEN excluded.attested = 1 THEN 1 ELSE mobile_devices.attested END,
-        last_seen_at = CURRENT_TIMESTAMP
-      WHERE mobile_devices.employee_id = excluded.employee_id
-      RETURNING employee_id
-    `)
-    .bind(input.deviceId, input.employeeId, input.platform, input.attested ? 1 : 0)
-    .first<{ employee_id: string }>();
-  return registered?.employee_id === input.employeeId;
-}
-
-export async function createMobileSession(employeeId: string, deviceId: string) {
-  await ensureAuthSchema();
-  const db = await getD1();
   const accessToken = randomToken("at");
   const refreshToken = randomToken("rt");
   const now = Math.floor(Date.now() / 1000);
   const sessionId = crypto.randomUUID();
-  await db
-    .prepare(`
+  // Claim the browser and create the session in one transaction so two accounts
+  // cannot both claim an idle browser. Native device ownership does not change.
+  const [, session] = await db.batch([
+    db.prepare(`
+      INSERT INTO mobile_devices (id, employee_id, platform, attested, last_seen_at)
+      VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP)
+      ON CONFLICT(id) DO UPDATE SET
+        employee_id = excluded.employee_id,
+        attested = CASE WHEN mobile_devices.employee_id = excluded.employee_id
+          THEN max(mobile_devices.attested, excluded.attested) ELSE excluded.attested END,
+        last_seen_at = CURRENT_TIMESTAMP
+      WHERE mobile_devices.platform = excluded.platform AND (
+        mobile_devices.employee_id = excluded.employee_id OR (
+          excluded.platform = 'web' AND NOT EXISTS (
+            SELECT 1 FROM mobile_sessions s WHERE s.device_id = mobile_devices.id
+              AND s.employee_id = mobile_devices.employee_id
+              AND s.revoked_at IS NULL AND s.refresh_expires_at > ?
+          )
+        )
+      )
+    `).bind(deviceId, employeeId, platform, attested ? 1 : 0, now),
+    db.prepare(`
       INSERT INTO mobile_sessions (
         id, employee_id, device_id, access_token_hash, refresh_token_hash,
         expires_at, refresh_expires_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?)
-    `)
-    .bind(
-      sessionId,
-      employeeId,
-      deviceId,
-      await sha256(accessToken),
-      await sha256(refreshToken),
-      now + ACCESS_SESSION_SECONDS,
-      now + REFRESH_SESSION_SECONDS,
-    )
-    .run();
+      )
+      SELECT ?, employee_id, id, ?, ?, ?, ? FROM mobile_devices
+      WHERE id = ? AND employee_id = ? AND platform = ?
+    `).bind(sessionId, await sha256(accessToken), await sha256(refreshToken),
+      now + ACCESS_SESSION_SECONDS, now + REFRESH_SESSION_SECONDS, deviceId, employeeId, platform),
+  ]);
+  // D1DatabaseLike leaves batch result metadata untyped.
+  const result = session as { meta?: { changes?: number } };
+  if (!result.meta?.changes) return null;
+
   return {
     accessToken,
     expiresIn: ACCESS_SESSION_SECONDS,
@@ -568,13 +567,21 @@ export async function revokeMobileSession(token: string) {
   await ensureAuthSchema();
   const db = await getD1();
   const tokenHash = await sha256(token);
-  await db
-    .prepare(`
-      UPDATE mobile_sessions SET revoked_at = ?
-      WHERE revoked_at IS NULL AND (access_token_hash = ? OR refresh_token_hash = ?)
-    `)
-    .bind(Math.floor(Date.now() / 1000), tokenHash, tokenHash)
-    .run();
+  const now = Math.floor(Date.now() / 1000);
+  await db.prepare(`
+    WITH target AS MATERIALIZED (
+      SELECT s.id, s.employee_id, s.device_id, d.platform
+      FROM mobile_sessions s
+      JOIN mobile_devices d ON d.id = s.device_id AND d.employee_id = s.employee_id
+      WHERE s.revoked_at IS NULL AND s.refresh_expires_at > ?
+        AND (s.access_token_hash = ? OR s.refresh_token_hash = ?)
+    )
+    UPDATE mobile_sessions AS s SET revoked_at = ?
+    WHERE s.revoked_at IS NULL AND EXISTS (
+      SELECT 1 FROM target t WHERE t.id = s.id OR
+        (t.platform = 'web' AND t.device_id = s.device_id AND t.employee_id = s.employee_id)
+    )
+  `).bind(now, tokenHash, tokenHash, now).run();
 }
 
 export async function revokeEmployeeSessions(employeeId: string) {

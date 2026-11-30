@@ -1,4 +1,5 @@
 import {
+  ApiProblem,
   apiJson,
   handleApiError,
   readJsonBody,
@@ -20,6 +21,9 @@ export async function POST(request: Request) {
     if (!bearerToken(request)) requireSameOrigin(request);
     const principal = await requireMobileSession(request);
     const payload = await readJsonBody(request, 450 * 1024);
+    if (payload.employeeId !== undefined && payload.employeeId !== principal.employee.id) {
+      throw new ApiProblem(409, "ATTENDANCE_ACCOUNT_CHANGED", "Akun absensi telah berganti. Masuk ke akun yang benar sebelum mengirim absensi.");
+    }
     const result = await submitMobileAttendance(
       principal,
       {

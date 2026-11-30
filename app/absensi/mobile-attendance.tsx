@@ -71,6 +71,7 @@ type SubmitPayload = {
   accuracy: number;
   capturedAt: string;
   clientEventId: string;
+  employeeId: string;
   facePhoto: string;
   latitude: number;
   longitude: number;
@@ -174,7 +175,7 @@ async function putOutboxItem(item: OutboxItem) {
   database.close();
 }
 
-async function listOutboxItems() {
+async function listOutboxItems(employeeId: string, discard = false) {
   const database = await openOutbox();
   const items = await new Promise<OutboxItem[]>((resolve, reject) => {
     const transaction = database.transaction(OUTBOX_STORE, "readwrite");
@@ -188,8 +189,9 @@ async function listOutboxItems() {
         .filter((item) => {
           const createdAt = new Date(item.createdAt).getTime();
           const fresh = Number.isFinite(createdAt) && createdAt >= cutoff;
-          if (!fresh) store.delete(item.id);
-          return fresh;
+          const own = item.payload.employeeId === employeeId;
+          if (!fresh || !item.payload.employeeId || (discard && own)) store.delete(item.id);
+          return fresh && own && !discard;
         })
         .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
     };
@@ -207,17 +209,6 @@ async function deleteOutboxItem(id: string) {
     transaction.objectStore(OUTBOX_STORE).delete(id);
     transaction.oncomplete = () => resolve();
     transaction.onerror = () => reject(transaction.error ?? new Error("Outbox gagal dihapus."));
-  });
-  database.close();
-}
-
-async function clearOutbox() {
-  const database = await openOutbox();
-  await new Promise<void>((resolve, reject) => {
-    const transaction = database.transaction(OUTBOX_STORE, "readwrite");
-    transaction.objectStore(OUTBOX_STORE).clear();
-    transaction.oncomplete = () => resolve();
-    transaction.onerror = () => reject(transaction.error ?? new Error("Outbox gagal dibersihkan."));
   });
   database.close();
 }
@@ -387,7 +378,7 @@ export function MobileAttendance() {
       if (!navigator.onLine || !activeProfile) return;
       let items: OutboxItem[];
       try {
-        items = await listOutboxItems();
+        items = await listOutboxItems(activeProfile.employee.id);
       } catch {
         return;
       }
@@ -420,7 +411,7 @@ export function MobileAttendance() {
           break;
         }
       }
-      const remaining = await listOutboxItems();
+      const remaining = await listOutboxItems(activeProfile.employee.id);
       setPendingCount(remaining.length);
       if (remaining.length === 0) {
         setHistory(null);
@@ -443,7 +434,6 @@ export function MobileAttendance() {
     if ("serviceWorker" in navigator) {
       void navigator.serviceWorker.register("/attendance-sw.js");
     }
-    void listOutboxItems().then((items) => setPendingCount(items.length)).catch(() => undefined);
     let active = true;
     void mobileApiRequest<MobileProfile & { ok: true }>("/api/v1/mobile/me")
       .then(async (payload) => {
@@ -544,11 +534,12 @@ export function MobileAttendance() {
     stopCamera();
     try {
       await mobileApiRequest("/api/v1/mobile/auth/logout", { method: "POST" }, false);
-    } catch {
-      // The local session is cleared even if the server session already expired.
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : "Tidak dapat keluar dari akun.");
+      return;
     }
     try {
-      await clearOutbox();
+      if (profile) await listOutboxItems(profile.employee.id, true);
     } catch {
       // IndexedDB may be unavailable in restricted browser modes.
     }
@@ -621,6 +612,7 @@ export function MobileAttendance() {
         accuracy: position.coords.accuracy,
         capturedAt: new Date().toISOString(),
         clientEventId: crypto.randomUUID(),
+        employeeId: profile.employee.id,
         facePhoto: await captureFacePhoto(),
         latitude: position.coords.latitude,
         longitude: position.coords.longitude,

@@ -4,7 +4,6 @@ import {
   clearRateLimit,
   consumeRateLimit,
   createMobileSession,
-  registerMobileDevice,
 } from "../../../../../../db/auth-store";
 import { requestClientAddress } from "../../../../_lib/admin-auth";
 import {
@@ -90,17 +89,19 @@ export async function POST(request: Request) {
       platform,
       token: attestationToken,
     });
-    const registered = await registerMobileDevice({
+    const session = await createMobileSession({
       attested,
       deviceId,
       employeeId: employee.id,
       platform,
     });
-    if (!registered) {
+    if (!session) {
       return apiJson(
         {
           code: "DEVICE_ALREADY_REGISTERED",
-          error: "Perangkat sudah terdaftar pada karyawan lain.",
+          error: platform === "web"
+            ? "Browser ini masih terhubung ke akun lain. Keluar dari akun tersebut sebelum berganti akun."
+            : "Perangkat sudah terdaftar pada karyawan lain.",
           ok: false,
           requestId: id,
         },
@@ -109,7 +110,6 @@ export async function POST(request: Request) {
     }
 
     await clearRateLimit(rateLimitKey);
-    const session = await createMobileSession(employee.id, deviceId);
     const nativeClient = platform !== "web";
     await appendAuditLog({
       action: "mobile.login",

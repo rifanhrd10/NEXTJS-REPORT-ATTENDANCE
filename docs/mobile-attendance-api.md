@@ -9,7 +9,7 @@ Base path: `/api/v1/mobile`. Every JSON response includes `ok`; error responses 
 3. Native apps keep access/refresh tokens only in OS-backed secure storage. Never use SharedPreferences, AsyncStorage, logs, analytics, URLs, or WebView localStorage.
 4. PWA clients rely on `HttpOnly`, `SameSite=Strict` cookies and store only a non-secret random device ID.
 5. Refresh before the 15-minute access token expires. Refresh tokens rotate and expire after 30 days.
-6. Logout revokes the server session. Disabling an employee or changing its PIN revokes every mobile session.
+6. Web logout revokes the employee's sessions on that browser only, then another employee can sign in there. A browser with an active session cannot be claimed by another employee. Native app logout does not release the device registration. Disabling an employee or changing its PIN revokes every mobile session.
 
 ### Login
 
@@ -115,6 +115,8 @@ Rules:
 - Evidence is stored in private R2; API responses never return base64 evidence.
 
 Offline clients may queue the exact payload and idempotency key locally, but must display it as pending until the server accepts it. A queued capture older than five minutes is rejected and requires fresh camera/GPS evidence.
+
+The web outbox sends optional `employeeId` as a guard against stale captures after an account change. The authenticated session always supplies the record's employee; a mismatched `employeeId` returns `409 ATTENDANCE_ACCOUNT_CHANGED`.
 
 ### Employee operations
 

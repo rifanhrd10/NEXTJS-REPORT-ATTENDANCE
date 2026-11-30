@@ -119,6 +119,7 @@ paths:
       responses:
         "200": { description: Native clients receive opaque tokens; web clients receive HttpOnly cookies }
         "401": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
         "429": { $ref: "#/components/responses/Error" }
   /api/v1/mobile/auth/refresh:
     post:
@@ -134,7 +135,7 @@ paths:
         - mobileBearer: []
         - mobileCookie: []
       responses:
-        "200": { description: Session revoked }
+        "200": { description: Session revoked; web logout also revokes other sessions for the same employee and browser }
   /api/v1/mobile/me:
     get:
       security:
@@ -357,6 +358,7 @@ components:
       properties:
         type: { enum: [Masuk, Pulang] }
         clientEventId: { type: string, minLength: 16, maxLength: 128 }
+        employeeId: { type: string, description: Optional expected employee ID; a mismatch with the authenticated session returns 409 }
         capturedAt: { type: string, format: date-time }
         latitude: { type: number, minimum: -90, maximum: 90 }
         longitude: { type: number, minimum: -180, maximum: 180 }

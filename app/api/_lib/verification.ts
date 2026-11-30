@@ -22,6 +22,7 @@ async function providerRequest(
         "Content-Type": "application/json",
       },
       method: "POST",
+      redirect: "manual",
       signal: AbortSignal.timeout(8_000),
     });
   } catch {
@@ -38,7 +39,7 @@ async function providerRequest(
       "Layanan verifikasi eksternal menolak request.",
     );
   }
-  const result: unknown = await response.json();
+  const result: unknown = await response.json().catch(() => null);
   if (!result || typeof result !== "object" || Array.isArray(result)) {
     throw new ApiProblem(
       503,
@@ -120,4 +121,19 @@ export async function verifyFaceEvidence(input: {
     return { score, status: "verified", summary: "Wajah terverifikasi oleh provider." };
   }
   return { score, status: "rejected", summary: "Wajah tidak cocok atau liveness gagal." };
+}
+
+export async function enrollEmployeeFace(employeeId: string, photo: string) {
+  const url = await getEnvString("FACE_ENROLLMENT_URL");
+  const apiKey = await getEnvString("FACE_VERIFICATION_API_KEY");
+  if (!url || !apiKey || !(await getEnvString("FACE_VERIFICATION_URL"))) {
+    throw new ApiProblem(503, "FACE_ENROLLMENT_NOT_CONFIGURED", "Layanan pendaftaran wajah belum dikonfigurasi. Hubungi pengelola aplikasi.");
+  }
+  const result = await providerRequest(url, apiKey, { employeeId, photo });
+  if (result.employeeId !== employeeId || typeof result.enrolled !== "boolean") {
+    throw new ApiProblem(503, "VERIFICATION_INVALID_RESPONSE", "Layanan pendaftaran belum mengonfirmasi karyawan yang dipilih.");
+  }
+  if (!result.enrolled) {
+    throw new ApiProblem(422, "FACE_ENROLLMENT_REJECTED", "Foto belum dapat didaftarkan. Ambil foto ulang dengan pencahayaan yang cukup.");
+  }
 }

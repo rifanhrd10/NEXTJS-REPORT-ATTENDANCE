@@ -45,6 +45,28 @@ paths:
     post:
       responses:
         "200": { description: Admin session revoked }
+  /api/admin/employees/face-enrollment:
+    post:
+      description: Super Admin or HR Admin registers an active employee's face after confirming consent. Success requires confirmation for that employee from the configured provider.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [employeeId, photo, consentConfirmed]
+              properties:
+                employeeId: { type: string, maxLength: 64 }
+                photo: { type: string, description: Base64 JPEG/WebP data URL }
+                consentConfirmed: { const: true }
+      responses:
+        "200": { description: Face enrollment confirmed for this employee }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
   /api/admin/maintenance/retention:
     post:
       description: Deletes up to 1,000 expired private evidence objects. Super Admin only.

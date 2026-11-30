@@ -64,6 +64,7 @@ No default password or signing secret exists. Create each employee PIN through t
 - Employees use **Layanan** under `/absensi` for schedules, swaps, requests, corrections, overtime, and breaks. In **Layanan → Gaji**, **Lihat slip** jumps to their private printable slips when available.
 - On phones, admin tables keep **Aksi** visible while other columns scroll. The employee home header shows the assigned outlet and its address on separate lines.
 - The employee **Beranda** shows the shift date, outlet clock, scheduled hours, and punches in one card. The primary action is **Absen masuk** or **Absen pulang** when eligible. Completed attendance, a day off, approved absence, or a missing shift shows its status without a punch button. An open overnight shift keeps its work date after midnight.
+- HR and Super Admin can select **Karyawan → Daftarkan wajah**, confirm the active employee's consent, and capture a photo. **Terdaftar** appears only after the face enrollment provider confirms the employee.
 - In **Absensi**, take a photo from the camera preview, then review the separate outlet radius and face verification results. Retake the photo or retry verification if needed. **Kirim absensi** stays disabled until both checks pass. The web flow requires a configured face verification provider, including in development.
 - The employee **Riwayat** screen opens to the current calendar month and lets employees browse earlier months. It shows recorded days newest first, with local punch times and distinct indicators for missing punches, lateness, rejected attendance, and approved absences. Empty months show a message instead of blank dates. This does not change payroll periods.
 
@@ -93,6 +94,8 @@ FACE_VERIFICATION_URL=https://provider.example/verify
 FACE_VERIFICATION_API_KEY=<provider secret>
 EVIDENCE_RETENTION_DAYS=90
 ```
+
+To enable **Daftarkan wajah**, also set `FACE_ENROLLMENT_URL` to the trusted provider's HTTPS enrollment endpoint. It uses the same credential and employee IDs as verification. See the [enrollment contract](docs/mobile-attendance-api.md#admin-face-enrollment).
 
 Native Android/iOS builds also require device attestation in production:
 

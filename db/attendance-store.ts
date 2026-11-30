@@ -82,6 +82,8 @@ export type ApiEmployee = {
   faceEnrollment: "Terdaftar" | "Belum";
 };
 
+export type EmployeeMasterInput = Omit<ApiEmployee, "faceEnrollment">;
+
 export type ApiAdmin = {
   id: string;
   name: string;
@@ -865,8 +867,8 @@ export async function upsertPositions(
   }
 }
 
-export async function upsertEmployees(
-  employees: ApiEmployee[],
+async function upsertEmployees(
+  employees: EmployeeMasterInput[],
   ensureSchema = true,
   statements?: D1PreparedStatementLike[],
 ) {
@@ -880,9 +882,9 @@ export async function upsertEmployees(
         `
           INSERT INTO employees (
             id, name, code, birth_date, outlet_id, fallback_shift_key, position,
-            status, face_enrollment, updated_at
+            status, updated_at
           )
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
           ON CONFLICT(id) DO UPDATE SET
             name = excluded.name,
             code = excluded.code,
@@ -891,7 +893,6 @@ export async function upsertEmployees(
             fallback_shift_key = excluded.fallback_shift_key,
             position = excluded.position,
             status = excluded.status,
-            face_enrollment = excluded.face_enrollment,
             updated_at = CURRENT_TIMESTAMP
         `,
       )
@@ -904,7 +905,6 @@ export async function upsertEmployees(
         employee.fallbackShiftKey ?? employee.shiftKey ?? null,
         employee.position,
         employee.status,
-        employee.faceEnrollment,
       );
     if (statements) statements.push(statement);
     else await statement.run();
@@ -956,7 +956,7 @@ export async function saveAdminMasterData({
   regions,
 }: {
   admins?: ApiAdmin[];
-  employees?: ApiEmployee[];
+  employees?: EmployeeMasterInput[];
   outlets?: ApiOutlet[];
   positions?: ApiPosition[];
   regions?: ApiRegion[];
@@ -1001,6 +1001,13 @@ export async function findEmployeeById(employeeId: string) {
     .bind(employeeId)
     .first<EmployeeRow>();
   return row ? mapEmployeeRow(row) : null;
+}
+
+export async function markEmployeeFaceEnrolled(employeeId: string) {
+  const db = await getD1();
+  return db.prepare(`UPDATE employees SET face_enrollment='Terdaftar', updated_at=CURRENT_TIMESTAMP
+    WHERE id=? AND status='Aktif' AND face_enrollment='Belum' RETURNING id`)
+    .bind(employeeId).first<{ id: string }>();
 }
 
 export async function findOutletById(outletId: string) {

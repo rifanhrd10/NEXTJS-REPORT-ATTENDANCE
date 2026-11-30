@@ -6,6 +6,8 @@ test("web attendance requires matching location and verified evidence before cre
   const now = new Date("2026-11-30T01:00:00Z");
   t.mock.timers.enable({ apis: ["Date"], now });
   const { api, request, adminCookie, employees: [employee], outlets: [outlet], env, objects, db } = await createHarness();
+  // This fixture starts with an employee whose reference already exists at the provider.
+  db.prepare("UPDATE employees SET face_enrollment='Terdaftar' WHERE id=?").run(employee.id);
   await api("/api/operations/roster", { cookie: adminCookie, body: {
     action: "assignment.create-many", employeeId: employee.id, outletId: outlet.id,
     days: [{ workDate: "2026-11-30", slot: "shift1" }],

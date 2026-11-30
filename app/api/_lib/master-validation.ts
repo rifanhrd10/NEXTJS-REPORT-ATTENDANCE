@@ -1,6 +1,6 @@
 import type {
   ApiAdmin,
-  ApiEmployee,
+  EmployeeMasterInput,
   ApiOutlet,
   ApiPosition,
   ApiRegion,
@@ -107,7 +107,7 @@ function parsePosition(value: unknown): ApiPosition {
   };
 }
 
-function parseEmployee(value: unknown): ApiEmployee {
+function parseEmployee(value: unknown): EmployeeMasterInput {
   const employee = objectItem(value, "employees[]");
   const fallbackShiftKey = enumField(
     employee,
@@ -118,7 +118,6 @@ function parseEmployee(value: unknown): ApiEmployee {
   return {
     birthDate: birthDateField(stringField(employee, "birthDate", { max: 10 })),
     code: stringField(employee, "code", { max: 4, min: 4, pattern: /^\d{4}$/ }),
-    faceEnrollment: enumField(employee, "faceEnrollment", ["Terdaftar", "Belum"] as const) ?? "Belum",
     fallbackShiftKey: fallbackShiftKey ?? null,
     id: identifier(employee),
     name: stringField(employee, "name", { max: 160 }),
@@ -162,7 +161,7 @@ function parseAdmin(value: unknown): ApiAdmin {
 
 export type ValidatedMasterPayload = {
   admins?: ApiAdmin[];
-  employees?: ApiEmployee[];
+  employees?: EmployeeMasterInput[];
   outlets?: ApiOutlet[];
   positions?: ApiPosition[];
   regions?: ApiRegion[];

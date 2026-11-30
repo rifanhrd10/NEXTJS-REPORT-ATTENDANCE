@@ -140,6 +140,14 @@ Employee login remains **employee code + provisioned PIN**, not birth date. Onli
 
 Android/iOS integrations must send provider-issued attestation tokens (Play Integrity, App Attest, or an equivalent verifier supported by the configured backend). Production native login fails closed without a configured verification provider. Web clients cannot provide hardware-grade attestation; use managed-device/access-policy controls where this assurance is mandatory.
 
+## Admin face enrollment
+
+In **Karyawan**, a Super Admin or HR Admin selects **Daftarkan wajah** for an active employee. Verify the identity in person and confirm the employee's consent before opening the camera. Capture or retake the photo, then confirm submission. The application does not save this photo as attendance evidence.
+
+`POST /api/admin/employees/face-enrollment` requires the admin session, same origin, and `{ employeeId, photo, consentConfirmed: true }`. The server sends `{ employeeId, photo }` to `FACE_ENROLLMENT_URL` using `FACE_VERIFICATION_API_KEY`. Configure this on the same provider account as `FACE_VERIFICATION_URL`: both endpoints must use the same internal employee IDs and references. The enrollment response must contain `{ employeeId, enrolled: true }` with the matching ID, or `{ employeeId, enrolled: false }` to reject. The provider must validate photo quality and support idempotent create-only enrollment, without replacing an existing reference on a retry.
+
+The application marks the employee `Terdaftar` only after a matching confirmation. It audits the admin, employee, and consent confirmation without the photo. Missing configuration, rejection, or a mismatched provider response does not change employee status. Master-data saves cannot set or clear enrollment status. Manage provider reference retention and removal under the organisation's biometric-data policy.
+
 ## Biometric boundary
 
 The browser camera is capture UX only. It never proves identity or liveness. `FACE_VERIFICATION_URL` receives `{ employeeId, photo }` and must return `{ verified: boolean, score?: number }`. Provider errors fail attendance rather than silently approving it. Raw evidence retention defaults to 90 days and is configurable through `EVIDENCE_RETENTION_DAYS`.

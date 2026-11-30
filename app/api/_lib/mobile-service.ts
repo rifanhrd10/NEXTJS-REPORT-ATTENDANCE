@@ -28,6 +28,7 @@ import { getRosterAssignment } from "../../../db/roster-store";
 import { getEmployeeAbsence, listApprovedAbsences } from "../../../db/workforce-store";
 import { assertNoOpenBreak, assertPayrollUnlocked } from "../../../db/payroll-store";
 import { attendanceDayPunches, attendanceMonthBounds } from "../../operations/attendance-report-model";
+import { outletShift } from "../../operations/shifts";
 import { shiftInterval } from "../../operations/time";
 
 export type ValidatedMobileSubmit = {
@@ -387,7 +388,9 @@ export async function submitMobileAttendance(
         outletLongitude: number;
       }
     | null = null;
-  let shiftKey: ApiShiftKey | null = null;
+  let shiftKey: ApiShiftKey;
+  let shiftStart: string;
+  let shiftEnd: string;
   let date: string;
 
   if (payload.type === "Masuk") {
@@ -417,16 +420,11 @@ export async function submitMobileAttendance(
     const openCheckIn = recent.find((record) => record.type === "Masuk" &&
       !recent.some((other) => other.type === "Pulang" && other.workDate === record.workDate));
     if (openCheckIn) throw new ApiProblem(409, "CHECK_IN_EXISTS", "Selesaikan absen pulang pada hari kerja yang masih terbuka.");
-    const scheduledOutlet = {
-      ...outlet,
-      shifts: {...outlet.shifts!, [assignment.shiftKey]: {
-        name: outlet.shifts?.[assignment.shiftKey]?.name ?? assignment.shiftKey,
-        start: assignment.start, end: assignment.end,
-      }},
-    };
-    target = nearestOutlet(payload.latitude, payload.longitude, [scheduledOutlet]);
+    target = nearestOutlet(payload.latitude, payload.longitude, [outlet]);
     if (!target) throw new ApiProblem(422, "NO_ACTIVE_OUTLET", "Outlet jadwal tidak memiliki koordinat valid.");
     shiftKey = assignment.shiftKey;
+    shiftStart = assignment.start;
+    shiftEnd = assignment.end;
     date = assignment.workDate;
   } else {
     const checkIns = recent
@@ -473,11 +471,10 @@ export async function submitMobileAttendance(
     };
     shiftKey = openCheckIn.shiftKey;
     date = openCheckIn.workDate!;
-    target.outlet = {...outlet, shifts: {...outlet.shifts!, [shiftKey]: {
-      name: outlet.shifts?.[shiftKey]?.name ?? shiftKey,
-      start: openCheckIn.shiftStart ?? outlet.shifts![shiftKey].start,
-      end: openCheckIn.shiftEnd ?? outlet.shifts![shiftKey].end,
-    }}};
+    const shift = outletShift(outlet.shifts, shiftKey);
+    shiftStart = openCheckIn.shiftStart ?? shift?.start ?? "";
+    shiftEnd = openCheckIn.shiftEnd ?? shift?.end ?? "";
+    if (!shiftStart || !shiftEnd) throw new ApiProblem(409, "ROSTER_REQUIRED", "Jam absen masuk tidak tersedia. Hubungi admin untuk koreksi.");
     await assertNoOpenBreak(principal.employee.id);
   }
   await assertPayrollUnlocked(principal.employee.id, date);
@@ -541,9 +538,9 @@ export async function submitMobileAttendance(
   const region = target.outlet.regionId === context.homeOutlet.regionId
     ? context.homeRegion
     : target.outlet.regionId ? await findActiveRegionById(target.outlet.regionId) : null;
-  const scheduledShift = target.outlet.shifts![shiftKey];
-  const scheduledStart = shiftInterval(date, scheduledShift.start, scheduledShift.end, target.outlet.timezone ?? "Asia/Jakarta").start;
-  const delay = payload.type === "Masuk" ? Math.max(0, Math.floor((now.getTime() - scheduledStart) / 60000)) : 0;
+  const delay = payload.type === "Masuk"
+    ? Math.max(0, Math.floor((now.getTime() - shiftInterval(date, shiftStart, shiftEnd, target.outlet.timezone ?? "Asia/Jakarta").start) / 60000))
+    : 0;
   const receivedAt = now.toISOString();
   const record: ApiAttendanceRecord & {
     clientEventId: string;
@@ -573,9 +570,9 @@ export async function submitMobileAttendance(
     receivedAt,
     regionId: target.outlet.regionId,
     regionName: region?.name ?? "",
-    shiftEnd: target.outlet.shifts?.[shiftKey].end,
+    shiftEnd,
     shiftKey,
-    shiftStart: target.outlet.shifts?.[shiftKey].start,
+    shiftStart,
     source: "mobile",
     status: delay > 10 ? "Terlambat" : "Tepat waktu",
     time: receivedAt,

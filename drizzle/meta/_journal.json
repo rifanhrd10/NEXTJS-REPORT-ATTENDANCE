@@ -99,6 +99,13 @@
       "when": 1795580294556,
       "tag": "0013_employee_active_inactive",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "6",
+      "when": 1795580294557,
+      "tag": "0014_full_roster_shift",
+      "breakpoints": true
     }
   ]
 }

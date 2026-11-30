@@ -7,7 +7,7 @@ export const rosterAssignments = sqliteTable("roster_assignments", {
   employeeId: text("employee_id").notNull().references(() => employees.id),
   outletId: text("outlet_id").notNull().references(() => outlets.id),
   workDate: text("work_date").notNull(),
-  shiftKey: text("shift_key", { enum: ["shift1", "shift2"] }).notNull(),
+  shiftKey: text("shift_key", { enum: ["shift1", "shift2", "shiftFull"] }).notNull(),
   kind: text("kind", { enum: ["work", "off"] }).notNull().default("work"),
   start: text("start").notNull(),
   end: text("end").notNull(),

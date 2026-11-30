@@ -1,9 +1,10 @@
 import { useId, useMemo, useRef, useState } from "react";
 import { UiIcon } from "../ui-icon";
-import type { RosterSlot } from "./roster-plan";
+import { rosterSlots, slotMarks, type RosterSlot } from "./roster-plan";
+import { shiftLabels, type ShiftKey } from "./shifts";
 import { formatDisplayDate, shiftDate } from "./time";
 
-export type WeekAssignment = { id: string; employeeId: string; employeeName?: string; employeeStatus?: string; outletId: string; outletName?: string; workDate: string; shiftKey: "shift1" | "shift2"; kind: "work" | "off"; start: string; end: string; reason: string };
+export type WeekAssignment = { id: string; employeeId: string; employeeName?: string; employeeStatus?: string; outletId: string; outletName?: string; workDate: string; shiftKey: ShiftKey; kind: "work" | "off"; start: string; end: string; reason: string };
 export type WeekEmployee = { id: string; name: string; outlet_id: string; position: string };
 type EmployeeWeek = { employee: WeekEmployee; active: boolean; assignments: Map<string, WeekAssignment> };
 type Actions = {
@@ -14,8 +15,7 @@ type Actions = {
 };
 
 const weekdays = ["Sen", "Sel", "Rab", "Kam", "Jum", "Sab", "Min"];
-const slotLabels: Record<RosterSlot, string> = { shift1: "Shift 1", shift2: "Shift 2", off: "Libur" };
-const slotMarks: Record<RosterSlot, string> = { shift1: "1", shift2: "2", off: "L" };
+const slotLabels: Record<RosterSlot, string> = { ...shiftLabels, off: "Libur" };
 
 function slotOf(assignment: WeekAssignment): RosterSlot {
   return assignment.kind === "off" ? "off" : assignment.shiftKey;
@@ -62,7 +62,7 @@ export function RosterWeek({ start, today, employees, assignments, outletId, emp
   if (!people.length) return <p className="empty-state">Tidak ada karyawan atau jadwal yang sesuai dengan filter ini.</p>;
   return <section className="roster-week" aria-label="Jadwal mingguan per karyawan">
     <ul className="roster-week-legend" aria-label="Keterangan jadwal">
-      {(["shift1", "shift2", "off"] as const).map((slot) => <li key={slot}><span className="badge roster-slot-badge" data-slot={slot}>{slotMarks[slot]}</span>{slotLabels[slot]}</li>)}
+      {rosterSlots.map((slot) => <li key={slot}><span className="badge roster-slot-badge" data-slot={slot}>{slotMarks[slot]}</span>{slotLabels[slot]}</li>)}
       <li><span className="roster-week-empty-mark">–</span>Belum dijadwalkan</li>
     </ul>
     <ul className="roster-week-list">

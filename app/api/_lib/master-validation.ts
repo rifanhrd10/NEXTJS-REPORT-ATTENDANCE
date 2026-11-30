@@ -4,7 +4,6 @@ import type {
   ApiOutlet,
   ApiPosition,
   ApiRegion,
-  ApiShiftKey,
 } from "../../../db/attendance-store";
 import { ApiProblem } from "./http";
 import {
@@ -46,7 +45,7 @@ function shiftsValue(value: unknown) {
   return {
     shift1: shiftValue(shifts.shift1, "shifts.shift1"),
     shift2: shiftValue(shifts.shift2, "shifts.shift2"),
-  } satisfies Record<ApiShiftKey, { end: string; name: string; start: string }>;
+  } satisfies NonNullable<ApiOutlet["shifts"]>;
 }
 
 function timezoneValue(object: Record<string, unknown>) {

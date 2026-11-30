@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import type { AdminMasterData } from "../../db/attendance-store";
+import { outletShift, shiftKeys, shiftLabels, type ShiftKey } from "./shifts";
 import { formatDisplayDateRange, shiftDate, zonedInstant } from "./time";
 import { UiIcon } from "../ui-icon";
 import { AdminMetric, AdminOverview } from "./admin-overview";
@@ -19,7 +20,7 @@ type Balance = { id:string; kind:"leave"|"permission"|"sick"; grantedDays:number
 type Delegation = { id:string; principalAdminId:string; delegateAdminId:string; outletId:string; validFrom:string; validTo:string; reason:string };
 type Master = Pick<AdminMasterData, "employees" | "admins" | "outlets">;
 type ApiError = { error?:string|{message?:string} };
-type CorrectionOption = { employeeId:string; outletId:string; workDate:string; shiftKey:"shift1"|"shift2"; kind:"work"; start:string; end:string; timezone:string };
+type CorrectionOption = { employeeId:string; outletId:string; workDate:string; shiftKey:ShiftKey; kind:"work"; start:string; end:string; timezone:string };
 const LABEL:Record<string,string> = { leave:"Cuti",permission:"Izin",sick:"Sakit",correction:"Koreksi absensi",pending:"Menunggu",approved:"Disetujui",rejected:"Ditolak",cancelled:"Dibatalkan" };
 
 async function jsonRequest(url:string, init?:RequestInit, mobile=false) {
@@ -51,7 +52,7 @@ export function RequestsAdminPanel({ initialDate }: { initialDate: string }) {
   const [workflow,setWorkflow]=useState<"approvals"|"balances"|"delegations">("approvals");
   const [compose,setCompose]=useState<"leave"|"permission"|"sick"|"correction"|null>(null);
   const [create,setCreate]=useState({employeeId:"",kind:"leave",startDate:initialDate,endDate:initialDate,reason:"",paid:false});
-  const [correction,setCorrection]=useState({employeeId:"",outletId:"",shiftKey:"shift1" as "shift1"|"shift2",workDate:initialDate,checkIn:"",checkOut:"",reason:""});
+  const [correction,setCorrection]=useState({employeeId:"",outletId:"",shiftKey:"shift1" as ShiftKey,workDate:initialDate,checkIn:"",checkOut:"",reason:""});
   const [grant,setGrant]=useState({employeeId:"",kind:"leave",days:"",validFrom:initialDate,expiresOn:shiftDate(initialDate,365),note:""});
   const [delegation,setDelegation]=useState({principalAdminId:"",delegateAdminId:"",outletId:"",validFrom:initialDate,validTo:shiftDate(initialDate,30),reason:"Pengganti penyetuju sementara"});
 
@@ -84,7 +85,7 @@ export function RequestsAdminPanel({ initialDate }: { initialDate: string }) {
   async function createCorrection(event:FormEvent) {
     event.preventDefault();
     const outlet=activeOutlets.find(item=>item.id===correction.outletId);
-    const shift=outlet?.shifts?.[correction.shiftKey];
+    const shift=outletShift(outlet?.shifts,correction.shiftKey);
     if(!outlet||!shift){setError("Pilih outlet dan shift yang valid.");return;}
     const timezone=outlet.timezone??"Asia/Jakarta";
     const records:Array<Record<string,unknown>>=[];
@@ -158,7 +159,8 @@ export function RequestsAdminPanel({ initialDate }: { initialDate: string }) {
         {compose==="correction"?<form className="requests-panel__form" onSubmit={createCorrection}>
           <label>Karyawan<select autoFocus required value={activeEmployees.some(({id}) => id === correction.employeeId) ? correction.employeeId : ""} onChange={e=>setCorrection({...correction,employeeId:e.target.value})}><option value="">Pilih karyawan</option>{activeEmployees.map(x=><option key={x.id} value={x.id}>{x.name}</option>)}</select></label>
           <label>Outlet<select required value={activeOutlets.some(({id}) => id === correction.outletId) ? correction.outletId : ""} onChange={e=>setCorrection({...correction,outletId:e.target.value})}><option value="">Pilih outlet kerja</option>{activeOutlets.map(x=><option key={x.id} value={x.id}>{x.name}</option>)}</select></label>
-          <label>Shift<select value={correction.shiftKey} onChange={e=>setCorrection({...correction,shiftKey:e.target.value as "shift1"|"shift2"})}><option value="shift1">Shift 1</option><option value="shift2">Shift 2</option></select></label><label>Tanggal kerja<input type="date" required value={correction.workDate} onChange={e=>setCorrection({...correction,workDate:e.target.value})}/></label><label>Jam masuk<input type="time" value={correction.checkIn} onChange={e=>setCorrection({...correction,checkIn:e.target.value})}/></label><label>Jam pulang<input type="time" value={correction.checkOut} onChange={e=>setCorrection({...correction,checkOut:e.target.value})}/></label><label>Alasan<textarea required minLength={8} value={correction.reason} onChange={e=>setCorrection({...correction,reason:e.target.value})}/></label><div className="requests-panel__actions"><button className="primary-button" type="submit">Ajukan koreksi</button><button className="ghost-button" onClick={()=>setCompose(null)} type="button">Batal</button></div>
+          <label>Shift<select value={correction.shiftKey} onChange={e=>setCorrection({...correction,shiftKey:e.target.value as ShiftKey})}>{shiftKeys.map(key=><option key={key} value={key}>{shiftLabels[key]}</option>)}</select></label>
+          <label>Tanggal kerja<input type="date" required value={correction.workDate} onChange={e=>setCorrection({...correction,workDate:e.target.value})}/></label><label>Jam masuk<input type="time" value={correction.checkIn} onChange={e=>setCorrection({...correction,checkIn:e.target.value})}/></label><label>Jam pulang<input type="time" value={correction.checkOut} onChange={e=>setCorrection({...correction,checkOut:e.target.value})}/></label><label>Alasan<textarea required minLength={8} value={correction.reason} onChange={e=>setCorrection({...correction,reason:e.target.value})}/></label><div className="requests-panel__actions"><button className="primary-button" type="submit">Ajukan koreksi</button><button className="ghost-button" onClick={()=>setCompose(null)} type="button">Batal</button></div>
         </form>:<form className="requests-panel__form" onSubmit={createRequest}>
           <label>Karyawan<select autoFocus required value={activeEmployees.some(({id}) => id === create.employeeId) ? create.employeeId : ""} onChange={e=>setCreate({...create,employeeId:e.target.value})}><option value="">Pilih karyawan</option>{activeEmployees.map(x=><option key={x.id} value={x.id}>{x.name}</option>)}</select></label>
           <label>Tanggal awal<input type="date" required value={create.startDate} onChange={e=>setCreate({...create,startDate:e.target.value})}/></label><label>Tanggal akhir<input type="date" required value={create.endDate} onChange={e=>setCreate({...create,endDate:e.target.value})}/></label>

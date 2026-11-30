@@ -106,7 +106,7 @@ export const attendanceRecords = sqliteTable("attendance_records", {
   outletId: text("outlet_id")
     .notNull()
     .references(() => outlets.id),
-  shiftKey: text("shift_key", { enum: ["shift1", "shift2"] }).notNull(),
+  shiftKey: text("shift_key", { enum: ["shift1", "shift2", "shiftFull"] }).notNull(),
   type: text("type", { enum: ["Masuk", "Pulang", "Izin", "Cuti"] }).notNull(),
   time: text("time").notNull(),
   workDate: text("work_date").notNull(),

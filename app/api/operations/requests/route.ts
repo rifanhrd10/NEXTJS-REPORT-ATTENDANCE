@@ -12,6 +12,7 @@ import {
   workforceDateKeys,
 } from "../../../../db/workforce-store";
 import type { RequestKind, RequestStatus } from "../../../../db/workforce-store";
+import { shiftKeys } from "../../../operations/shifts";
 import { requireAdmin } from "../../_lib/admin-auth";
 import {
   ApiProblem,
@@ -56,7 +57,7 @@ function correctionRecords(payload: Record<string, unknown>, employeeId: string,
       lateMinutes: 0,
       locationStatus: "Menunggu persetujuan koreksi",
       outletId: stringField(record, "outletId", { max: 64, pattern: IDENTIFIER }),
-      shiftKey: enumField(record, "shiftKey", ["shift1", "shift2"] as const),
+      shiftKey: enumField(record, "shiftKey", shiftKeys),
       source: "admin-adjustment" as const,
       status: "Tepat waktu",
       time,

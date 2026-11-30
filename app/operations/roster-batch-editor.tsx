@@ -14,7 +14,7 @@ export function RosterBatchEditor({ today, target, options, mode, loadDays, onSa
   options: RosterShiftOptions;
   mode: "update" | "delete";
   loadDays: (from: string, to: string, employeeId: string, outletId: string, signal: AbortSignal) => Promise<SavedRosterDay[]>;
-  onSave: (updates: RosterDayUpdate[], reason: string) => Promise<void>;
+  onSave: (updates: RosterDayUpdate[]) => Promise<void>;
   onCancel: () => void;
 }) {
   const { employeeId, outletId } = target;
@@ -22,7 +22,6 @@ export function RosterBatchEditor({ today, target, options, mode, loadDays, onSa
   const [month, setMonth] = useState(`${target.workDate.slice(0, 7)}-01`);
   const [monthResult, setMonthResult] = useState<MonthResult>();
   const [changes, setChanges] = useState<DraftChange[]>([]);
-  const [reason, setReason] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const heading = useRef<HTMLHeadingElement>(null);
@@ -62,11 +61,11 @@ export function RosterBatchEditor({ today, target, options, mode, loadDays, onSa
   }
 
   async function save() {
-    if (saving || !changes.length || !reason.trim()) return;
+    if (saving || !changes.length) return;
     setSaving(true);
     setError("");
     try {
-      await onSave(changes.map(({ before, slot }) => ({ id: before.id, version: before.version, slot })), reason.trim());
+      await onSave(changes.map(({ before, slot }) => ({ id: before.id, version: before.version, slot })));
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : deleting ? "Jadwal gagal dihapus." : "Jadwal gagal disimpan.");
     } finally {
@@ -109,14 +108,13 @@ export function RosterBatchEditor({ today, target, options, mode, loadDays, onSa
         </ul>
       </section>}
     </div>
-    <label className="roster-span">{deleting ? "Alasan penghapusan" : "Alasan perubahan"}<input required value={reason} maxLength={500} disabled={saving} onChange={(event) => setReason(event.target.value)} /></label>
     {error && <p className="form-error roster-span" role="alert">{error}</p>}
     <div className="button-row roster-span">
       {deleting
-        ? <button className="ghost-button roster-delete-action" disabled={saving || !changes.length || !reason.trim()} type="button" onClick={() => void save()}>
+        ? <button className="ghost-button roster-delete-action" disabled={saving || !changes.length} type="button" onClick={() => void save()}>
           {changes.length ? `Hapus ${changes.length} jadwal` : "Hapus jadwal"}
         </button>
-        : <button className="primary-button" disabled={saving || !changes.length || !reason.trim()} type="submit">Simpan perubahan</button>}
+        : <button className="primary-button" disabled={saving || !changes.length} type="submit">Simpan perubahan</button>}
       <button className="ghost-button" disabled={saving} type="button" onClick={onCancel}>Batal</button>
     </div>
   </form>;

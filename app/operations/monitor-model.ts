@@ -1,6 +1,7 @@
 import type { ApiAttendanceRecord, ApiEmployee, ApiOutlet } from "../../db/attendance-store";
 import type { RosterAssignment } from "../../db/roster-store";
 import type { ApprovedAbsence } from "../../db/workforce-store";
+import { outletShift, shiftLabels } from "./shifts";
 import { shiftInterval } from "./time";
 
 export const MONITOR_STATUS = {
@@ -70,7 +71,7 @@ export function buildMonitorRows(input: {
     else if (interval && input.now >= interval.start) status = "waiting";
     else status = "scheduled";
     rows.push({id, date: value.date, employeeId: employee.id, employeeName: employee.name, position: employee.position,
-      outletId, outletName: outlet.name, timezone, shift: shift ? outlet.shifts?.[shift]?.name ?? shift : "—",
+      outletId, outletName: outlet.name, timezone, shift: shift ? outletShift(outlet.shifts, shift)?.name ?? shiftLabels[shift] : "—",
       scheduledStart: interval ? new Date(interval.start).toISOString() : null, scheduledEnd: interval ? new Date(interval.end).toISOString() : null,
       checkIn: checkIn?.time ?? null, checkOut: checkOut?.time ?? null, status, lateMinutes, earlyMinutes, scheduled,
       crossOutlet: outletId !== employee.outletId, corrected: ordered.some((record) => record.source === "admin-adjustment")});

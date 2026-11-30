@@ -1,7 +1,8 @@
+import type { BaseShiftKey, Shift, ShiftKey } from "../app/operations/shifts";
 import { getD1 } from "./runtime";
 import type { D1PreparedStatementLike } from "./runtime";
 
-export type ApiShiftKey = "shift1" | "shift2";
+export type ApiShiftKey = ShiftKey;
 export type ApiAttendanceType = "Masuk" | "Pulang" | "Izin" | "Cuti";
 
 export type ApiOutlet = {
@@ -15,7 +16,7 @@ export type ApiOutlet = {
   shiftDetectionWindowMinutes?: number;
   timezone?: string;
   status?: string;
-  shifts?: Record<ApiShiftKey, { name: string; start: string; end: string }>;
+  shifts?: Record<BaseShiftKey, Shift>;
 };
 
 export type ApiRegion = {
@@ -74,8 +75,8 @@ export type ApiEmployee = {
   code: string;
   birthDate: string;
   outletId: string;
-  shiftKey?: ApiShiftKey;
-  fallbackShiftKey?: ApiShiftKey | null;
+  shiftKey?: BaseShiftKey;
+  fallbackShiftKey?: BaseShiftKey | null;
   position: string;
   status: "Aktif" | "Nonaktif";
   faceEnrollment: "Terdaftar" | "Belum";
@@ -174,7 +175,7 @@ type EmployeeRow = {
   code: string;
   birth_date: string;
   outlet_id: string;
-  fallback_shift_key: ApiShiftKey | null;
+  fallback_shift_key: BaseShiftKey | null;
   position: string;
   status: "Aktif" | "Nonaktif";
   face_enrollment: "Terdaftar" | "Belum";

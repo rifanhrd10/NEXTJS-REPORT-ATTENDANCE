@@ -1,5 +1,6 @@
 import { ApiProblem } from "../app/api/_lib/http";
 import { MAX_ROSTER_PLAN_DAYS, type RosterDayUpdate, type RosterDayVersion, type RosterPlanDay, type RosterSlot, type SavedRosterDay } from "../app/operations/roster-plan";
+import { fullShiftHours, type ShiftKey } from "../app/operations/shifts";
 import { shiftInterval } from "../app/operations/time";
 import type { AdminPrincipal } from "./auth-store";
 import { getD1, type D1DatabaseLike, type D1PreparedStatementLike } from "./runtime";
@@ -9,7 +10,7 @@ export type RosterAssignment = {
   employeeId: string;
   outletId: string;
   workDate: string;
-  shiftKey: "shift1" | "shift2";
+  shiftKey: ShiftKey;
   kind: "work" | "off";
   start: string;
   end: string;
@@ -224,7 +225,7 @@ export function ensureRosterSchema(): Promise<void> {
     await db.batch([
       db.prepare(`CREATE TABLE IF NOT EXISTS roster_assignments (
         id TEXT PRIMARY KEY NOT NULL, employee_id TEXT NOT NULL, outlet_id TEXT NOT NULL, work_date TEXT NOT NULL,
-        shift_key TEXT NOT NULL CHECK (shift_key IN ('shift1','shift2')), kind TEXT NOT NULL DEFAULT 'work' CHECK (kind IN ('work','off')),
+        shift_key TEXT NOT NULL CHECK (shift_key IN ('shift1','shift2','shiftFull')), kind TEXT NOT NULL DEFAULT 'work' CHECK (kind IN ('work','off')),
         start TEXT NOT NULL, end TEXT NOT NULL, start_at INTEGER NOT NULL, end_at INTEGER NOT NULL,
         reason TEXT NOT NULL, actor_admin_id TEXT NOT NULL, version INTEGER NOT NULL DEFAULT 1,
         created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -374,6 +375,11 @@ function shiftSelection(slot: RosterSlot): ShiftSelection {
 
 function outletHours(outlet: AssignmentOutlet, input: ShiftSelection) {
   if (input.kind === "off") return { start: "00:00", end: "00:00" };
+  if (input.shiftKey === "shiftFull") {
+    const hours = fullShiftHours(outlet.shift_1_start, outlet.shift_1_end, outlet.shift_2_start, outlet.shift_2_end);
+    if (!hours) throw new ApiProblem(422, "INVALID_FULL_SHIFT", "Jam Shift 1 dan Shift 2 tidak bisa digabung. Periksa pengaturan jam outlet.");
+    return hours;
+  }
   return input.shiftKey === "shift1"
     ? { start: outlet.shift_1_start, end: outlet.shift_1_end }
     : { start: outlet.shift_2_start, end: outlet.shift_2_end };
@@ -492,7 +498,8 @@ export async function saveRosterAssignment(admin: AdminPrincipal, input: Assignm
   const originalHours = previous && previous.outlet_id === input.outletId && previous.shift_key === input.shiftKey && previous.kind === input.kind
     ? { start: previous.start, end: previous.end }
     : outletHours(outlet, input);
-  const { start, end } = input.start !== undefined && input.end !== undefined ? { start: input.start, end: input.end } : originalHours;
+  const { start, end } = input.shiftKey !== "shiftFull" && input.start !== undefined && input.end !== undefined
+    ? { start: input.start, end: input.end } : originalHours;
   checkShiftHours(start, end);
   await assertPayrollUnlocked(input.employeeId, input.workDate);
   if (previous && (previous.employee_id !== input.employeeId || previous.work_date !== input.workDate)) await assertPayrollUnlocked(previous.employee_id, previous.work_date);

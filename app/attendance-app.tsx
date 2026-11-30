@@ -20,22 +20,16 @@ import { DashboardPanel, type DashboardDestination } from "./operations/dashboar
 import { RosterAdminPanel } from "./operations/roster-panel";
 import { RequestsAdminPanel } from "./operations/requests-panel";
 import { PayrollAdminPanel } from "./operations/payroll-panel";
+import { outletShift, shiftLabels, type BaseShiftKey, type Shift, type ShiftKey } from "./operations/shifts";
 import { dateInZone, formatDisplayDate, formatDisplayDateRange, isCalendarMonth, shiftCalendarMonth, shiftDate, zonedInstant } from "./operations/time";
 import { UiIcon } from "./ui-icon";
 import type { UiIconName } from "./ui-icon";
 
-type ShiftKey = "shift1" | "shift2";
 type AttendanceType = "Masuk" | "Pulang" | "Izin" | "Cuti";
 type AttendanceNoteType = "" | "Izin" | "Cuti";
 type AttendanceStatus = "Tepat waktu" | "Terlambat" | "Ditolak";
 type AdminRole = "Super Admin" | "HR Admin" | "Outlet Manager";
 type EmploymentStatus = "Aktif" | "Nonaktif";
-
-type Shift = {
-  name: string;
-  start: string;
-  end: string;
-};
 
 type Outlet = {
   id: string;
@@ -48,7 +42,7 @@ type Outlet = {
   shiftDetectionWindowMinutes: number;
   timezone: string;
   status: "Aktif" | "Nonaktif";
-  shifts: Record<ShiftKey, Shift>;
+  shifts: Record<BaseShiftKey, Shift>;
 };
 
 type Region = {
@@ -70,7 +64,7 @@ type Employee = {
   code: string;
   birthDate: string;
   outletId: string;
-  shiftKey: ShiftKey;
+  shiftKey: BaseShiftKey;
   position: string;
   status: EmploymentStatus;
   faceEnrollment: "Terdaftar" | "Belum";
@@ -138,6 +132,8 @@ type AttendanceEditDraft = {
   workDate: string;
   outletId: string;
   shiftKey: ShiftKey;
+  shiftStart?: string;
+  shiftEnd?: string;
   checkIn: string;
   checkOut: string;
   status: AttendanceStatus;
@@ -607,6 +603,7 @@ export function AttendanceApp({
   const [adminDraft, setAdminDraft] = useState<Omit<Admin, "id">>(emptyAdmin);
   const [adminPasswordDraft, setAdminPasswordDraft] = useState("");
   const [outletDraft, setOutletDraft] = useState<Omit<Outlet, "id">>(emptyOutlet);
+  const fullShiftDraft = outletShift(outletDraft.shifts, "shiftFull");
   const [regionDraft, setRegionDraft] = useState<Omit<Region, "id">>(emptyRegion);
   const [positionDraft, setPositionDraft] =
     useState<Omit<Position, "id">>(emptyPosition);
@@ -986,6 +983,8 @@ export function AttendanceApp({
       workDate,
       outletId,
       shiftKey: baseRecord?.shiftKey ?? employee?.shiftKey ?? "shift1",
+      shiftStart: baseRecord?.shiftStart,
+      shiftEnd: baseRecord?.shiftEnd,
       checkIn: clockInputValue(inRecord?.time, timeZone),
       checkOut: clockInputValue(outRecord?.time, timeZone),
       status: baseRecord?.status ?? "Tepat waktu",
@@ -1013,7 +1012,9 @@ export function AttendanceApp({
       setUiError("Outlet koreksi tidak tersedia.");
       return;
     }
-    const shift = outlet.shifts[attendanceEditDraft.shiftKey];
+    const shift = outletShift(outlet.shifts, attendanceEditDraft.shiftKey);
+    const shiftStart = attendanceEditDraft.shiftStart ?? shift?.start;
+    const shiftEnd = attendanceEditDraft.shiftEnd ?? shift?.end;
     const workDate = attendanceEditDraft.workDate;
     const timezone = outlet.timezone ?? "Asia/Jakarta";
     const records: Array<{outletId: string; shiftKey: ShiftKey; type: "Masuk" | "Pulang"; time: string}> = [];
@@ -1024,7 +1025,7 @@ export function AttendanceApp({
     if (attendanceEditDraft.checkOut) records.push({
       outletId: outlet.id, shiftKey: attendanceEditDraft.shiftKey, type: "Pulang",
       time: new Date(zonedInstant(
-        shift.end <= shift.start && attendanceEditDraft.checkOut < shift.start ? shiftDate(workDate, 1) : workDate,
+        shiftStart && shiftEnd && shiftEnd <= shiftStart && attendanceEditDraft.checkOut < shiftStart ? shiftDate(workDate, 1) : workDate,
         attendanceEditDraft.checkOut, timezone,
       )).toISOString(),
     });
@@ -1669,7 +1670,9 @@ export function AttendanceApp({
               title={`${activeOutlets.length} outlet`}
             >
               {activeOutlets.length > 0 ? <div className="outlet-list">
-                {activeOutlets.map((outlet) => (
+                {activeOutlets.map((outlet) => {
+                  const full = outletShift(outlet.shifts, "shiftFull");
+                  return (
                   <article className="outlet-row" key={outlet.id}>
                     <div>
                       <div className="outlet-card-title"><span className="outlet-card-icon"><UiIcon name="store" size={22} /></span><strong>{outlet.name}</strong><span className={`badge ${statusTone(outlet.status)}`}>{outlet.status}</span></div>
@@ -1690,6 +1693,9 @@ export function AttendanceApp({
                       <span>
                         Shift 2 {outlet.shifts.shift2.start}-{outlet.shifts.shift2.end}
                       </span>
+                      <span className="shift-stack-full">
+                        {shiftLabels.shiftFull} {full ? `${full.start}–${full.end}` : "· Tidak tersedia"}
+                      </span>
                     </div>
                     <ActionButtons
                       deleteLabel="Hapus"
@@ -1704,7 +1710,8 @@ export function AttendanceApp({
                       }
                     />
                   </article>
-                ))}
+                  );
+                })}
               </div> : <p className="empty-state">Belum ada outlet.</p>}
             </AdminOverview>
           </section>
@@ -2229,6 +2236,10 @@ export function AttendanceApp({
                   })
                 }
               />
+            </label>
+            <label className="span-two">
+              Shift Full · dari masuk Shift 1 sampai pulang Shift 2
+              <input type="text" readOnly value={fullShiftDraft ? `${fullShiftDraft.start}–${fullShiftDraft.end}` : "Jam kedua shift tidak bisa digabung"} />
             </label>
             <div className="button-row span-two">
               <button className="primary-button" type="submit">

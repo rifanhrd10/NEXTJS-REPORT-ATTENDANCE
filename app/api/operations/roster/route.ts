@@ -1,6 +1,7 @@
 import { adminCanAccessOutlet, requireAdmin } from "../../_lib/admin-auth";
 import { apiJson, ApiProblem, handleApiError, readJsonBody, requestId, requireSameOrigin } from "../../_lib/http";
 import { isRosterSlot, MAX_ROSTER_PLAN_DAYS } from "../../../operations/roster-plan";
+import { shiftKeys } from "../../../operations/shifts";
 import {
   createRosterAssignments,
   decideShiftSwap,
@@ -28,8 +29,9 @@ function text(body: Record<string, unknown>, key: string, required = true) {
   return value;
 }
 function shift(value: unknown) {
-  if (value !== "shift1" && value !== "shift2") throw new ApiProblem(422, "INVALID_FIELD", "shiftKey tidak valid.");
-  return value;
+  const key = shiftKeys.find((key) => key === value);
+  if (!key) throw new ApiProblem(422, "INVALID_FIELD", "shiftKey tidak valid.");
+  return key;
 }
 function defaultRange() {
   const now = new Date();
@@ -78,7 +80,9 @@ export async function POST(request: Request) {
     const body = await readJsonBody(request);
     const action = text(body, "action");
     if (action === "assignment.save" || action === "assignment.create-many" || action === "assignment.update-many") {
-      const target = { employeeId: text(body, "employeeId"), outletId: text(body, "outletId"), reason: text(body, "reason") };
+      const reason = text(body, "reason", false) || (action === "assignment.create-many" || (action === "assignment.save" && !body.id)
+        ? "Jadwal dibuat" : "Jadwal diubah");
+      const target = { employeeId: text(body, "employeeId"), outletId: text(body, "outletId"), reason };
       if (action === "assignment.update-many") {
         if (!Array.isArray(body.updates) || !body.updates.length || body.updates.length > MAX_ROSTER_PLAN_DAYS) {
           throw new ApiProblem(422, "INVALID_DATES", `Pilih 1–${MAX_ROSTER_PLAN_DAYS} jadwal.`);
@@ -125,12 +129,12 @@ export async function POST(request: Request) {
         return { id: text(item, "id"), version: item.version };
       });
       const deleted = await deleteRosterAssignments(admin, {
-        employeeId: text(body, "employeeId"), outletId: text(body, "outletId"), reason: text(body, "reason"), selection,
+        employeeId: text(body, "employeeId"), outletId: text(body, "outletId"), reason: text(body, "reason", false) || "Jadwal dihapus", selection,
       });
       return apiJson({ ok: true, deleted }, { requestId: id });
     }
     if (action === "assignment.delete") {
-      await deleteRosterAssignment(admin, text(body, "id"), text(body, "reason"));
+      await deleteRosterAssignment(admin, text(body, "id"), text(body, "reason", false) || "Jadwal dihapus");
       return apiJson({ ok: true }, { requestId: id });
     }
     if (action === "swap.approve" || action === "swap.reject") {

@@ -587,7 +587,7 @@ export async function listEmployeeCorrectionOptions(employeeId:string, from:stri
     FROM roster_assignments r JOIN outlets o ON o.id=r.outlet_id
     WHERE r.employee_id=? AND r.work_date>=? AND r.work_date<=? AND r.kind='work'
     ORDER BY r.work_date`).bind(employeeId,from,to).all<{
-      employee_id:string; outlet_id:string; work_date:string; shift_key:"shift1"|"shift2"; kind:"work"; start:string; end:string; timezone:string;
+      employee_id:string; outlet_id:string; work_date:string; shift_key:RosterAssignment["shiftKey"]; kind:"work"; start:string; end:string; timezone:string;
     }>();
   return results.map((row)=>({employeeId:row.employee_id,outletId:row.outlet_id,workDate:row.work_date,shiftKey:row.shift_key,kind:row.kind,start:row.start,end:row.end,timezone:row.timezone||"Asia/Jakarta"}));
 }

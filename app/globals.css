@@ -954,6 +954,7 @@ button.admin-metric:hover { border-color: #b1c6eb; background: var(--primary-sof
 .outlet-row > .row-actions { padding-top: 14px; border-top: 1px solid #edf1f6; }
 .shift-stack { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; font-size: 11px; font-weight: 500; }
 .shift-stack > span { display: block; padding: 10px; border-radius: 8px; background: #f7f9fc; color: #7387a7; text-align: center; }
+.shift-stack > .shift-stack-full { grid-column: 1 / -1; background: #eee7fb; color: #593594; }
 
 .outlet-location-editor {
   display: grid;

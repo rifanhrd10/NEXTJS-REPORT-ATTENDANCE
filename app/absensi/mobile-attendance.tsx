@@ -5,6 +5,7 @@ import type { FormEvent } from "react";
 import type { MobileAttendanceHistory } from "../api/_lib/mobile-service";
 import { UiIcon } from "../ui-icon";
 import { EmployeeOperations } from "../operations/employee-operations";
+import type { BaseShiftKey, Shift, ShiftKey } from "../operations/shifts";
 import { dateInZone, isCalendarMonth, shiftCalendarMonth } from "../operations/time";
 import { encodeAttendancePhoto } from "./attendance-photo";
 import "./mobile-attendance.css";
@@ -31,7 +32,7 @@ type MobileOutlet = {
   radius: number;
   regionId: string;
   shiftDetectionWindowMinutes: number;
-  shifts: Record<"shift1" | "shift2", { end: string; name: string; start: string }>;
+  shifts: Record<BaseShiftKey, Shift>;
   timezone: string;
 };
 
@@ -46,7 +47,7 @@ type MobileRecord = {
   id: string;
   lateMinutes: number;
   outletId: string;
-  shiftKey: "shift1" | "shift2";
+  shiftKey: ShiftKey;
   status: string;
   time: string;
   type: "Cuti" | "Izin" | "Masuk" | "Pulang";

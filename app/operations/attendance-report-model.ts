@@ -1,5 +1,6 @@
 import type { ApiAttendanceRecord, ApiEmployee, ApiOutlet } from "../../db/attendance-store";
 import type { ApprovedAbsence } from "../../db/workforce-store";
+import { outletShift, shiftLabels } from "./shifts";
 import { dateInZone, shiftDate, zonedInstant } from "./time";
 
 export type ReportPunch = Pick<ApiAttendanceRecord, "employeeId" | "outletId" | "workDate" | "time" | "type" | "status" | "shiftKey" | "shiftStart" | "shiftEnd" | "lateMinutes" | "attendanceNote" | "faceStatus">;
@@ -50,7 +51,7 @@ function clockLabel(value: string | undefined, timeZone: string) {
 export function attendanceLateMinutes(record: ReportPunch | undefined, outlet: ReportOutlet | undefined, workDate: string) {
   if (!record) return 0;
   if (record.lateMinutes > 0) return record.lateMinutes;
-  const start = record.shiftStart ?? outlet?.shifts?.[record.shiftKey].start;
+  const start = record.shiftStart ?? outletShift(outlet?.shifts, record.shiftKey)?.start;
   if (!start) return 0;
   const expected = zonedInstant(workDate, start, outlet?.timezone ?? jakarta);
   return Math.max(0, Math.floor((Date.parse(record.time) - expected) / 60_000));
@@ -104,7 +105,7 @@ export function buildAttendanceReport<T extends ReportPunch>(
     const baseRecord = checkIn ?? checkOut ?? noteRecord ?? records?.[0];
     const outletId = baseRecord?.outletId ?? absence?.outletId;
     const outlet = outletId ? outlets.get(outletId) : undefined;
-    const shift = baseRecord && outlet?.shifts?.[baseRecord.shiftKey];
+    const shift = baseRecord && outletShift(outlet?.shifts, baseRecord.shiftKey);
     const timeZone = outlet?.timezone ?? jakarta;
     const excusedStatus = absence ? absenceLabels[absence.kind] : noteRecord?.type;
     const lateMinutes = !excusedStatus && checkIn ? attendanceLateMinutes(checkIn, outlet, day.key) : null;
@@ -131,7 +132,7 @@ export function buildAttendanceReport<T extends ReportPunch>(
       inRecord: checkIn ?? rejectedIn, outRecord: checkOut ?? rejectedOut,
       inTime: clockLabel(checkIn?.time, timeZone), outTime: clockLabel(checkOut?.time, timeZone),
       lateMinutes, earlyLeaveMinutes, outletName: outlet?.name ?? "-",
-      shiftName: shift?.name || (baseRecord ? (baseRecord.shiftKey === "shift1" ? "Shift pagi" : "Shift siang") : "-"),
+      shiftName: shift?.name || (baseRecord ? shiftLabels[baseRecord.shiftKey] : "-"),
       status, note: noteRecord?.attendanceNote ?? (rejected ? rejected.faceStatus : ""),
     };
   });

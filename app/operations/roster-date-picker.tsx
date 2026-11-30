@@ -1,13 +1,11 @@
 import { useState } from "react";
 import { UiIcon } from "../ui-icon";
-import { MAX_ROSTER_PLAN_DAYS, rosterSlots, type RosterPlanDay, type RosterSlot, type SavedRosterDay } from "./roster-plan";
+import { MAX_ROSTER_PLAN_DAYS, rosterSlots, slotMarks, type RosterPlanDay, type RosterSlot, type SavedRosterDay } from "./roster-plan";
 import { formatDisplayDate, shiftDate } from "./time";
 
 const weekdays = ["Sen", "Sel", "Rab", "Kam", "Jum", "Sab", "Min"];
 const monthLabel = new Intl.DateTimeFormat("id-ID", { month: "long", year: "numeric", timeZone: "UTC" });
-const slotMarks: Record<RosterSlot, string> = { shift1: "1", shift2: "2", off: "L" };
-
-export type RosterShiftOptions = Record<RosterSlot, { label: string; hours?: string }>;
+export type RosterShiftOptions = Record<RosterSlot, { label: string; hours?: string; disabled?: boolean }>;
 
 export function RosterDatePicker({ today, initialDate = today, days, options, onPick, edit, disabled }: {
   today: string;
@@ -21,7 +19,8 @@ export function RosterDatePicker({ today, initialDate = today, days, options, on
   const [createMonth, setCreateMonth] = useState(`${initialDate.slice(0, 7)}-01`);
   const month = edit?.month ?? createMonth;
   const deleteMode = edit?.deleteMode;
-  const [slot, setSlot] = useState<RosterSlot>("shift1");
+  const [selectedSlot, setSlot] = useState<RosterSlot>("shift1");
+  const slot = options[selectedSlot].disabled ? "shift1" : selectedSlot;
   const byDate = new Map(days.map((day) => [day.workDate, day.slot]));
   const atLimit = days.length >= MAX_ROSTER_PLAN_DAYS;
   const first = new Date(`${month}T00:00:00Z`);
@@ -41,7 +40,7 @@ export function RosterDatePicker({ today, initialDate = today, days, options, on
       <legend>{edit ? "Jadwal tersimpan" : "Tanggal kerja"}</legend>
       {!deleteMode && <div className="roster-plan-palette" role="group" aria-label="Pilihan shift atau libur">
         {rosterSlots.map((option) => (
-          <button type="button" className="roster-plan-choice" key={option} data-slot={option} aria-pressed={slot === option} onClick={() => setSlot(option)}>
+          <button type="button" className="roster-plan-choice" key={option} data-slot={option} aria-pressed={slot === option} disabled={options[option].disabled} onClick={() => setSlot(option)}>
             <strong>{options[option].label}</strong>
             {options[option].hours && <small>{options[option].hours}</small>}
           </button>

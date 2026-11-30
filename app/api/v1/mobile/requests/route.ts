@@ -8,6 +8,7 @@ import {
   listWorkforceRequests,
 } from "../../../../../db/workforce-store";
 import type { RequestKind, RequestStatus } from "../../../../../db/workforce-store";
+import { shiftKeys } from "../../../../operations/shifts";
 import {
   ApiProblem,
   apiJson,
@@ -84,7 +85,7 @@ export async function POST(request: Request) {
           lateMinutes: 0,
           locationStatus: "Menunggu persetujuan koreksi",
           outletId: stringField(record, "outletId", { max: 64, pattern: IDENTIFIER }),
-          shiftKey: enumField(record, "shiftKey", ["shift1", "shift2"] as const),
+          shiftKey: enumField(record, "shiftKey", shiftKeys),
           source: "admin-adjustment",
           status: "Tepat waktu",
           time: isoDateTimeField(record, "time").toISOString(),

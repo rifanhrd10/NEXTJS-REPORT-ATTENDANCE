@@ -6,7 +6,7 @@ import { UiIcon } from "../ui-icon";
 import { AdminOverview } from "./admin-overview";
 import { deductionRules, type AttendanceDeductionPolicy, type DeductionRates } from "./attendance-deductions";
 import { attendanceMonthBounds } from "./attendance-report-model";
-import { EmployeeSlipDetails, OvertimeDetails, PayrollDialog, PayrollSlipList, PayrollTotal, PreviewResults, formatMoney, hours, overtimeStatus } from "./payroll-admin-details";
+import { EmployeeSlipDetails, OvertimeDetails, PayrollCorrection, PayrollDialog, PayrollSlipList, PayrollTotal, PreviewResults, formatMoney, hours, overtimeStatus } from "./payroll-admin-details";
 import { formatDisplayDate, formatDisplayDateRange, isCalendarMonth, shiftCalendarMonth } from "./time";
 import "./payroll-panel.css";
 
@@ -25,7 +25,7 @@ const payrollSections = [
   ["period", "Penggajian"], ["overtime", "Persetujuan lembur"], ["history", "Riwayat gaji"], ["settings", "Pengaturan gaji"],
 ] as const;
 type PayrollSection = typeof payrollSections[number][0];
-type ActiveDialog = { kind: "lock" } | { kind: "overtime"; id: string } | { kind: "slip" | "addition"; employeeId: string };
+type ActiveDialog = { kind: "lock" } | { kind: "overtime"; id: string } | { kind: "slip" | "addition" | "correction"; employeeId: string };
 
 function MonthPicker({ label, month, onChange, disabled }: { label: string; month: string; onChange: (month: string) => void; disabled?: boolean }) {
   const id = useId();
@@ -224,6 +224,8 @@ export function PayrollAdminPanel({ today, initialPeriodId = "" }: { today: stri
       ?? data.periods.find((row) => row.id === draftId && matchesSelection(row))
       ?? data.periods.find(matchesSelection)
     : undefined;
+  const periodAction = exactPeriod?.status === "locked" ? "Lihat slip"
+    : preview ? "Hitung ulang" : exactPeriod ? "Buka draf" : "Hitung gaji";
   function showHistory(period: Period) {
     setHistoryMonth(period.dateFrom.slice(0, 7));
     setHistoryId(period.id);
@@ -275,7 +277,7 @@ export function PayrollAdminPanel({ today, initialPeriodId = "" }: { today: stri
   const visibleOvertime = ready ? data.overtime.filter(({ status }) => overtimeHistory ? status !== "pending" : status === "pending") : [];
   const currentOvertime = dialog?.kind === "overtime" ? data.overtime.find(({ id }) => id === dialog.id) : undefined;
   const selectedSlips = section === "period" ? preview?.slips : lockedPeriod && data.slips.filter(({ periodId }) => periodId === lockedPeriod.id);
-  const selectedSlip = dialog?.kind === "slip" || dialog?.kind === "addition"
+  const selectedSlip = dialog && "employeeId" in dialog
     ? selectedSlips?.find(({ employeeId }) => employeeId === dialog.employeeId) : undefined;
   function showSlip(employeeId: string, kind: "slip" | "addition") { openDialog({ kind, employeeId }); }
 
@@ -300,7 +302,7 @@ export function PayrollAdminPanel({ today, initialPeriodId = "" }: { today: stri
           const { from, to } = attendanceMonthBounds(month);
           updatePeriod(periodSelection(periodForm.outletId, from, to));
         }}/>}
-        <button className="primary-button" disabled={pending || !validPeriodRange || !activeOutlets.some(({ id }) => id === periodForm.outletId)}>{exactPeriod?.status === "locked" ? "Lihat slip" : "Hitung gaji"}</button>
+        <button className="primary-button" disabled={pending || !validPeriodRange || (!exactPeriod && !activeOutlets.some(({ id }) => id === periodForm.outletId))}>{periodAction}</button>
         <div className="payroll-range-choice">
           {!periodForm.custom && <span>{formatDisplayDateRange(bounds.from, bounds.to)}</span>}
           <button type="button" className="ghost-button" disabled={busy} onClick={() => {
@@ -313,7 +315,7 @@ export function PayrollAdminPanel({ today, initialPeriodId = "" }: { today: stri
 
     {section === "period" && <>
       {preview && <PreviewResults preview={preview} busy={pending} canEdit={data.canEditDeductions}
-        onSettings={() => changeSection("settings")} onRefresh={() => void reloadSelection()} onOpenSlip={showSlip}
+        onSettings={() => changeSection("settings")} onOpenSlip={showSlip}
         onLock={() => openDialog({ kind: "lock" })} onRemoveUnassigned={(additionId) => {
           void saveAndReload({ action: "delete-earning", periodId: preview.period.id, additionId }).catch(() => {});
         }}/>}
@@ -381,7 +383,31 @@ export function PayrollAdminPanel({ today, initialPeriodId = "" }: { today: stri
         </details>
         <button className="primary-button" disabled={busy}>Simpan tarif</button>
       </form>
-        <section className="payroll-card"><h4>Tarif karyawan</h4><div className="payroll-chips">{activeEmployees.map((employee) => { const rate = currentRate.get(employee.employeeId); const future = nextRate.get(employee.employeeId); return <span className={rate ? "payroll-chip good" : "payroll-chip warning"} key={employee.employeeId}>{employee.name}: {rate ? `${formatMoney(rate.monthlyBaseSalary)} · lembur ${formatMoney(rate.overtimeHourlyRate)}/jam · berlaku ${rate.effectiveFrom}–${rate.effectiveTo ?? "seterusnya"}` : future ? `belum berlaku · ${formatMoney(future.monthlyBaseSalary)} mulai ${future.effectiveFrom}${future.effectiveTo ? `–${future.effectiveTo}` : ""}` : "gaji bulanan belum disetel"}</span>; })}</div>{!activeEmployees.length && !loading && <p className="payroll-state">Belum ada karyawan aktif.</p>}</section>
+        <section className="payroll-card" aria-label="Tarif karyawan">
+          <h4>Tarif karyawan</h4>
+          {activeEmployees.length > 0 ? <ul className="payroll-list">
+            {activeEmployees.map(({ employeeId, name }) => {
+              const current = currentRate.get(employeeId);
+              const rate = current ?? nextRate.get(employeeId);
+              return <li className="payroll-rate" key={employeeId}>
+                <div className="payroll-rate-identity">
+                  <strong>{name}</strong>
+                  {!current && <span className="payroll-chip warning">{rate ? "Belum berlaku" : "Belum diatur"}</span>}
+                </div>
+                {rate && <>
+                  <dl className="payroll-rate-amounts">
+                    <div><dt>Gaji pokok</dt><dd>{formatMoney(rate.monthlyBaseSalary)}</dd></div>
+                    <div><dt>Lembur / jam</dt><dd>{formatMoney(rate.overtimeHourlyRate)}</dd></div>
+                  </dl>
+                  <details className="payroll-fold payroll-rate-dates">
+                    <summary>Tanggal berlaku</summary>
+                    <p>{rate.effectiveTo ? formatDisplayDateRange(rate.effectiveFrom, rate.effectiveTo) : `${formatDisplayDate(rate.effectiveFrom)} – seterusnya`}</p>
+                  </details>
+                </>}
+              </li>;
+            })}
+          </ul> : !loading && <p className="empty-state">Belum ada karyawan aktif.</p>}
+        </section>
       </div>
       {openMonthlyRates.length > 0 && <details className="payroll-card payroll-fold">
         <summary>Akhiri tarif bulanan</summary>
@@ -411,12 +437,18 @@ export function PayrollAdminPanel({ today, initialPeriodId = "" }: { today: stri
         await reloadSelection();
       }}/>
     </PayrollDialog>}
-    {selectedSlip && (dialog?.kind === "slip" || dialog?.kind === "addition") && <PayrollDialog
-      title={dialog.kind === "addition" ? "Tambahan gaji" : "Rincian gaji"} busy={pending} error={error} onClose={closeDialog}
+    {selectedSlip && dialog && "employeeId" in dialog && <PayrollDialog
+      title={dialog.kind === "addition" ? "Tambahan gaji" : dialog.kind === "correction" ? "Koreksi slip" : "Rincian gaji"}
+      busy={pending} error={error} onClose={closeDialog}
       context={`${selectedSlip.snapshot.employee.name} · ${selectedSlip.snapshot.employee.code}`}>
-      <EmployeeSlipDetails slip={selectedSlip} busy={pending} openAdditions={dialog.kind === "addition"}
-        onAddition={preview && data.canEditDeductions ? (fields) => saveAndReload({ ...fields, periodId: preview.period.id }) : undefined}
-        onCorrection={lockedPeriod && data.canEditDeductions ? (fields) => saveAndReload({ action: "add-adjustment", slipId: selectedSlip.id, ...fields }) : undefined}/>
+      {dialog.kind === "correction" && lockedPeriod && data.canEditDeductions
+        ? <PayrollCorrection busy={pending} onBack={() => showSlip(selectedSlip.employeeId, "slip")} onSave={async (fields) => {
+          await saveAndReload({ action: "add-adjustment", slipId: selectedSlip.id, ...fields });
+          setDialog({ kind: "slip", employeeId: selectedSlip.employeeId });
+        }}/>
+        : <EmployeeSlipDetails slip={selectedSlip} busy={pending} openAdditions={dialog.kind === "addition"}
+          onAddition={preview && data.canEditDeductions ? (fields) => saveAndReload({ ...fields, periodId: preview.period.id }) : undefined}
+          onOpenCorrection={lockedPeriod && data.canEditDeductions ? () => openDialog({ kind: "correction", employeeId: selectedSlip.employeeId }) : undefined}/>}
     </PayrollDialog>}
   </section>;
 }

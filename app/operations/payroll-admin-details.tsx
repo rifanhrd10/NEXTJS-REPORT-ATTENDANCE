@@ -43,8 +43,8 @@ export function PayrollTotal({ amount, partial, children }: { amount: number; pa
   </div>;
 }
 
-export function PreviewResults({ preview, busy, canEdit, onSettings, onRefresh, onOpenSlip, onLock, onRemoveUnassigned }: {
-  preview: PayrollPreview; busy: boolean; canEdit: boolean; onSettings: () => void; onRefresh: () => void;
+export function PreviewResults({ preview, busy, canEdit, onSettings, onOpenSlip, onLock, onRemoveUnassigned }: {
+  preview: PayrollPreview; busy: boolean; canEdit: boolean; onSettings: () => void;
   onOpenSlip: OpenSlip; onLock: () => void; onRemoveUnassigned: (id: string) => void;
 }) {
   const { period, missingRateEmployees, inactiveMonthlyEmployees, unassignedAdditions, slips } = preview;
@@ -53,10 +53,9 @@ export function PreviewResults({ preview, busy, canEdit, onSettings, onRefresh, 
     { label: "Tanggal terakhir dibayar belum diisi", employees: inactiveMonthlyEmployees },
   ].filter(({ employees }) => employees.length);
   return <section className="payroll-card payroll-preview" aria-label="Hasil hitung gaji">
-    <div className="payroll-heading">
+    <header className="payroll-heading">
       <div><h4>Hasil hitung gaji</h4><p>{period.outletName} · {formatDisplayDateRange(period.dateFrom, period.dateTo)}</p></div>
-      <button type="button" className="secondary-button" disabled={busy} onClick={onRefresh}>Hitung ulang</button>
-    </div>
+    </header>
     {blockers.length > 0 && <div className="form-error payroll-issue">
       {blockers.map(({ label, employees }) => <div key={label}><strong>{label}</strong><p>{employees.map(({ code, name }) => `${code} ${name}`).join(", ")}</p></div>)}
       {canEdit && <button type="button" className="secondary-button" onClick={onSettings}>Buka pengaturan gaji</button>}
@@ -79,12 +78,17 @@ export function PayrollDialog({ title, context, busy, error, onClose, children }
   title: string; context: string; busy: boolean; error: string; onClose: () => void; children: ReactNode;
 }) {
   const modal = useRef<HTMLDialogElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
   const titleId = useId();
   useEffect(() => { modal.current?.showModal(); }, []);
+  useEffect(() => {
+    modal.current?.scrollTo(0, 0);
+    heading.current?.focus({ preventScroll: true });
+  }, [title]);
   return <dialog ref={modal} className="crud-modal payroll-dialog" aria-labelledby={titleId}
     onCancel={(event) => { if (busy) event.preventDefault(); }} onClose={onClose}>
     <div className="modal-header">
-      <div><h3 id={titleId}>{title}</h3><p className="modal-context">{context}</p></div>
+      <div><h3 ref={heading} tabIndex={-1} id={titleId}>{title}</h3><p className="modal-context">{context}</p></div>
       <button type="button" className="modal-close" aria-label="Tutup" disabled={busy} onClick={() => modal.current?.close()}><UiIcon name="close" size={19}/></button>
     </div>
     <div className="modal-confirm payroll-dialog-body">
@@ -177,8 +181,8 @@ function PayrollAdditions({ slip, busy, onChange }: { slip: SlipRow; busy: boole
   </div>;
 }
 
-export function EmployeeSlipDetails({ slip, busy, openAdditions, onAddition, onCorrection }: {
-  slip: SlipRow; busy: boolean; openAdditions: boolean; onAddition?: SaveFields; onCorrection?: SaveFields;
+export function EmployeeSlipDetails({ slip, busy, openAdditions, onAddition, onOpenCorrection }: {
+  slip: SlipRow; busy: boolean; openAdditions: boolean; onAddition?: SaveFields; onOpenCorrection?: () => void;
 }) {
   const [editingAdditions, setEditingAdditions] = useState(openAdditions);
   const { currency, totals, salaryScheme, items, additions } = slip.snapshot;
@@ -218,27 +222,29 @@ export function EmployeeSlipDetails({ slip, busy, openAdditions, onAddition, onC
       <ul className="payroll-item-list">{slip.adjustments?.map(({ id, reason, amount }) => <li key={id}>{reason} · {signedMoney(amount, currency)}</li>)}</ul>
     </details>}
     <div className="payroll-total"><div><span>Gaji bersih</span><strong>{formatMoney(slip.finalNetAmount ?? slip.originalNetAmount, currency)}</strong></div></div>
-    {onCorrection && <PayrollCorrection busy={busy} onSave={onCorrection}/>}
+    {onOpenCorrection && <div className="row-actions"><button type="button" className="secondary-button" disabled={busy} onClick={onOpenCorrection}>Koreksi slip</button></div>}
   </>;
 }
 
-function PayrollCorrection({ busy, onSave }: { busy: boolean; onSave: SaveFields }) {
+export function PayrollCorrection({ busy, onSave, onBack }: {
+  busy: boolean; onSave: (fields: { amount: number; reason: string }) => Promise<void>; onBack: () => void;
+}) {
   const [form, setForm] = useState({ direction: "add", amount: "", reason: "" });
-  return <details className="payroll-fold">
-    <summary>Koreksi slip</summary>
-    <form className="payroll-pane" onSubmit={async (event) => {
-      event.preventDefault();
-      try {
-        await onSave({ amount: Number(form.amount) * (form.direction === "subtract" ? -1 : 1), reason: form.reason });
-        setForm({ direction: "add", amount: "", reason: "" });
-      } catch {}
-    }}>
-      <div className="payroll-two">
-        <label>Jenis koreksi<select value={form.direction} onChange={(event) => setForm({ ...form, direction: event.target.value })}><option value="add">Tambah gaji</option><option value="subtract">Kurangi gaji</option></select></label>
-        <label>Nominal (Rp)<input required type="number" min={1} max={1_000_000_000} step={1} inputMode="numeric" value={form.amount} onChange={(event) => setForm({ ...form, amount: event.target.value })}/></label>
-      </div>
-      <label>Alasan<textarea required minLength={3} maxLength={500} value={form.reason} onChange={(event) => setForm({ ...form, reason: event.target.value })}/></label>
-      <div className="row-actions"><button className="primary-button" disabled={busy || !form.amount || form.reason.trim().length < 3}>Simpan koreksi</button></div>
-    </form>
-  </details>;
+  return <form className="payroll-pane" onSubmit={async (event) => {
+    event.preventDefault();
+    if (busy) return;
+    try {
+      await onSave({ amount: Number(form.amount) * (form.direction === "subtract" ? -1 : 1), reason: form.reason });
+    } catch {}
+  }}>
+    <div className="payroll-two">
+      <label>Jenis koreksi<select disabled={busy} value={form.direction} onChange={(event) => setForm({ ...form, direction: event.target.value })}><option value="add">Tambah gaji</option><option value="subtract">Kurangi gaji</option></select></label>
+      <label>Nominal (Rp)<input disabled={busy} required type="number" min={1} max={1_000_000_000} step={1} inputMode="numeric" value={form.amount} onChange={(event) => setForm({ ...form, amount: event.target.value })}/></label>
+    </div>
+    <label>Alasan<textarea disabled={busy} required minLength={3} maxLength={500} value={form.reason} onChange={(event) => setForm({ ...form, reason: event.target.value })}/></label>
+    <div className="row-actions">
+      <button className="primary-button" disabled={busy || !form.amount || form.reason.trim().length < 3}>Simpan koreksi</button>
+      <button type="button" className="secondary-button" disabled={busy} onClick={onBack}>Batal</button>
+    </div>
+  </form>;
 }

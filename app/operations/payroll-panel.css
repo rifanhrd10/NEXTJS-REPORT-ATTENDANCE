@@ -4,7 +4,6 @@
 .payroll-card h5 { margin: 0; color: var(--foreground); font-size: var(--ui-text-size); font-weight: 600; line-height: 1.4; }
 .payroll-heading p, .payroll-mobile-row p, .payroll-slip-card p { margin: 5px 0 0; }
 .payroll-icon-button { display: flex; align-items: center; justify-content: center; gap: 7px; }
-.payroll-chips { display: flex; flex-wrap: wrap; gap: 8px; }
 .payroll-metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
 .payroll-metrics article { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 14px; border: 1px solid var(--line); border-radius: var(--ui-card-radius); background: #fff; }
 .payroll-metrics article > span { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; color: var(--primary); }
@@ -48,6 +47,14 @@
 .payroll-issue p { margin: 4px 0 0; }
 .payroll-list, .payroll-pane { display: grid; gap: 10px; min-width: 0; }
 ul.payroll-list { list-style: none; padding: 0; margin: 0; }
+.payroll-rate { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr); align-items: start; gap: 8px 14px; padding: 12px; border: 1px solid var(--line); border-radius: 8px; min-width: 0; overflow-wrap: anywhere; }
+.payroll-rate-identity { display: grid; justify-items: start; gap: 6px; }
+.payroll-rate-amounts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 0; }
+.payroll-rate-amounts dt, .payroll-rate-dates p { color: var(--muted); font-size: var(--ui-label-size); }
+.payroll-rate-amounts dd { margin: 3px 0 0; font-weight: 650; font-variant-numeric: tabular-nums; }
+.payroll-rate-dates { grid-column: 1 / -1; font-size: var(--ui-label-size); }
+.payroll-rate-dates p { margin: 0; }
+@media (max-width: 620px) { .payroll-rate { grid-template-columns: minmax(0, 1fr); } }
 .payroll-line { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 14px; padding: 12px; border: 1px solid var(--line); border-radius: 8px; min-width: 0; }
 .payroll-line > div:first-child { flex: 1 1 12rem; min-width: 0; overflow-wrap: anywhere; }
 .payroll-line small { display: block; margin-top: 3px; color: var(--muted); font-size: var(--ui-label-size); }

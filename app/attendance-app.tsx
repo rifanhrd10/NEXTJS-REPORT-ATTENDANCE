@@ -1441,7 +1441,7 @@ export function AttendanceApp({
         /> : null}
         {visibleTab === "roster" ? <RosterAdminPanel today={initialDates.utc} /> : null}
         {visibleTab === "pengajuan" ? <RequestsAdminPanel initialDate={initialDates.utc} /> : null}
-        {visibleTab === "payroll" ? <PayrollAdminPanel today={initialDates.utc}
+        {visibleTab === "payroll" ? <PayrollAdminPanel today={initialDates.jakarta}
           initialPeriodId={dashboardDestination?.tab === "payroll" ? dashboardDestination.periodId : undefined}
         /> : null}
 

@@ -2,6 +2,7 @@ import type { AdminPrincipal } from "../../../../db/auth-store";
 import { listAdminMasterData } from "../../../../db/attendance-store";
 import {
   addPayrollAdjustment,
+  changePayrollAddition,
   createPayrollPreview,
   createPayrollRate,
   getOvertimeEntryById,
@@ -84,7 +85,21 @@ export async function POST(request: Request) {
     requireSameOrigin(request);
     const admin = await requireAdmin(request, ["Super Admin", "HR Admin", "Outlet Manager"]);
     const body = await readJsonBody(request, 64 * 1024);
-    const action = enumField(body, "action", ["create-rate", "end-monthly-rate", "create-preview", "refresh-preview", "lock", "decide-overtime", "add-adjustment", "save-deduction-policy"] as const);
+    const action = enumField(body, "action", ["create-rate", "end-monthly-rate", "create-preview", "refresh-preview", "lock", "decide-overtime", "add-adjustment", "save-deduction-policy", "add-earning", "edit-earning", "delete-earning"] as const);
+    if (action === "add-earning" || action === "edit-earning" || action === "delete-earning") {
+      if (admin.role === "Outlet Manager") throw new ApiProblem(403, "FORBIDDEN", "Manager outlet tidak dapat mengubah tambahan gaji.");
+      const context = { periodId: stringField(body, "periodId", { min: 1, max: 128 }), actor: { id: admin.id, type: "admin" as const, role: admin.role }, requestId: id };
+      if (action === "delete-earning") {
+        await changePayrollAddition({ ...context, action: "delete", additionId: stringField(body, "additionId", { min: 1, max: 128 }) });
+        return apiJson({ ok: true }, { requestId: id });
+      }
+      const earning = { label: stringField(body, "label", { min: 1, max: 120 }), amount: numberField(body, "amount", { min: 1, max: 1_000_000_000 }) };
+      const additionId = await changePayrollAddition(action === "add-earning"
+        ? { ...context, ...earning, action: "add", employeeId: stringField(body, "employeeId", { min: 1, max: 128 }) }
+        : { ...context, ...earning, action: "edit", additionId: stringField(body, "additionId", { min: 1, max: 128 }) });
+      return apiJson({ ok: true, additionId }, { requestId: id, status: action === "add-earning" ? 201 : 200 });
+    }
+
     if (action === "save-deduction-policy") {
       if (admin.role === "Outlet Manager") throw new ApiProblem(403, "FORBIDDEN", "Manager outlet tidak dapat mengatur potongan presensi.");
       const outletId = stringField(body, "outletId", { min: 1, max: 128 });

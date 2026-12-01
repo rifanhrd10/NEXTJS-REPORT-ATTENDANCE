@@ -1,21 +1,18 @@
 "use client";
 
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { OvertimeEntry, PayrollPreview as Preview } from "../../db/payroll-store";
+import type { OvertimeEntry, PayrollPreview as Preview, PayrollSlip as Slip } from "../../db/payroll-store";
 import { UiIcon } from "../ui-icon";
 import { AdminOverview } from "./admin-overview";
 import { deductionRules, type AttendanceDeductionPolicy, type DeductionRates } from "./attendance-deductions";
 import { formatDisplayDate, formatDisplayDateRange } from "./time";
 import "./payroll-panel.css";
 
-type LegacySalaryScheme = "daily" | "monthly" | "mixed";
 type Employee = { employeeId: string; code: string; name: string; outletId: string; position: string; status: string };
 type Outlet = { id: string; name: string; status?: string };
 type Rate = { id: string; employeeId: string; monthlyBaseSalary: number; payrollOutletId: string; overtimeHourlyRate: number; effectiveFrom: string; effectiveTo: string | null; createdAt: string };
 type Overtime = Pick<OvertimeEntry, "id" | "employeeName" | "workDate" | "requestedStart" | "requestedEnd" | "reason" | "status" | "approvedMinutes" | "actualMinutes" | "payableMinutes">;
 type Period = { id: string; outletId: string; outletName: string; dateFrom: string; dateTo: string; status: "preview" | "locked"; employeeCount: number; regularAmount: number; overtimeAmount: number; deductionsAmount: number; originalNetAmount: number; adjustmentTotal: number; finalNetAmount: number };
-type DayItem = { workDate: string; rosterStart: string | null; rosterEnd: string | null; absenceKind: string | null; absencePaid: boolean; actualRegularMinutes: number; payableRegularMinutes: number; approvedOvertimeMinutes: number; actualOvertimeMinutes: number; payableOvertimeMinutes: number; breakMinutes: number; regularAmount: number; overtimeAmount: number; deductionsAmount: number; deductionReason: string | null; monthlyBaseSalary?: number };
-type Slip = { id: string; employeeId: string; originalNetAmount: number; adjustmentTotal: number; finalNetAmount: number; snapshot: { employee: { code: string; name: string; position: string }; currency: string; salaryScheme?: LegacySalaryScheme; items: DayItem[]; totals: { regularAmount: number; overtimeAmount: number; deductionsAmount: number; approvedOvertimeMinutes: number; actualOvertimeMinutes: number; payableOvertimeMinutes: number } }; adjustments: Array<{ id: string; amount: number; reason: string; createdAt: string }> };
 type AdminData = { employees: Employee[]; outlets: Outlet[]; rates: Rate[]; overtime: Overtime[]; periods: Period[]; slips: Slip[]; deductionPolicies: AttendanceDeductionPolicy[]; canEditDeductions: boolean };
 type EmployeeData = { slips: Slip[]; overtime: Overtime[]; breaks: Array<{ id: string; workDate: string; startedAt: string; endedAt: string | null }>; openBreak: { id: string; workDate: string; startedAt: string } | null };
 
@@ -245,11 +242,17 @@ export function PayrollAdminPanel({ today, initialPeriodId = "" }: { today: stri
     {section === "period" && <>
       {preview && <section className="payroll-card payroll-preview">
         <div className="payroll-heading"><div><h4>Pratinjau {formatDisplayDateRange(preview.period.dateFrom, preview.period.dateTo)}</h4>{preview.missingRateEmployees.length === 0 && <p>{preview.period.employeeCount} karyawan · Neto {formatMoney(preview.period.originalNetAmount)}</p>}</div>
-          <div className="row-actions"><button type="button" className="secondary-button" disabled={busy} onClick={() => void refreshPreview(preview.period.id)}>Hitung ulang</button>{data.canEditDeductions && <button type="button" className="primary-button" disabled={busy || preview.missingRateEmployees.length > 0 || preview.inactiveMonthlyEmployees.length > 0} onClick={() => lockDialog.current?.showModal()}>Kunci periode</button>}</div>
+          <div className="row-actions"><button type="button" className="secondary-button" disabled={busy || loading} onClick={() => void refreshPreview(preview.period.id)}>Hitung ulang</button>{data.canEditDeductions && <button type="button" className="primary-button" disabled={busy || loading || !preview.slips.length || preview.missingRateEmployees.length > 0 || preview.inactiveMonthlyEmployees.length > 0 || preview.unassignedAdditions.length > 0} onClick={() => lockDialog.current?.showModal()}>Kunci periode</button>}</div>
         </div>
         {data.canEditDeductions && <dialog ref={lockDialog} className="crud-modal payroll-lock-dialog" aria-labelledby="payroll-lock-title" aria-describedby="payroll-lock-description" key={preview.period.id}>
           <div className="modal-header"><h3 id="payroll-lock-title">Kunci periode payroll?</h3></div><form method="dialog" className="modal-confirm"><p><strong>{preview.period.outletName}</strong> · {formatDisplayDateRange(preview.period.dateFrom, preview.period.dateTo)}</p><p id="payroll-lock-description">Slip tidak bisa dihitung ulang setelah dikunci. Koreksi dicatat sebagai penyesuaian.</p><div className="button-row"><button className="ghost-button" type="submit">Batal</button><button className="primary-button" type="button" disabled={busy} onClick={() => { lockDialog.current?.close(); void lockPeriod(preview.period.id); }}>Ya, kunci payroll</button></div></form>
         </dialog>}
+        {data.canEditDeductions && (preview.slips.length > 0 || preview.unassignedAdditions.length > 0) && (
+          <PayrollAdditions key={preview.period.id} preview={preview} busy={busy || loading} onChange={async (fields) => {
+            await mutate({ ...fields, periodId: preview.period.id });
+            await load(preview.period.id);
+          }}/>
+        )}
         {preview.missingRateEmployees.length > 0 ? <div className="form-error payroll-issue"><strong>Gapok belum diisi untuk {preview.missingRateEmployees.length} karyawan</strong><p>{preview.missingRateEmployees.map(({ code, name }) => `${code} ${name}`).join(", ")}</p>{data.canEditDeductions && <button type="button" className="secondary-button" onClick={() => setSection("settings")}>Buka pengaturan tarif</button>}</div> : <SlipTable slips={preview.slips}/>}
         {preview.inactiveMonthlyEmployees.length > 0 && <p className="form-error">Isi tanggal terakhir dibayar: {preview.inactiveMonthlyEmployees.map(({ code, name }) => `${code} ${name}`).join(", ")}.</p>}
       </section>}
@@ -306,11 +309,73 @@ export function PayrollAdminPanel({ today, initialPeriodId = "" }: { today: stri
   </section>;
 }
 
+function PayrollAdditions({ preview, busy, onChange }: {
+  preview: Preview; busy: boolean; onChange: (fields: Record<string, unknown>) => Promise<void>;
+}) {
+  const [form, setForm] = useState({ employeeId: "", label: "", amount: "", additionId: "" });
+  const description = useRef<HTMLInputElement>(null);
+  const employeeId = preview.slips.some((slip) => slip.employeeId === form.employeeId) ? form.employeeId : "";
+  const entries = preview.slips.flatMap((slip) => (slip.snapshot.additions ?? []).map((entry) => ({
+    ...entry, employeeId: slip.employeeId, employeeName: slip.snapshot.employee.name,
+    unassigned: false,
+  })));
+  const total = entries.reduce((sum, entry) => sum + entry.amount, 0);
+  const clearFields = () => setForm((current) => ({ ...current, label: "", amount: "", additionId: "" }));
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    try {
+      await onChange({
+        ...(form.additionId ? { action: "edit-earning", additionId: form.additionId } : { action: "add-earning", employeeId }),
+        label: form.label, amount: Number(form.amount),
+      });
+      clearFields();
+    } catch {}
+  }
+
+  async function remove(additionId: string) {
+    try {
+      await onChange({ action: "delete-earning", additionId });
+      if (form.additionId === additionId) clearFields();
+    } catch {}
+  }
+
+  return <section className="payroll-adjustment payroll-additions" aria-label="Tambahan gaji">
+    <div className="payroll-additions-heading"><h5>Tambahan gaji</h5><strong>{formatMoney(total)}</strong></div>
+    {preview.slips.length > 0 && <form className="payroll-earning-form" onSubmit={submit}>
+      <label>Karyawan<select required disabled={busy || Boolean(form.additionId)} value={employeeId} onChange={(event) => setForm({ ...form, employeeId: event.target.value })}>
+        <option value="">Pilih karyawan</option>
+        {preview.slips.map((slip) => <option key={slip.employeeId} value={slip.employeeId}>{slip.snapshot.employee.code} — {slip.snapshot.employee.name}</option>)}
+      </select></label>
+      <label>Keterangan<input ref={description} required maxLength={120} placeholder="Contoh: Bonus capai target" disabled={busy} value={form.label} onChange={(event) => setForm({ ...form, label: event.target.value })}/></label>
+      <label>Nominal (Rp)<input required type="number" min={1} max={1_000_000_000} step={1} inputMode="numeric" disabled={busy} value={form.amount} onChange={(event) => setForm({ ...form, amount: event.target.value })}/></label>
+      <div className="row-actions">
+        <button className="primary-button" disabled={busy || !employeeId || !form.label.trim() || !form.amount}>{form.additionId ? "Simpan perubahan" : "Tambah item"}</button>
+        {form.additionId && <button type="button" className="secondary-button" disabled={busy} onClick={clearFields}>Batal</button>}
+      </div>
+    </form>}
+    {preview.unassignedAdditions.length > 0 && <p className="payroll-warning">Ada tambahan untuk karyawan tanpa slip. Perbaiki data gaji atau hapus item tersebut sebelum mengunci periode.</p>}
+    {[...entries, ...preview.unassignedAdditions.map((entry) => ({ ...entry, unassigned: true }))].map((entry) => (
+      <div className="payroll-mobile-row payroll-earning-row" key={entry.id}>
+        <div><strong>{entry.label}</strong><p>{entry.employeeName}{entry.unassigned ? " · Tanpa slip" : ""} · {formatMoney(entry.amount)}</p></div>
+        <div className="row-actions">
+          {!entry.unassigned && <button type="button" className="secondary-button" disabled={busy} aria-label={`Edit ${entry.label} untuk ${entry.employeeName}`} onClick={() => {
+            setForm({ employeeId: entry.employeeId, label: entry.label, amount: String(entry.amount), additionId: entry.id });
+            description.current?.focus();
+          }}>Edit</button>}
+          <button type="button" className="danger-button" disabled={busy} aria-label={`Hapus ${entry.label} untuk ${entry.employeeName}`} onClick={() => void remove(entry.id)}>Hapus</button>
+        </div>
+      </div>
+    ))}
+  </section>;
+}
+
 type SlipTableRow = Pick<Slip, "id" | "snapshot" | "originalNetAmount"> & Partial<Pick<Slip, "adjustmentTotal" | "finalNetAmount">>;
 
 function SlipTable({ slips }: { slips: SlipTableRow[] }) {
+  const showAdditions = slips.some(({ snapshot }) => Boolean(snapshot.additions?.length));
   return <div className="table-wrap" role="region" aria-label="Rincian slip payroll" tabIndex={0}><table className="payroll-slip-table">
-    <thead><tr><th>Karyawan</th><th>Skema</th><OvertimeHoursHeader/><th className="table-number">Reguler</th><th className="table-number">Lembur</th><th className="table-number">Potongan</th><th className="table-number">Neto awal</th><th className="table-number">Penyesuaian</th><th className="table-number">Neto akhir</th></tr></thead>
+    <thead><tr><th>Karyawan</th><th>Skema</th><OvertimeHoursHeader/><th className="table-number">Reguler</th><th className="table-number">Lembur</th><th className="table-number">Potongan</th>{showAdditions && <th className="table-number">Tambahan gaji</th>}<th className="table-number">Neto awal</th><th className="table-number">Penyesuaian</th><th className="table-number">Neto akhir</th></tr></thead>
     <tbody>{slips.map((slip) => {
       const { employee, currency, totals, items } = slip.snapshot;
       const deductions = items.filter((item) => item.deductionReason);
@@ -327,6 +392,11 @@ function SlipTable({ slips }: { slips: SlipTableRow[] }) {
             {deductions.map((item) => <p key={item.workDate}>{item.workDate} · {item.deductionReason} · {formatMoney(item.deductionsAmount, currency)}</p>)}
           </details>}
         </td>
+        {showAdditions && <td className="table-number">{formatMoney(totals.additionsAmount ?? 0, currency)}
+          {Boolean(slip.snapshot.additions?.length) && <details className="payroll-help"><summary>Rincian tambahan</summary>
+            {slip.snapshot.additions?.map((entry) => <p key={entry.id}>{entry.label} · {formatMoney(entry.amount, currency)}</p>)}
+          </details>}
+        </td>}
         <td className="table-number">{formatMoney(slip.originalNetAmount, currency)}</td>
         <td className="table-number">{formatSignedMoney(slip.adjustmentTotal ?? 0, currency)}</td>
         <td className="table-number"><strong>{formatMoney(slip.finalNetAmount ?? slip.originalNetAmount, currency)}</strong></td>
@@ -375,9 +445,13 @@ export function PayrollEmployeePanel() {
             <div><dt>Reguler</dt><dd>{formatMoney(slip.snapshot.totals.regularAmount, slip.snapshot.currency)}</dd></div>
             <div><dt>Lembur</dt><dd>{formatMoney(slip.snapshot.totals.overtimeAmount, slip.snapshot.currency)}</dd></div>
             <div><dt>Potongan</dt><dd>{formatMoney(slip.snapshot.totals.deductionsAmount, slip.snapshot.currency)}</dd></div>
+            {Boolean(slip.snapshot.additions?.length) && <div><dt>Tambahan gaji</dt><dd>{formatMoney(slip.snapshot.totals.additionsAmount ?? 0, slip.snapshot.currency)}</dd></div>}
             <div><dt>Neto awal</dt><dd>{formatMoney(slip.originalNetAmount, slip.snapshot.currency)}</dd></div>
             <div><dt>Penyesuaian</dt><dd>{formatMoney(slip.adjustmentTotal, slip.snapshot.currency)}</dd></div>
           </dl>
+          {Boolean(slip.snapshot.additions?.length) && <details><summary>Rincian tambahan gaji</summary>
+            {slip.snapshot.additions?.map((entry) => <p key={entry.id}>{entry.label} · {formatMoney(entry.amount, slip.snapshot.currency)}</p>)}
+          </details>}
           <details>
             <summary>Rincian hari dan penyesuaian</summary>
             {slip.snapshot.items.map((item) => <p key={item.workDate}><strong>{item.workDate}</strong> · reguler aktual/dibayar {hours(item.actualRegularMinutes)}/{hours(item.payableRegularMinutes)} · lembur disetujui/aktual/dibayar {hours(item.approvedOvertimeMinutes)}/{hours(item.actualOvertimeMinutes)}/{hours(item.payableOvertimeMinutes)}{item.absenceKind ? ` · ${item.absenceKind} ${item.absencePaid ? "dibayar" : "tidak dibayar"}` : ""}</p>)}

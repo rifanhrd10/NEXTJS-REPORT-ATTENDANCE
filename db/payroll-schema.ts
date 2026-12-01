@@ -84,6 +84,14 @@ export const payrollPeriods = sqliteTable("payroll_periods", {
   index("payroll_periods_outlet_range_idx").on(table.outletId, table.dateFrom, table.dateTo, table.status),
 ]);
 
+export const payrollAdditions = sqliteTable("payroll_additions", {
+  id: text("id").primaryKey(),
+  periodId: text("period_id").notNull().references(() => payrollPeriods.id),
+  employeeId: text("employee_id").notNull().references(() => employees.id),
+  label: text("label").notNull(),
+  amount: integer("amount").notNull(),
+}, (table) => [index("payroll_additions_period_idx").on(table.periodId)]);
+
 export const payrollPeriodDays = sqliteTable("payroll_period_days", {
   outletId: text("outlet_id").notNull().references(() => outlets.id),
   workDate: text("work_date").notNull(),

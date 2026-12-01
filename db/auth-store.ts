@@ -39,7 +39,6 @@ type MobileSessionRow = {
 type EmployeeRow = {
   birth_date: string;
   code: string;
-  face_enrollment: ApiEmployee["faceEnrollment"];
   fallback_shift_key: ApiEmployee["fallbackShiftKey"];
   id: string;
   name: string;
@@ -229,7 +228,6 @@ function mapEmployee(row: EmployeeRow): ApiEmployee {
   return {
     birthDate: row.birth_date,
     code: row.code,
-    faceEnrollment: row.face_enrollment,
     fallbackShiftKey: row.fallback_shift_key,
     id: row.id,
     name: row.name,
@@ -493,7 +491,7 @@ export async function findMobileSession(accessToken: string) {
     .prepare(`
       SELECT
         e.id, e.name, e.code, e.birth_date, e.outlet_id, e.fallback_shift_key,
-        e.position, e.status, e.face_enrollment,
+        e.position, e.status,
         s.id AS session_id, s.device_id, d.platform
       FROM mobile_sessions s
       JOIN employees e ON e.id = s.employee_id

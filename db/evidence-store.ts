@@ -40,10 +40,6 @@ function decodeDataUrl(dataUrl: string) {
   return { binary, mimeType };
 }
 
-export function validateFaceEvidence(dataUrl: string) {
-  decodeDataUrl(dataUrl);
-}
-
 export type StoredEvidence = {
   key: string;
   mimeType: string;

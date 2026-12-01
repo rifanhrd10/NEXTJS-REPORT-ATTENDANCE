@@ -1,10 +1,8 @@
 import { appendAuditLog } from "../../../db/audit-store";
-import { findAttendanceVerification, saveAttendanceVerification } from "../../../db/attendance-verification-store";
 import {
   deleteFaceEvidence,
   EvidenceStorageError,
   storeFaceEvidence,
-  validateFaceEvidence,
 } from "../../../db/evidence-store";
 import type { StoredEvidence } from "../../../db/evidence-store";
 import {
@@ -25,7 +23,6 @@ import type {
 } from "../../../db/attendance-store";
 import type { MobilePrincipal } from "../../../db/auth-store";
 import { ApiProblem } from "./http";
-import { faceVerificationRequired, verifyFaceEvidence } from "./verification";
 import { getRosterAssignment } from "../../../db/roster-store";
 import { getEmployeeAbsence, listApprovedAbsences } from "../../../db/workforce-store";
 import { assertNoOpenBreak, assertPayrollUnlocked } from "../../../db/payroll-store";
@@ -33,15 +30,15 @@ import { attendanceDayPunches, attendanceMonthBounds } from "../../operations/at
 import { outletShift } from "../../operations/shifts";
 import { shiftInterval } from "../../operations/time";
 
-export type ValidatedMobileSubmit = {
+export type AttendanceLocation = {
   accuracy: number;
   capturedAt: Date;
-  clientEventId: string;
-  facePhoto: string;
   latitude: number;
   longitude: number;
   type: "Masuk" | "Pulang";
 };
+
+export type ValidatedMobileSubmit = AttendanceLocation & { clientEventId: string; facePhoto: string };
 
 export type MobileContext = {
   homeOutlet: ApiOutlet;
@@ -158,7 +155,6 @@ export async function loadMobileContext(employee: ApiEmployee): Promise<MobileCo
 function sanitizeEmployee(employee: ApiEmployee) {
   return {
     code: employee.code,
-    faceEnrollment: employee.faceEnrollment,
     id: employee.id,
     name: employee.name,
     outletId: employee.outletId,
@@ -338,7 +334,7 @@ async function recentEmployeeRecords(employee: ApiEmployee, now: Date, timeZone:
   });
 }
 
-async function resolveAttendanceTarget(principal: MobilePrincipal, payload: ValidatedMobileSubmit, now: Date) {
+async function resolveAttendanceTarget(principal: MobilePrincipal, payload: AttendanceLocation, now: Date) {
   if (Math.abs(now.getTime() - payload.capturedAt.getTime()) > MAX_CAPTURE_SKEW_MS) {
     throw new ApiProblem(
       422,
@@ -474,55 +470,9 @@ async function resolveAttendanceTarget(principal: MobilePrincipal, payload: Vali
   return { context, date, shiftKey, shiftStart, shiftEnd, target };
 }
 
-type AttendanceTarget = Awaited<ReturnType<typeof resolveAttendanceTarget>>;
-
-async function captureDigest(payload: ValidatedMobileSubmit, resolved: AttendanceTarget) {
-  const bytes = new TextEncoder().encode(JSON.stringify([
-    payload.type, payload.capturedAt.toISOString(), payload.latitude, payload.longitude,
-    payload.accuracy, payload.facePhoto, resolved.target.outlet.id, resolved.date,
-    resolved.shiftKey, resolved.shiftStart, resolved.shiftEnd,
-  ]));
-  const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
-  return btoa(String.fromCharCode(...hash));
-}
-
-async function checkAttendanceFace(principal: MobilePrincipal, payload: ValidatedMobileSubmit) {
-  if (
-    principal.employee.faceEnrollment !== "Terdaftar" &&
-    (await faceVerificationRequired())
-  ) {
-    throw new ApiProblem(422, "FACE_NOT_ENROLLED", "Karyawan belum memiliki enrollment wajah.");
-  }
-  return verifyFaceEvidence({ employeeId: principal.employee.id, photo: payload.facePhoto });
-}
-
-export async function verifyMobileAttendance(principal: MobilePrincipal, payload: ValidatedMobileSubmit, now = new Date()) {
-  const resolved = await resolveAttendanceTarget(principal, payload, now);
-  const location = { outletName: resolved.target.outlet.name, distance: resolved.target.distance };
-  if (principal.employee.faceEnrollment !== "Terdaftar") {
-    return { location, face: { verified: false as const, message: "Wajah belum terdaftar. Hubungi admin." } };
-  }
-  let verification;
-  try {
-    validateFaceEvidence(payload.facePhoto);
-    verification = await checkAttendanceFace(principal, payload);
-  } catch (error) {
-    if (error instanceof ApiProblem || error instanceof EvidenceStorageError) {
-      return { location, face: { verified: false as const, message: error.message } };
-    }
-    throw error;
-  }
-  if (verification.status !== "verified") {
-    return { location, face: { verified: false as const, message: verification.status === "rejected"
-      ? verification.summary : "Verifikasi wajah belum tersedia. Hubungi admin." } };
-  }
-
-  const expiresAt = Math.min(payload.capturedAt.getTime(), now.getTime()) + MAX_CAPTURE_SKEW_MS;
-  await saveAttendanceVerification({
-    sessionId: principal.sessionId, clientEventId: payload.clientEventId,
-    digest: await captureDigest(payload, resolved), expiresAt, now: now.getTime(), score: verification.score,
-  });
-  return { location, face: { verified: true as const }, expiresAt: new Date(expiresAt).toISOString() };
+export async function checkAttendanceLocation(principal: MobilePrincipal, payload: AttendanceLocation) {
+  const { target } = await resolveAttendanceTarget(principal, payload, new Date());
+  return { outletName: target.outlet.name, distance: target.distance };
 }
 
 export async function submitMobileAttendance(
@@ -560,25 +510,6 @@ export async function submitMobileAttendance(
 
   const resolved = await resolveAttendanceTarget(principal, payload, now);
   const { context, date, shiftKey, shiftStart, shiftEnd, target } = resolved;
-  let verification;
-  if (principal.platform === "web") {
-    if (principal.employee.faceEnrollment !== "Terdaftar") {
-      throw new ApiProblem(422, "FACE_NOT_ENROLLED", "Wajah belum terdaftar. Hubungi admin.");
-    }
-    const proof = await findAttendanceVerification(
-      principal.sessionId, payload.clientEventId, await captureDigest(payload, resolved), now.getTime(),
-    );
-    if (!proof) {
-      throw new ApiProblem(422, "VERIFICATION_REQUIRED", "Verifikasi foto dan lokasi belum lengkap atau sudah kedaluwarsa.");
-    }
-    verification = { score: proof.score, status: "verified" as const, summary: "Wajah terverifikasi oleh provider." };
-  } else {
-    verification = await checkAttendanceFace(principal, payload);
-    if (verification.status === "rejected") {
-      throw new ApiProblem(422, "FACE_REJECTED", verification.summary);
-    }
-  }
-
   const eventId = crypto.randomUUID();
   let evidence: StoredEvidence;
   try {
@@ -612,8 +543,8 @@ export async function submitMobileAttendance(
     workDate: string;
   } = {
     accuracy: payload.accuracy,
-    antiSpoofScore: verification.score ?? 0,
-    biometricStatus: verification.status,
+    antiSpoofScore: 0,
+    biometricStatus: "not-required",
     capturedAt: payload.capturedAt.toISOString(),
     clientEventId: payload.clientEventId,
     deduction: 0,
@@ -621,7 +552,7 @@ export async function submitMobileAttendance(
     distance: target.distance,
     evidenceKey: evidence.key,
     employeeId: principal.employee.id,
-    faceStatus: verification.summary,
+    faceStatus: "Bukti foto tersimpan",
     id: eventId,
     lateMinutes: delay,
     latitude: payload.latitude,

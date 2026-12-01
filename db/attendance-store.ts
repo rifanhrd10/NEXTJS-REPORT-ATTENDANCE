@@ -79,10 +79,7 @@ export type ApiEmployee = {
   fallbackShiftKey?: BaseShiftKey | null;
   position: string;
   status: "Aktif" | "Nonaktif";
-  faceEnrollment: "Terdaftar" | "Belum";
 };
-
-export type EmployeeMasterInput = Omit<ApiEmployee, "faceEnrollment">;
 
 export type ApiAdmin = {
   id: string;
@@ -180,7 +177,6 @@ type EmployeeRow = {
   fallback_shift_key: BaseShiftKey | null;
   position: string;
   status: "Aktif" | "Nonaktif";
-  face_enrollment: "Terdaftar" | "Belum";
 };
 
 type AdminRow = {
@@ -338,7 +334,6 @@ function mapEmployeeRow(row: EmployeeRow): ApiEmployee {
   return {
     birthDate: row.birth_date,
     code: row.code,
-    faceEnrollment: row.face_enrollment,
     fallbackShiftKey: row.fallback_shift_key,
     id: row.id,
     name: row.name,
@@ -868,7 +863,7 @@ export async function upsertPositions(
 }
 
 async function upsertEmployees(
-  employees: EmployeeMasterInput[],
+  employees: ApiEmployee[],
   ensureSchema = true,
   statements?: D1PreparedStatementLike[],
 ) {
@@ -956,7 +951,7 @@ export async function saveAdminMasterData({
   regions,
 }: {
   admins?: ApiAdmin[];
-  employees?: EmployeeMasterInput[];
+  employees?: ApiEmployee[];
   outlets?: ApiOutlet[];
   positions?: ApiPosition[];
   regions?: ApiRegion[];
@@ -1001,13 +996,6 @@ export async function findEmployeeById(employeeId: string) {
     .bind(employeeId)
     .first<EmployeeRow>();
   return row ? mapEmployeeRow(row) : null;
-}
-
-export async function markEmployeeFaceEnrolled(employeeId: string) {
-  const db = await getD1();
-  return db.prepare(`UPDATE employees SET face_enrollment='Terdaftar', updated_at=CURRENT_TIMESTAMP
-    WHERE id=? AND status='Aktif' AND face_enrollment='Belum' RETURNING id`)
-    .bind(employeeId).first<{ id: string }>();
 }
 
 export async function findOutletById(outletId: string) {

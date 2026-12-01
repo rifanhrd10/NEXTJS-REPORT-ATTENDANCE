@@ -701,20 +701,6 @@ button.admin-metric:hover { border-color: #b1c6eb; background: var(--primary-sof
   gap: 16px;
 }
 
-.employee-face-form { display: grid; }
-.employee-face-consent { display: flex; align-items: flex-start; gap: 10px; line-height: 1.5; }
-.employee-face-consent input { flex: 0 0 auto; width: 18px; height: 18px; margin: 3px 0 0; accent-color: var(--primary); }
-.employee-face-preview {
-  width: min(100%, 28rem);
-  aspect-ratio: 4 / 3;
-  margin-inline: auto;
-  overflow: hidden;
-  border-radius: 10px;
-  background: #07182f;
-}
-.employee-face-preview :is(video, img) { width: 100%; height: 100%; object-fit: contain; }
-.employee-face-preview video { transform: scaleX(-1); }
-
 .modal-confirm {
   display: grid;
   gap: 16px;

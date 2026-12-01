@@ -45,35 +45,6 @@ paths:
     post:
       responses:
         "200": { description: Admin session revoked }
-  /api/admin/employees/face-enrollment:
-    get:
-      description: Checks that face enrollment and verification settings are present. Super Admin or HR Admin only. Does not contact the provider or return credentials.
-      responses:
-        "200": { description: Required settings are present }
-        "401": { $ref: "#/components/responses/Error" }
-        "403": { $ref: "#/components/responses/Error" }
-        "503": { $ref: "#/components/responses/Error" }
-    post:
-      description: Super Admin or HR Admin registers an active employee's face after confirming consent. Success requires confirmation for that employee from the configured provider.
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [employeeId, photo, consentConfirmed]
-              properties:
-                employeeId: { type: string, maxLength: 64 }
-                photo: { type: string, description: Base64 JPEG/WebP data URL }
-                consentConfirmed: { const: true }
-      responses:
-        "200": { description: Face enrollment confirmed for this employee }
-        "401": { $ref: "#/components/responses/Error" }
-        "403": { $ref: "#/components/responses/Error" }
-        "404": { $ref: "#/components/responses/Error" }
-        "409": { $ref: "#/components/responses/Error" }
-        "422": { $ref: "#/components/responses/Error" }
-        "503": { $ref: "#/components/responses/Error" }
   /api/admin/maintenance/retention:
     post:
       description: Deletes up to 1,000 expired private evidence objects. Super Admin only.
@@ -193,7 +164,7 @@ paths:
         "422": { $ref: "#/components/responses/Error" }
   /api/v1/mobile/attendance/verify:
     post:
-      description: Checks the current roster, outlet radius, and face before web submission without storing attendance or evidence. Submit the same capture in the same session.
+      description: Checks the current roster and outlet radius before submission without receiving a photo or writing attendance.
       security:
         - mobileBearer: []
         - mobileCookie: []
@@ -201,15 +172,24 @@ paths:
         required: true
         content:
           application/json:
-            schema: { $ref: "#/components/schemas/AttendanceSubmit" }
+            schema:
+              type: object
+              required: [type, capturedAt, latitude, longitude, accuracy]
+              properties:
+                type: { enum: [Masuk, Pulang] }
+                employeeId: { type: string, description: Optional expected authenticated employee ID }
+                capturedAt: { type: string, format: date-time }
+                latitude: { type: number, minimum: -90, maximum: 90 }
+                longitude: { type: number, minimum: -180, maximum: 180 }
+                accuracy: { type: number, minimum: 1, maximum: 150 }
       responses:
         "200":
-          description: Accepted location and face result; expiresAt is present only after successful face verification
+          description: Location accepted for the scheduled outlet at the time of the check
           content:
             application/json:
               schema:
                 type: object
-                required: [ok, location, face]
+                required: [ok, location]
                 properties:
                   ok: { const: true }
                   location:
@@ -218,18 +198,11 @@ paths:
                     properties:
                       outletName: { type: string }
                       distance: { type: number, description: Metres from the outlet }
-                  face:
-                    type: object
-                    required: [verified]
-                    properties:
-                      verified: { type: boolean }
-                      message: { type: string }
-                  expiresAt: { type: string, format: date-time }
         "409": { $ref: "#/components/responses/Error" }
         "422": { $ref: "#/components/responses/Error" }
   /api/v1/mobile/attendance/submit:
     post:
-      description: Requires a dated working roster and a matching preflight verification for new web events. Assigned outlet and shift are authoritative. Approved absence, open break on checkout, and locked payroll conflicts return 409.
+      description: Rechecks the roster and location and stores the photo as private evidence. No biometric verification is performed. Approved absence, open break on checkout, and locked payroll conflicts return 409.
       security:
         - mobileBearer: []
         - mobileCookie: []

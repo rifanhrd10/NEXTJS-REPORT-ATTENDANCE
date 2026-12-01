@@ -64,8 +64,7 @@ No default password or signing secret exists. Create each employee PIN through t
 - Employees use **Layanan** under `/absensi` for schedules, swaps, requests, corrections, overtime, and breaks. In **Layanan → Gaji**, **Lihat slip** jumps to their private printable slips when available.
 - On phones, admin tables keep **Aksi** visible while other columns scroll. The employee home header shows the assigned outlet and its address on separate lines.
 - The employee **Beranda** shows the shift date, outlet clock, scheduled hours, and punches in one card. The primary action is **Absen masuk** or **Absen pulang** when eligible. Completed attendance, a day off, approved absence, or a missing shift shows its status without a punch button. An open overnight shift keeps its work date after midnight.
-- HR and Super Admin can select **Karyawan → Daftarkan wajah**, confirm the active employee's consent, and capture a photo. **Terdaftar** appears only after the face enrollment provider confirms the employee.
-- In **Absensi**, take a photo from the camera preview, then review the separate outlet radius and face verification results. Retake the photo or retry verification if needed. **Kirim absensi** stays disabled until both checks pass. The web flow requires a configured face verification provider, including in development.
+- In **Absensi**, take or retake a photo and check the outlet location. **Kirim absensi** stays disabled until the location check passes. The photo is only uploaded when submitted and is kept as private evidence; there is no face enrollment or biometric check.
 - The employee **Riwayat** screen opens to the current calendar month and lets employees browse earlier months. It shows recorded days newest first, with local punch times and distinct indicators for missing punches, lateness, rejected attendance, and approved absences. Empty months show a message instead of blank dates. This does not change payroll periods.
 
 Detailed contracts: [roster](docs/roster-operations.md), [requests and approvals](docs/workforce-requests.md), [payroll](docs/payroll-operations.md).
@@ -90,12 +89,8 @@ Required:
 APP_ENV=production
 ADMIN_BOOTSTRAP_USERNAME=superadmin
 ADMIN_BOOTSTRAP_PASSWORD=<bootstrap secret; remove after credential creation>
-FACE_VERIFICATION_URL=https://provider.example/verify
-FACE_VERIFICATION_API_KEY=<provider secret>
 EVIDENCE_RETENTION_DAYS=90
 ```
-
-To enable **Daftarkan wajah**, also set `FACE_ENROLLMENT_URL` to the trusted provider's HTTPS enrollment endpoint. It uses the same credential and employee IDs as verification. See the [enrollment contract](docs/mobile-attendance-api.md#admin-face-enrollment).
 
 Native Android/iOS builds also require device attestation in production:
 
@@ -108,13 +103,12 @@ MOBILE_REQUIRE_DEVICE_ATTESTATION=true
 Optional local enforcement flags:
 
 ```txt
-MOBILE_REQUIRE_FACE_VERIFICATION=true
 MOBILE_REQUIRE_DEVICE_ATTESTATION=true
 ```
 
 The outlet editor uses OpenStreetMap tiles and a submit-based Indonesian location search. Set `LOCATION_SEARCH_URL` only when routing searches through a self-hosted or contracted Nominatim-compatible provider; otherwise the public Nominatim endpoint is used for low-volume admin searches.
 
-Production attendance fails closed when the face provider or private R2 evidence binding is unavailable. Native clients fail closed when attestation is unavailable. Browser sessions use `HttpOnly`, `SameSite=Strict` cookies; native clients receive opaque access and rotating refresh tokens.
+Attendance requires the private R2 evidence binding. Native clients fail closed when device attestation is unavailable. Browser sessions use `HttpOnly`, `SameSite=Strict` cookies; native clients receive opaque access and rotating refresh tokens.
 
 ## Database and deployment
 

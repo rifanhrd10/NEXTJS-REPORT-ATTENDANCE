@@ -22,7 +22,6 @@ import { RequestsAdminPanel } from "./operations/requests-panel";
 import { PayrollAdminPanel } from "./operations/payroll-panel";
 import { outletShift, shiftLabels, type BaseShiftKey, type Shift, type ShiftKey } from "./operations/shifts";
 import { dateInZone, formatDisplayDate, formatDisplayDateRange, isCalendarMonth, shiftCalendarMonth, shiftDate, zonedInstant } from "./operations/time";
-import { EmployeeFaceEnrollment } from "./employee-face-enrollment";
 import { UiIcon } from "./ui-icon";
 import type { UiIconName } from "./ui-icon";
 
@@ -68,7 +67,6 @@ type Employee = {
   shiftKey: BaseShiftKey;
   position: string;
   status: EmploymentStatus;
-  faceEnrollment: "Terdaftar" | "Belum";
 };
 
 type Admin = {
@@ -83,7 +81,6 @@ type Admin = {
 
 type CrudModal =
   | { type: "employee"; mode: "create" | "edit" }
-  | { type: "faceEnrollment"; employee: Pick<Employee, "id" | "name" | "code"> }
   | { type: "region"; mode: "create" | "edit" }
   | { type: "position"; mode: "create" | "edit" }
   | { type: "outlet"; mode: "create" | "edit" }
@@ -110,7 +107,7 @@ type AttendanceRecord = {
   faceStatus: string;
   locationStatus: string;
   antiSpoofScore: number;
-  biometricStatus?: "pending" | "rejected" | "verified";
+  biometricStatus?: "not-required" | "pending" | "rejected" | "verified";
   evidenceKey?: string;
   facePhoto?: string;
   dailyBaseSalary?: number;
@@ -227,7 +224,6 @@ const emptyEmployee: Omit<Employee, "id"> = {
   shiftKey: "shift1",
   position: "",
   status: "Aktif",
-  faceEnrollment: "Belum",
 };
 
 const emptyAdmin: Omit<Admin, "id"> = {
@@ -1104,16 +1100,6 @@ export function AttendanceApp({
     setCrudModal({ type: "employee", mode: "create" });
   }
 
-  async function saveFaceEnrollment(employeeId: string, photo: string, consentConfirmed: boolean) {
-    const result = await adminApiRequest<{ employeeId: string; faceEnrollment: Employee["faceEnrollment"] }>(
-      "/api/admin/employees/face-enrollment",
-      { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ employeeId, photo, consentConfirmed }) },
-    );
-    setEmployees((items) => items.map((item) => item.id === result.employeeId
-      ? { ...item, faceEnrollment: result.faceEnrollment } : item));
-    setCrudModal((current) => current?.type === "faceEnrollment" && current.employee.id === employeeId ? null : current);
-  }
-
   function openOutletModal(outlet?: Outlet) {
     setOutletLocationNote("");
     setOutletLocationTone("info");
@@ -1369,7 +1355,6 @@ export function AttendanceApp({
 
   const sectionName = ADMIN_NAV_GROUPS.find(({ items }) => items.some(([id]) => id === visibleTab))?.title;
   const storedScope = currentAdmin.outletScope;
-  const canEnrollFace = currentAdmin.role === "Super Admin" || currentAdmin.role === "HR Admin";
   const outletScopeLabel = !storedScope || storedScope === "all"
     ? "Semua outlet"
     : outlets.find((outlet) => outlet.id === storedScope)?.name ?? storedScope;
@@ -1501,7 +1486,6 @@ export function AttendanceApp({
                       <th>Outlet</th>
                       <th>Shift Absensi</th>
                       <th>Status</th>
-                      {canEnrollFace && <th>Wajah</th>}
                       <th className="table-action">Aksi</th>
                     </tr>
                   </thead>
@@ -1520,9 +1504,6 @@ export function AttendanceApp({
                               {employee.status}
                             </span>
                           </td>
-                          {canEnrollFace && <td><span className={`badge ${statusTone(employee.faceEnrollment)}`}>
-                            {employee.faceEnrollment === "Terdaftar" ? "Terdaftar" : "Belum terdaftar"}
-                          </span></td>}
                           <td className="table-action">
                             <ActionButtons
                               deleteDisabled={employee.status === "Nonaktif"}
@@ -1536,13 +1517,7 @@ export function AttendanceApp({
                                   label: employee.name,
                                 })
                               }
-                            >
-                              {canEnrollFace && employee.status === "Aktif" && employee.faceEnrollment === "Belum" && (
-                                <button className="mini-button" type="button" onClick={() => setCrudModal({ type: "faceEnrollment", employee })}>
-                                  Daftarkan wajah
-                                </button>
-                              )}
-                            </ActionButtons>
+                            />
                           </td>
                         </tr>
                       );
@@ -1798,12 +1773,6 @@ export function AttendanceApp({
         ) : null}
 
       </section>
-
-      {crudModal?.type === "faceEnrollment" && canEnrollFace && (
-        <CrudModalShell title="Daftarkan wajah" description={`${crudModal.employee.name} · ${crudModal.employee.code}`} onClose={closeCrudModal}>
-          <EmployeeFaceEnrollment key={crudModal.employee.id} onEnroll={(photo, consent) => saveFaceEnrollment(crudModal.employee.id, photo, consent)} />
-        </CrudModalShell>
-      )}
 
       {crudModal?.type === "employee" ? (
         <CrudModalShell
@@ -2989,13 +2958,11 @@ function CrudModalShell({
 
 function ActionButtons({
   deleteDisabled = false,
-  children,
   deleteLabel = "Nonaktif",
   onEdit,
   onDelete,
 }: {
   deleteDisabled?: boolean;
-  children?: React.ReactNode;
   deleteLabel?: string;
   onEdit: () => void;
   onDelete: () => void;
@@ -3005,7 +2972,6 @@ function ActionButtons({
       <button className="mini-button" onClick={onEdit} type="button">
         Edit
       </button>
-      {children}
       <button
         className="mini-button danger"
         disabled={deleteDisabled}

@@ -75,6 +75,7 @@ export const employees = sqliteTable("employees", {
   status: text("status", { enum: ["Aktif", "Nonaktif"] })
     .notNull()
     .default("Aktif"),
+  // Legacy metadata; attendance no longer uses face enrollment.
   faceEnrollment: text("face_enrollment", { enum: ["Terdaftar", "Belum"] })
     .notNull()
     .default("Belum"),
@@ -116,7 +117,7 @@ export const attendanceRecords = sqliteTable("attendance_records", {
   faceStatus: text("face_status").notNull().default("Bukti wajah tersimpan"),
   locationStatus: text("location_status").notNull().default("Lokasi valid"),
   biometricStatus: text("biometric_status", {
-    enum: ["pending", "rejected", "verified"],
+    enum: ["not-required", "pending", "rejected", "verified"],
   }),
   capturedAt: text("captured_at"),
   clientEventId: text("client_event_id"),

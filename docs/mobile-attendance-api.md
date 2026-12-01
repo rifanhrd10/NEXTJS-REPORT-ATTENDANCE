@@ -80,11 +80,11 @@ Authorization: Bearer <accessToken>
 
 `month` uses `YYYY-MM` and defaults to the current month in the employee’s home outlet timezone. Future months are rejected. The response returns `month` and `rows` for the authenticated employee only, newest `date` first. Empty days and future work dates are omitted. Each row includes `status` (`complete`, `missing-in`, `missing-out`, `rejected`, `leave`, `permission`, or `sick`), `lateMinutes`, and nullable `checkIn` and `checkOut` objects with `time` and `timezone`. This replaces `periodStart` for attendance history; payroll dates are unchanged.
 
-### Verify before submitting (web)
+### Check location before submitting (web)
 
-`POST /api/v1/mobile/attendance/verify` takes the same capture payload as Submit. The server checks the current roster, attendance state, and assigned outlet radius before calling the face provider. An accepted location returns `location: { outletName, distance }` and `face: { verified: boolean, message?: string }`. Only a verified face includes `expiresAt`. If GPS, the photo, enrollment, or the provider cannot be verified, no attendance record or private evidence is written.
+`POST /api/v1/mobile/attendance/verify` accepts `type`, `capturedAt`, `latitude`, `longitude`, `accuracy`, and optional `employeeId`. The server checks the roster, attendance state, and assigned outlet radius. It returns `location: { outletName, distance }` on success. The browser sends no photo and the check creates no attendance or evidence record.
 
-The server retains only a short-lived verification digest and score in D1; the photo remains in browser memory until **Kirim absensi**. Submit the same capture and `clientEventId` from the same session before expiry. The server rechecks schedule and location and verifies that the photo and capture details match. Native API clients continue to verify evidence during Submit.
+The browser enables **Kirim absensi** once the captured photo is ready and the location check succeeds. Submit rechecks location and schedule independently.
 
 ### Submit
 
@@ -109,7 +109,6 @@ Content-Type: application/json
 Rules:
 
 - `clientEventId` is a persistent idempotency key. Retrying the same event returns the original record.
-- Web sessions need a matching, unexpired verification for a new event. `422 VERIFICATION_REQUIRED` means the capture must be verified again before submitting.
 - Evidence must be JPEG/WebP and decode to at most 300 KiB. The employee web app encodes JPEG before upload, with a longest side of at most 640 pixels and a storage payload limit of 96 KiB. It reduces quality or dimensions only if the previous pass exceeds that limit. Existing evidence and the public API limit are unchanged.
 - Capture time must be within five minutes of server time. Server receive time is authoritative.
 - Check-in requires a working dated roster and uses only its assigned active outlet. Checkout stays tied to the open check-in outlet, including cross-outlet assignments.
@@ -118,10 +117,10 @@ Rules:
 - One mobile check-in and one mobile checkout per employee/work date are enforced by D1 unique indexes.
 - An open break must end before checkout. Use the mobile payroll actions described below.
 - Client claims such as `faceVerified`, `faceStatus`, shift, outlet, lateness, salary, or deduction are ignored because they are not accepted fields.
-- Production requires a configured external face/liveness provider. The provider—not the UI—sets `biometricStatus`.
+- New mobile attendance records use `biometricStatus: "not-required"`. The photo is evidence, not an identity or liveness check.
 - Evidence is stored in private R2; API responses never return base64 evidence.
 
-If the network drops after the employee chooses **Kirim absensi**, the web outbox may retry the exact verified payload and idempotency key. It remains pending until the server accepts it. A capture past its verification deadline requires fresh camera/GPS evidence.
+If the network drops after the employee chooses **Kirim absensi**, the web outbox may retry the same payload and idempotency key. It remains pending until the server accepts it. An expired capture requires a new photo and GPS reading.
 
 The web outbox sends optional `employeeId` as a guard against stale captures after an account change. The authenticated session always supplies the record's employee; a mismatched `employeeId` returns `409 ATTENDANCE_ACCOUNT_CHANGED`.
 
@@ -140,19 +139,9 @@ Employee login remains **employee code + provisioned PIN**, not birth date. Onli
 
 Android/iOS integrations must send provider-issued attestation tokens (Play Integrity, App Attest, or an equivalent verifier supported by the configured backend). Production native login fails closed without a configured verification provider. Web clients cannot provide hardware-grade attestation; use managed-device/access-policy controls where this assurance is mandatory.
 
-## Admin face enrollment
+## Photo evidence
 
-In **Karyawan**, a Super Admin or HR Admin selects **Daftarkan wajah** for an active employee. Verify the identity in person and confirm the employee's consent before opening the camera. Capture or retake the photo, then confirm submission. The application does not save this photo as attendance evidence.
-
-The dialog calls `GET /api/admin/employees/face-enrollment` before opening the camera. The role-restricted check returns `503 FACE_ENROLLMENT_NOT_CONFIGURED` if `FACE_ENROLLMENT_URL`, `FACE_VERIFICATION_URL`, or `FACE_VERIFICATION_API_KEY` is missing. A `200` confirms configuration is present, not that the provider has been contacted; the check sends no photo and returns no credentials.
-
-`POST /api/admin/employees/face-enrollment` requires the admin session, same origin, and `{ employeeId, photo, consentConfirmed: true }`. The server sends `{ employeeId, photo }` to `FACE_ENROLLMENT_URL` using `FACE_VERIFICATION_API_KEY`. Configure this on the same provider account as `FACE_VERIFICATION_URL`: both endpoints must use the same internal employee IDs and references. The enrollment response must contain `{ employeeId, enrolled: true }` with the matching ID, or `{ employeeId, enrolled: false }` to reject. The provider must validate photo quality and support idempotent create-only enrollment, without replacing an existing reference on a retry.
-
-The application marks the employee `Terdaftar` only after a matching confirmation. It audits the admin, employee, and consent confirmation without the photo. Missing configuration, rejection, or a mismatched provider response does not change employee status. Master-data saves cannot set or clear enrollment status. Manage provider reference retention and removal under the organisation's biometric-data policy.
-
-## Biometric boundary
-
-The browser camera is capture UX only. It never proves identity or liveness. `FACE_VERIFICATION_URL` receives `{ employeeId, photo }` and must return `{ verified: boolean, score?: number }`. Provider errors fail attendance rather than silently approving it. Raw evidence retention defaults to 90 days and is configurable through `EVIDENCE_RETENTION_DAYS`.
+Photos are stored privately only when attendance is submitted. There is no face registration or external biometric service. Evidence retention defaults to 90 days and is configurable through `EVIDENCE_RETENTION_DAYS`.
 
 ## Common errors
 
@@ -161,11 +150,10 @@ The browser camera is capture UX only. It never proves identity or liveness. `FA
 - `TOKEN_EXPIRED` / `INVALID_REFRESH_TOKEN` — refresh or require login.
 - `DEVICE_NOT_TRUSTED` / `ATTESTATION_NOT_CONFIGURED` — native integrity failure.
 - `STALE_CAPTURE` — take fresh GPS and camera evidence.
-- `VERIFICATION_REQUIRED` — complete both checks again for this capture.
 - `OUT_OF_RADIUS` — location uncertainty exceeds outlet radius.
 - `SHIFT_NOT_MATCHED` — server time is outside configured shift detection windows.
 - `CHECK_IN_REQUIRED`, `CHECK_IN_EXISTS`, `CHECK_OUT_EXISTS`, `CHECK_IN_EXPIRED` — attendance state conflict.
-- `FACE_NOT_ENROLLED`, `FACE_REJECTED`, `FACE_PROVIDER_NOT_CONFIGURED` — biometric failure.
+- `INVALID_EVIDENCE` — missing or invalid photo format or size.
 - `STORAGE_UNAVAILABLE` — private evidence storage unavailable.
 
 See `docs/openapi.yaml` for request and response schemas.

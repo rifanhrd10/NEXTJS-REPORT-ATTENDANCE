@@ -303,7 +303,6 @@ test("authentication, authorization, attendance, and evidence are isolated end t
     {
       birthDate: "10/10/1995",
       code: "9001",
-      faceEnrollment: "Terdaftar",
       fallbackShiftKey: "shift1",
       id: "employee-secure-a",
       name: "Karyawan A",
@@ -315,7 +314,6 @@ test("authentication, authorization, attendance, and evidence are isolated end t
     {
       birthDate: "11/11/1996",
       code: "9002",
-      faceEnrollment: "Terdaftar",
       fallbackShiftKey: "shift1",
       id: "employee-secure-b",
       name: "Karyawan B",
@@ -327,7 +325,6 @@ test("authentication, authorization, attendance, and evidence are isolated end t
     {
       birthDate: "12/12/1997",
       code: "9003",
-      faceEnrollment: "Terdaftar",
       fallbackShiftKey: "shift1",
       id: "employee-secure-c",
       name: "Karyawan C",
@@ -455,7 +452,7 @@ test("authentication, authorization, attendance, and evidence are isolated end t
   const firstBody = await json(firstSubmit);
   assert.equal(firstBody.replay, false);
   assert.equal(firstBody.record.type, "Masuk");
-  assert.equal(firstBody.record.biometricStatus, "pending");
+  assert.equal(firstBody.record.biometricStatus, "not-required");
 
     const replay = await request("/api/v1/mobile/attendance/submit", {
       body: firstPayload,

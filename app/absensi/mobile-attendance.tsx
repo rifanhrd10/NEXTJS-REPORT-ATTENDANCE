@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
-import type { MobileAttendanceHistory, verifyMobileAttendance } from "../api/_lib/mobile-service";
+import type { MobileAttendanceHistory } from "../api/_lib/mobile-service";
 import { UiIcon } from "../ui-icon";
 import { EmployeeOperations } from "../operations/employee-operations";
 import type { BaseShiftKey, Shift, ShiftKey } from "../operations/shifts";
@@ -15,7 +15,6 @@ type AttendanceMode = "Masuk" | "Pulang";
 
 type MobileEmployee = {
   code: string;
-  faceEnrollment: "Belum" | "Terdaftar";
   id: string;
   name: string;
   outletId: string;
@@ -43,7 +42,6 @@ type MobileProfile = {
 };
 
 type MobileRecord = {
-  biometricStatus: "pending" | "rejected" | "verified";
   id: string;
   lateMinutes: number;
   outletId: string;
@@ -82,7 +80,7 @@ type CapturedPhoto = Pick<SubmitPayload, "capturedAt" | "clientEventId" | "emplo
 type AttendanceReview =
   | { state: "checking" }
   | { state: "failed"; message: string }
-  | { state: "checked"; result: Awaited<ReturnType<typeof verifyMobileAttendance>>; payload: SubmitPayload };
+  | { state: "checked"; location: { outletName: string; distance: number }; payload: SubmitPayload };
 
 type OutboxItem = {
   createdAt: string;
@@ -272,12 +270,6 @@ function attendanceBlockReason(today: TodayState | null) {
   return null;
 }
 
-function biometricLabel(status: MobileRecord["biometricStatus"]) {
-  if (status === "verified") return "Terverifikasi";
-  if (status === "rejected") return "Gagal diverifikasi";
-  return "Sedang diverifikasi";
-}
-
 function locationErrorMessage(error: unknown) {
   if (error && typeof error === "object" && "code" in error) {
     if (error.code === 1) return "Akses lokasi ditolak. Izinkan lokasi dari pengaturan situs.";
@@ -366,11 +358,9 @@ export function MobileAttendance() {
   const mode = today?.phase === "sudah_masuk" ? "Pulang" : "Masuk";
   const showSubmit = step === "attendance" && canCapture && photo !== null;
   const checked = review?.state === "checked" ? review : null;
-  const expiresAt = checked?.result.expiresAt ? Date.parse(checked.result.expiresAt) : 0;
-  const expired = photo !== null && clock.getTime() >= Math.min(
-    Date.parse(photo.capturedAt) + OUTBOX_MAX_AGE_MS, expiresAt || Infinity,
-  );
-  const canSend = showSubmit && checked?.payload.type === mode && checked.result.face.verified && !expired;
+  const photoExpiresAt = photo ? Date.parse(photo.capturedAt) + OUTBOX_MAX_AGE_MS : 0;
+  const expired = photoExpiresAt > 0 && clock.getTime() >= photoExpiresAt;
+  const canSend = showSubmit && checked?.payload.type === mode && !expired;
   const currentHistoryMonth = step === "history" && profile ? dateInZone(clock, profile.homeOutlet.timezone).slice(0, 7) : "";
   const selectedHistoryMonth = historyMonth || currentHistoryMonth;
   const visibleHistory = selectedHistoryMonth === history?.month ? history : null;
@@ -623,13 +613,16 @@ export function MobileAttendance() {
     try {
       const { coords } = await getCurrentPosition();
       if (attempt !== cameraStartId.current) return;
-      const payload: SubmitPayload = { ...capture, accuracy: coords.accuracy, latitude: coords.latitude, longitude: coords.longitude };
-      const result = await mobileApiRequest<Awaited<ReturnType<typeof verifyMobileAttendance>>>("/api/v1/mobile/attendance/verify", {
-        body: JSON.stringify(payload),
+      const locationPayload = { capturedAt: capture.capturedAt, employeeId: capture.employeeId, type: capture.type,
+        accuracy: coords.accuracy, latitude: coords.latitude, longitude: coords.longitude };
+      const result = await mobileApiRequest<{ location: { outletName: string; distance: number } }>("/api/v1/mobile/attendance/verify", {
+        body: JSON.stringify(locationPayload),
         headers: { "Content-Type": "application/json" },
         method: "POST",
       });
-      if (attempt === cameraStartId.current) setReview({ state: "checked", result, payload });
+      if (attempt === cameraStartId.current) {
+        setReview({ state: "checked", location: result.location, payload: { ...capture, ...locationPayload } });
+      }
     } catch (failure) {
       if (attempt === cameraStartId.current) setReview({ state: "failed", message: locationErrorMessage(failure) });
     }
@@ -660,7 +653,7 @@ export function MobileAttendance() {
   }
 
   async function submitAttendance() {
-    if (!checked || !canSend || submitting || expiresAt <= Date.now()) return;
+    if (!checked || !canSend || submitting || photoExpiresAt <= Date.now()) return;
     const { payload } = checked;
     setSubmitting(true);
     setError("");
@@ -716,7 +709,7 @@ export function MobileAttendance() {
         recheckSchedule();
         return;
       }
-      if (submitError instanceof MobileApiError && ["STALE_CAPTURE", "VERIFICATION_REQUIRED", "OUT_OF_RADIUS"].includes(submitError.code)) {
+      if (submitError instanceof MobileApiError && ["STALE_CAPTURE", "OUT_OF_RADIUS"].includes(submitError.code)) {
         setReview({ state: "failed", message: submitError.message });
         return;
       }
@@ -831,7 +824,6 @@ export function MobileAttendance() {
             <dl className="mobile-success-summary">
               <div><dt>Jenis</dt><dd>{lastSuccess.type}</dd></div>
               <div><dt>Waktu</dt><dd>{clockLabel(lastSuccess.time, timezone)}</dd></div>
-              <div><dt>Verifikasi wajah</dt><dd>{biometricLabel(lastSuccess.biometricStatus)}</dd></div>
               <div><dt>Kehadiran</dt><dd>{lastSuccess.status}</dd></div>
             </dl>
             <button className="mobile-primary" onClick={() => navigate("home")} type="button">
@@ -951,25 +943,17 @@ export function MobileAttendance() {
                   <button className="primary-button" disabled={takingPhoto} onClick={takePhoto} type="button">{takingPhoto ? "Mengambil foto…" : "Ambil foto"}</button>
                 </div>}
                 {photo && <>
-                  <ul className="mobile-capture-checks" aria-label="Status verifikasi absensi" aria-live="polite">
-                    <li data-status={checked && !expired ? "valid" : review?.state === "failed" ? "invalid" : undefined}>
-                      <UiIcon name="location" size={18} />
-                      <div><strong>Lokasi</strong><p>{expired ? "Verifikasi kedaluwarsa." : checked
-                        ? `Dalam radius ${checked.result.location.outletName} · ${checked.result.location.distance} m`
-                        : review?.state === "failed" ? review.message : "Memeriksa lokasi…"}</p></div>
-                    </li>
-                    <li data-status={!expired && checked ? (checked.result.face.verified ? "valid" : "invalid") : undefined}>
-                      <UiIcon name="shield" size={18} />
-                      <div><strong>Wajah</strong><p>{expired ? "Ambil foto baru untuk verifikasi." : checked
-                        ? checked.result.face.verified ? "Wajah terverifikasi" : checked.result.face.message
-                        : review?.state === "failed" ? "Belum diperiksa" : "Menunggu hasil verifikasi…"}</p></div>
-                    </li>
-                  </ul>
+                  <div className="mobile-capture-check" data-status={checked && !expired ? "valid" : expired || review?.state === "failed" ? "invalid" : undefined} role="status">
+                    <UiIcon name="location" size={18} />
+                    <div><strong>Lokasi</strong><p>{expired ? "Foto kedaluwarsa. Ambil foto baru." : checked
+                      ? `Dalam radius ${checked.location.outletName} · ${checked.location.distance} m`
+                      : review?.state === "failed" ? review.message : "Memeriksa lokasi…"}</p></div>
+                  </div>
                   <div className="mobile-capture-tools">
                     <button className="secondary-button" disabled={submitting || cameraStarting} onClick={startCamera} type="button">Foto ulang</button>
-                    {!expired && (review?.state === "failed" || checked?.result.face.verified === false) &&
+                    {!expired && review?.state === "failed" &&
                       <button className="secondary-button" disabled={submitting} onClick={() => void verifyCapture(photo)} type="button">
-                        {review?.state === "failed" ? "Cek lokasi lagi" : "Verifikasi lagi"}
+                        Cek lokasi lagi
                       </button>}
                   </div>
                 </>}

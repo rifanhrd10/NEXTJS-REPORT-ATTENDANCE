@@ -1,4 +1,4 @@
-import { getD1, getEnvString, getEvidenceBucket, isProductionRuntime } from "../../../db/runtime";
+import { getD1, getEvidenceBucket } from "../../../db/runtime";
 import { apiJson, requestId } from "../_lib/http";
 
 export async function GET(request: Request) {
@@ -12,18 +12,12 @@ export async function GET(request: Request) {
     database = false;
   }
   const evidence = Boolean(await getEvidenceBucket());
-  const production = await isProductionRuntime();
-  const faceProvider = Boolean(
-    (await getEnvString("FACE_VERIFICATION_URL")) &&
-    (await getEnvString("FACE_VERIFICATION_API_KEY")),
-  );
-  const ok = database && evidence && (!production || faceProvider);
+  const ok = database && evidence;
   return apiJson(
     {
       components: {
         database,
         evidence,
-        faceVerification: production ? faceProvider : true,
       },
       ok,
       status: ok ? "healthy" : "degraded",

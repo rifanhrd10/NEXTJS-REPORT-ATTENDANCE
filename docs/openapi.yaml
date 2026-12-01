@@ -46,6 +46,13 @@ paths:
       responses:
         "200": { description: Admin session revoked }
   /api/admin/employees/face-enrollment:
+    get:
+      description: Checks that face enrollment and verification settings are present. Super Admin or HR Admin only. Does not contact the provider or return credentials.
+      responses:
+        "200": { description: Required settings are present }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
     post:
       description: Super Admin or HR Admin registers an active employee's face after confirming consent. Success requires confirmation for that employee from the configured provider.
       requestBody:

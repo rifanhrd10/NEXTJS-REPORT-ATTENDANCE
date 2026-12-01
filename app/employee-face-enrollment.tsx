@@ -3,6 +3,8 @@ import type { FormEvent } from "react";
 import { encodeAttendancePhoto } from "./absensi/attendance-photo";
 
 export function EmployeeFaceEnrollment({ onEnroll }: { onEnroll: (photo: string, consentConfirmed: boolean) => Promise<void> }) {
+  const [configuration, setConfiguration] = useState<"checking" | "ready" | { error: string }>("checking");
+  const [configurationAttempt, setConfigurationAttempt] = useState(0);
   const [consent, setConsent] = useState(false);
   const [camera, setCamera] = useState<"idle" | "opening" | "on" | "capturing">("idle");
   const [photo, setPhoto] = useState<string | null>(null);
@@ -19,6 +21,27 @@ export function EmployeeFaceEnrollment({ onEnroll }: { onEnroll: (photo: string,
     if (video.current) video.current.srcObject = null;
   }, []);
   useEffect(() => releaseCamera, [releaseCamera]);
+  useEffect(() => {
+    const controller = new AbortController();
+    async function checkConfiguration() {
+      try {
+        const response = await fetch("/api/admin/employees/face-enrollment", {
+          credentials: "same-origin", cache: "no-store", signal: controller.signal,
+        });
+        const result = await response.json();
+        if (controller.signal.aborted) return;
+        if (response.ok && result.ok === true) {
+          setConfiguration("ready");
+        } else {
+          setConfiguration({ error: typeof result.error === "string" ? result.error : "Konfigurasi pendaftaran wajah tidak dapat diperiksa." });
+        }
+      } catch {
+        if (!controller.signal.aborted) setConfiguration({ error: "Konfigurasi pendaftaran wajah tidak dapat diperiksa. Periksa koneksi lalu coba lagi." });
+      }
+    }
+    void checkConfiguration();
+    return () => controller.abort();
+  }, [configurationAttempt]);
 
   function changeConsent(checked: boolean) {
     setConsent(checked);
@@ -91,6 +114,22 @@ export function EmployeeFaceEnrollment({ onEnroll }: { onEnroll: (photo: string,
     } finally {
       setSaving(false);
     }
+  }
+
+  if (configuration !== "ready") {
+    return <div className="modal-form employee-face-form">
+      {configuration === "checking"
+        ? <p role="status">Memeriksa konfigurasi pendaftaran wajah…</p>
+        : <>
+          <p className="form-error" role="alert">{configuration.error}</p>
+          <div className="button-row">
+            <button className="secondary-button" type="button" onClick={() => {
+              setConfiguration("checking");
+              setConfigurationAttempt((attempt) => attempt + 1);
+            }}>Periksa lagi</button>
+          </div>
+        </>}
+    </div>;
   }
 
   return (

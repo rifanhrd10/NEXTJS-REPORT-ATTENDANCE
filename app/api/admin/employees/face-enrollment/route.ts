@@ -4,7 +4,18 @@ import { EvidenceStorageError, validateFaceEvidence } from "../../../../../db/ev
 import { requireAdmin } from "../../../_lib/admin-auth";
 import { ApiProblem, apiJson, handleApiError, readJsonBody, requestId, requireSameOrigin } from "../../../_lib/http";
 import { stringField } from "../../../_lib/validation";
-import { enrollEmployeeFace } from "../../../_lib/verification";
+import { enrollEmployeeFace, requireFaceEnrollmentConfiguration } from "../../../_lib/verification";
+
+export async function GET(request: Request) {
+  const id = requestId(request);
+  try {
+    await requireAdmin(request, ["Super Admin", "HR Admin"]);
+    await requireFaceEnrollmentConfiguration();
+    return apiJson({ ok: true }, { requestId: id });
+  } catch (error) {
+    return handleApiError(error, id);
+  }
+}
 
 export async function POST(request: Request) {
   const id = requestId(request);

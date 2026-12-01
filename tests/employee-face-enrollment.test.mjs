@@ -11,10 +11,15 @@ test("only authorized, consented provider enrollment can update employee face st
   const status = async () => (await api("/api/master", { cookie: adminCookie })).employees.find(({ id }) => id === employee.id).faceEnrollment;
   const photo = `data:image/jpeg;base64,/9j/${"A".repeat(40)}`;
   const body = { employeeId: employee.id, photo, consentConfirmed: true };
-  const enroll = (cookie, params, expected) => api("/api/admin/employees/face-enrollment", { cookie, body: params }, expected);
+  const path = "/api/admin/employees/face-enrollment";
+  const enroll = (cookie, params, expected) => api(path, { cookie, body: params }, expected);
+  const check = (cookie, expected) => api(path, { cookie }, expected);
 
   // This fixture's master data includes an obsolete caller-supplied Terdaftar value.
   assert.equal(await status(), "Belum");
+  await check(undefined, 401);
+  await check(managerCookie, 403);
+  assert.equal((await check(hrCookie, 503)).code, "FACE_ENROLLMENT_NOT_CONFIGURED");
   assert.equal((await enroll(undefined, body, 401)).code, "UNAUTHORIZED");
   assert.equal((await enroll(managerCookie, body, 403)).code, "FORBIDDEN");
   assert.equal((await enroll(hrCookie, { ...body, consentConfirmed: false }, 422)).code, "FACE_CONSENT_REQUIRED");
@@ -31,6 +36,7 @@ test("only authorized, consented provider enrollment can update employee face st
     assert.deepEqual(JSON.parse(init.body), { employeeId: employee.id, photo });
     return Response.json(confirmation);
   });
+  assert.deepEqual(await check(hrCookie, 200), { ok: true });
   assert.equal((await enroll(hrCookie, { ...body, photo: 'invalid-photo'.repeat(4) }, 422)).code, "INVALID_EVIDENCE");
   assert.equal(provider.mock.callCount(), 0);
   assert.equal((await enroll(hrCookie, body, 422)).code, "FACE_ENROLLMENT_REJECTED");

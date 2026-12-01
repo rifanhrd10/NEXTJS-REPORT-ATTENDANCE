@@ -123,12 +123,17 @@ export async function verifyFaceEvidence(input: {
   return { score, status: "rejected", summary: "Wajah tidak cocok atau liveness gagal." };
 }
 
-export async function enrollEmployeeFace(employeeId: string, photo: string) {
+export async function requireFaceEnrollmentConfiguration() {
   const url = await getEnvString("FACE_ENROLLMENT_URL");
   const apiKey = await getEnvString("FACE_VERIFICATION_API_KEY");
   if (!url || !apiKey || !(await getEnvString("FACE_VERIFICATION_URL"))) {
     throw new ApiProblem(503, "FACE_ENROLLMENT_NOT_CONFIGURED", "Layanan pendaftaran wajah belum dikonfigurasi. Hubungi pengelola aplikasi.");
   }
+  return { url, apiKey };
+}
+
+export async function enrollEmployeeFace(employeeId: string, photo: string) {
+  const { url, apiKey } = await requireFaceEnrollmentConfiguration();
   const result = await providerRequest(url, apiKey, { employeeId, photo });
   if (result.employeeId !== employeeId || typeof result.enrolled !== "boolean") {
     throw new ApiProblem(503, "VERIFICATION_INVALID_RESPONSE", "Layanan pendaftaran belum mengonfirmasi karyawan yang dipilih.");

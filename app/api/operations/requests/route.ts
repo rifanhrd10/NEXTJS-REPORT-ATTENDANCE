@@ -78,6 +78,8 @@ export async function GET(request: Request) {
     const range = defaults();
     const from = dateKeyField(url.searchParams.get("from") ?? range.from, "from");
     const to = dateKeyField(url.searchParams.get("to") ?? range.to, "to");
+    const requestedOutlet = url.searchParams.get("outletId");
+    const outletId = requestedOutlet === null ? undefined : stringField({ outletId: requestedOutlet }, "outletId", { min: 1, max: 128 });
     const statusValue = url.searchParams.get("status") || undefined;
     const status = statusValue
       ? enumField({ status: statusValue }, "status", STATUSES)
@@ -89,6 +91,7 @@ export async function GET(request: Request) {
       const own = outlets.filter((outlet) => outlet.id === admin.outletScope || outlet.name === admin.outletScope).map((outlet) => outlet.id);
       outletIds = [...new Set([...own, ...(await getDelegatedOutletIds(admin.id, accessDate))])];
     }
+    if (outletId) outletIds = !outletIds || outletIds.includes(outletId) ? [outletId] : [];
     const requests = await listWorkforceRequests({ from, outletIds, status: status as RequestStatus | undefined, to });
     const pendingCount = requests.filter((item) => item.status === "pending").length;
     return apiJson({ from, ok: true, pendingCount, requests, to }, { requestId: id });

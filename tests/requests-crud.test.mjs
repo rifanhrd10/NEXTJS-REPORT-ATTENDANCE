@@ -335,4 +335,15 @@ test("workforce requests cover supported CRUD, private evidence, grants, and app
     assert.equal((await adminRequests(h.managerCookies[0])).requests.some(item => item.id === sickCancelledId), false);
     assert.equal((await adminRequests(h.managerCookies[1])).requests.some(item => item.id === sickCancelledId), true);
   });
+
+  await t.test("payroll approval filter selects pending requests in one outlet without extending manager scope", async () => {
+    const workDate = dateFromToday(40);
+    const first = await createMobile(0, "permission", workDate, "Permission pending in the payroll outlet");
+    const second = await createMobile(2, "permission", workDate, "Permission pending in the other outlet");
+    const query = `/api/operations/requests?from=${workDate}&to=${workDate}&status=pending&outletId=`;
+    const inOutlet = (cookie, outletId) => h.api(`${query}${encodeURIComponent(outletId)}`, { cookie });
+    assert.deepEqual((await inOutlet(h.adminCookie, h.outlets[0].id)).requests.map(({ id }) => id), [first.request.id]);
+    assert.deepEqual((await inOutlet(h.adminCookie, h.outlets[1].id)).requests.map(({ id }) => id), [second.request.id]);
+    assert.deepEqual((await inOutlet(h.managerCookies[0], h.outlets[1].id)).requests, []);
+  });
 });

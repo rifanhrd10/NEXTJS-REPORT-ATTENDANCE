@@ -7,14 +7,15 @@ import { AdminOverview } from "./admin-overview";
 import { deductionRules, type AttendanceDeductionPolicy, type DeductionRates } from "./attendance-deductions";
 import { attendanceMonthBounds } from "./attendance-report-model";
 import { EmployeeSlipDetails, OvertimeDetails, PayrollCorrection, PayrollDialog, PayrollSlipList, PayrollTotal, PreviewResults, formatMoney, hours, overtimeStatus } from "./payroll-admin-details";
-import { formatDisplayDate, formatDisplayDateRange, isCalendarMonth, shiftCalendarMonth } from "./time";
+import { formatDisplayDate, formatDisplayDateRange, isCalendarMonth, shiftCalendarMonth, shiftDate } from "./time";
 import "./payroll-panel.css";
 
 type Employee = { employeeId: string; code: string; name: string; outletId: string; position: string; status: string };
 type Outlet = { id: string; name: string; status?: string };
 type Rate = { id: string; employeeId: string; monthlyBaseSalary: number; payrollOutletId: string; overtimeHourlyRate: number; effectiveFrom: string; effectiveTo: string | null; createdAt: string };
-type Overtime = Pick<OvertimeEntry, "id" | "employeeName" | "workDate" | "requestedStart" | "requestedEnd" | "reason" | "decisionReason" | "status" | "approvedMinutes" | "actualMinutes" | "payableMinutes">;
+type Overtime = Pick<OvertimeEntry, "id" | "employeeName" | "outletId" | "workDate" | "requestedStart" | "requestedEnd" | "reason" | "decisionReason" | "status" | "approvedMinutes" | "actualMinutes" | "payableMinutes">;
 type Period = Preview["period"];
+export type PayrollApprovalScope = Pick<Period, "id" | "outletId" | "outletName" | "dateFrom" | "dateTo">;
 type AdminData = { employees: Employee[]; outlets: Outlet[]; rates: Rate[]; overtime: Overtime[]; periods: Period[]; slips: Slip[]; deductionPolicies: AttendanceDeductionPolicy[]; canEditDeductions: boolean; preview?: Preview };
 type EmployeeData = { slips: Slip[]; overtime: Overtime[]; breaks: Array<{ id: string; workDate: string; startedAt: string; endedAt: string | null }>; openBreak: { id: string; workDate: string; startedAt: string } | null };
 
@@ -25,7 +26,7 @@ const payrollSections = [
   ["period", "Penggajian"], ["overtime", "Persetujuan lembur"], ["history", "Riwayat gaji"], ["settings", "Pengaturan gaji"],
 ] as const;
 type PayrollSection = typeof payrollSections[number][0];
-type ActiveDialog = { kind: "lock" } | { kind: "overtime"; id: string } | { kind: "slip" | "addition" | "correction"; employeeId: string };
+type ActiveDialog = { kind: "lock" } | { kind: "overtime"; id: string } | { kind: "slip" | "addition" | "correction" | "rate"; employeeId: string };
 
 function MonthPicker({ label, month, onChange, disabled }: { label: string; month: string; onChange: (month: string) => void; disabled?: boolean }) {
   const id = useId();
@@ -46,9 +47,15 @@ function periodSelection(outletId: string, dateFrom: string, dateTo: string) {
   const { from, to } = attendanceMonthBounds(month);
   return { outletId, month, custom: dateFrom !== from || dateTo !== to, dateFrom, dateTo };
 }
+
+class PayrollRequestError extends Error {
+  constructor(readonly payload: Record<string, unknown>) {
+    super(String(payload.error ?? "Permintaan gagal."));
+  }
+}
 async function json(response: Response) {
   const payload = await response.json() as Record<string, unknown>;
-  if (!response.ok) throw new Error(String(payload.error ?? "Permintaan gagal."));
+  if (!response.ok) throw new PayrollRequestError(payload);
   return payload;
 }
 
@@ -129,7 +136,54 @@ function DeductionPolicyCard({ outlets, policies, today, busy, onSave }: {
   </details>;
 }
 
-export function PayrollAdminPanel({ today, initialPeriodId = "" }: { today: string; initialPeriodId?: string }) {
+function EmployeeRateForm({ rate, hasOpenRate, today, busy, onSave, onCancel }: {
+  rate?: Rate; hasOpenRate: boolean; today: string; busy: boolean;
+  onSave: (fields: Record<string, unknown>) => Promise<void>; onCancel: () => void;
+}) {
+  const [form, setForm] = useState(() => {
+    const nextDate = rate ? shiftDate(rate.effectiveTo ?? rate.effectiveFrom, 1) : today;
+    return {
+      monthlyBaseSalary: rate ? String(rate.monthlyBaseSalary) : "1800000",
+      overtimeHourlyRate: rate ? String(rate.overtimeHourlyRate) : "",
+      effectiveFrom: nextDate > today ? nextDate : today,
+      effectiveTo: "",
+      replaceOpenRate: rate?.effectiveTo === null,
+    };
+  });
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    try {
+      await onSave({
+        monthlyBaseSalary: Number(form.monthlyBaseSalary), overtimeHourlyRate: Number(form.overtimeHourlyRate),
+        effectiveFrom: form.effectiveFrom, ...(form.effectiveTo ? { effectiveTo: form.effectiveTo } : {}),
+        ...(hasOpenRate && form.replaceOpenRate ? { replaceOpenRate: true } : {}),
+      });
+    } catch {}
+  }
+  return <form className="payroll-pane" onSubmit={submit}>
+    <div className="payroll-two">
+      <label>Gaji pokok bulanan (Rp)<input required type="number" min={1} max={1_000_000_000} step={1} value={form.monthlyBaseSalary} disabled={busy} onChange={(event) => setForm({ ...form, monthlyBaseSalary: event.target.value })}/></label>
+      <label>Tarif lembur per jam (Rp)<input required type="number" min={0} max={1_000_000_000} step={1} value={form.overtimeHourlyRate} disabled={busy} onChange={(event) => setForm({ ...form, overtimeHourlyRate: event.target.value })}/></label>
+    </div>
+    <label>Tarif baru mulai berlaku<input required type="date" value={form.effectiveFrom} disabled={busy} onChange={(event) => setForm({ ...form, effectiveFrom: event.target.value })}/></label>
+    {hasOpenRate && <label className="payroll-replace-rate">
+      <input type="checkbox" checked={form.replaceOpenRate} disabled={busy} onChange={(event) => setForm({ ...form, replaceOpenRate: event.target.checked })}/>
+      Akhiri tarif lama sehari sebelum tarif baru berlaku
+    </label>}
+    <details className="payroll-fold">
+      <summary>Tanggal berakhir (opsional)</summary>
+      <label>Tanggal terakhir tarif baru<input type="date" min={form.effectiveFrom} value={form.effectiveTo} disabled={busy} onChange={(event) => setForm({ ...form, effectiveTo: event.target.value })}/></label>
+    </details>
+    <div className="row-actions">
+      <button className="primary-button" disabled={busy}>Simpan tarif</button>
+      <button type="button" className="secondary-button" disabled={busy} onClick={onCancel}>Batal</button>
+    </div>
+  </form>;
+}
+
+export function PayrollAdminPanel({ today, initialPeriodId = "", onReviewWorkforce }: {
+  today: string; initialPeriodId?: string; onReviewWorkforce: (scope: PayrollApprovalScope) => void;
+}) {
   const currentMonth = today.slice(0, 7);
   const [section, setSection] = useState<PayrollSection>("period");
   const [periodForm, setPeriodForm] = useState(() => {
@@ -139,6 +193,8 @@ export function PayrollAdminPanel({ today, initialPeriodId = "" }: { today: stri
   const [historyMonth, setHistoryMonth] = useState(currentMonth);
   const [overtimeMonth, setOvertimeMonth] = useState(currentMonth);
   const [overtimeHistory, setOvertimeHistory] = useState(false);
+  const [overtimeReview, setOvertimeReview] = useState<PayrollApprovalScope | null>(null);
+  const [lockReview, setLockReview] = useState<{ overtime: boolean; workforce: boolean } | null>(null);
   const [draftId, setDraftId] = useState(initialPeriodId);
   const [historyId, setHistoryId] = useState("");
   const [dialog, setDialog] = useState<ActiveDialog | null>(null);
@@ -146,8 +202,10 @@ export function PayrollAdminPanel({ today, initialPeriodId = "" }: { today: stri
   const month = section === "overtime" ? overtimeMonth : section === "history" ? historyMonth : periodForm.month;
   const bounds = attendanceMonthBounds(month);
   const validPeriodRange = !periodForm.custom || periodForm.dateFrom <= periodForm.dateTo;
-  const range = section === "period" && periodForm.custom && validPeriodRange
-    ? { from: periodForm.dateFrom, to: periodForm.dateTo } : bounds;
+  const range = section === "overtime" && overtimeReview
+    ? { from: overtimeReview.dateFrom, to: overtimeReview.dateTo }
+    : section === "period" && periodForm.custom && validPeriodRange
+      ? { from: periodForm.dateFrom, to: periodForm.dateTo } : bounds;
   const selectedId = section === "period" ? draftId : section === "history" ? historyId : "";
   const query = `/api/operations/payroll?from=${range.from}&to=${range.to}${selectedId ? `&periodId=${encodeURIComponent(selectedId)}` : ""}`;
   const selection = `${section}:${query}`;
@@ -161,12 +219,16 @@ export function PayrollAdminPanel({ today, initialPeriodId = "" }: { today: stri
   const ready = loadedSelection === selection;
   const preview = ready && data.preview?.period.id === draftId ? data.preview : null;
   const loadSequence = useRef(0);
-  const [rateForm, setRateForm] = useState({ employeeId: "", monthlyBaseSalary: "1800000", overtimeHourlyRate: "", effectiveFrom: today, effectiveTo: "", replaceOpenRate: false });
+  const [rateSearch, setRateSearch] = useState("");
   const lockedPeriod = ready && section === "history" ? data.periods.find((period) => period.id === historyId && period.status === "locked") : undefined;
   const [monthlyEndForm, setMonthlyEndForm] = useState({ rateId: "", effectiveTo: today });
-  const changeSection = (next: PayrollSection) => { setSection(next); setError(""); };
+  const changeSection = (next: PayrollSection) => {
+    if (next !== "overtime") setOvertimeReview(null);
+    setSection(next);
+    setError("");
+  };
   const openDialog = (next: ActiveDialog) => { setError(""); setDialog(next); };
-  const closeDialog = () => { setDialog(null); setError(""); };
+  const closeDialog = () => { setDialog(null); setError(""); setLockReview(null); };
   function showDraft(period: Period) {
     setPeriodForm(periodSelection(period.outletId, period.dateFrom, period.dateTo));
     setDraftId(period.id);
@@ -206,14 +268,6 @@ export function PayrollAdminPanel({ today, initialPeriodId = "" }: { today: stri
     finally { setBusy(false); }
   }
   async function reloadSelection() { await load(); }
-  async function submitRate(event: FormEvent) {
-    event.preventDefault();
-    try {
-      await mutate({ action: "create-rate", employeeId: rateForm.employeeId, monthlyBaseSalary: Number(rateForm.monthlyBaseSalary), overtimeHourlyRate: Number(rateForm.overtimeHourlyRate), effectiveFrom: rateForm.effectiveFrom, ...(rateForm.effectiveTo ? { effectiveTo: rateForm.effectiveTo } : {}), ...(rateForm.replaceOpenRate ? { replaceOpenRate: true } : {}) });
-      setRateForm((value) => ({ ...value, monthlyBaseSalary: "1800000", overtimeHourlyRate: "", replaceOpenRate: false }));
-      await reloadSelection();
-    } catch {}
-  }
   async function endMonthlyRate(event: FormEvent) {
     event.preventDefault();
     try { await mutate({ action: "end-monthly-rate", rateId: monthlyEndForm.rateId, effectiveTo: monthlyEndForm.effectiveTo }); setMonthlyEndForm({ rateId: "", effectiveTo: today }); await reloadSelection(); } catch {}
@@ -246,12 +300,26 @@ export function PayrollAdminPanel({ today, initialPeriodId = "" }: { today: stri
     } catch {}
   }
   async function lockPeriod(period: Period) {
+    setLockReview(null);
     try {
       await mutate({ action: "lock", periodId: period.id });
       closeDialog();
       setDraftId("");
       showHistory(period);
-    } catch {}
+    } catch (reason) {
+      if (!(reason instanceof PayrollRequestError) || reason.payload.code !== "PAYROLL_PENDING_REQUESTS") return;
+      const details = reason.payload.details as { pendingOvertime?: number; pendingWorkforce?: number } | undefined;
+      setLockReview(details
+        ? { overtime: Number(details.pendingOvertime) > 0, workforce: Number(details.pendingWorkforce) > 0 }
+        : { overtime: true, workforce: true });
+    }
+  }
+  function reviewOvertime(period: Period) {
+    closeDialog();
+    setOvertimeMonth(period.dateFrom.slice(0, 7));
+    setOvertimeHistory(false);
+    setOvertimeReview(period);
+    changeSection("overtime");
   }
   async function saveAndReload(fields: Record<string, unknown>) {
     await mutate(fields);
@@ -271,13 +339,18 @@ export function PayrollAdminPanel({ today, initialPeriodId = "" }: { today: stri
     return rates;
   }, new Map<string, Rate>()), [data.rates, today]);
   const openMonthlyRates = useMemo(() => data.rates.filter((rate) => rate.effectiveTo == null), [data.rates]);
+  const rateTerm = rateSearch.trim().toLocaleLowerCase("id-ID");
+  const filteredEmployees = rateTerm ? activeEmployees.filter(({ name, code }) =>
+    name.toLocaleLowerCase("id-ID").includes(rateTerm) || code.toLocaleLowerCase("id-ID").includes(rateTerm)) : activeEmployees;
+  const rateEmployee = dialog?.kind === "rate" ? activeEmployees.find(({ employeeId }) => employeeId === dialog.employeeId) : undefined;
   const pending = busy || loading || !ready;
   const draftPeriods = ready && section === "period" ? data.periods.filter(({ id, status }) => status === "preview" && id !== draftId) : [];
   const lockedPeriods = ready && section === "history" ? data.periods.filter(({ status }) => status === "locked") : [];
-  const visibleOvertime = ready ? data.overtime.filter(({ status }) => overtimeHistory ? status !== "pending" : status === "pending") : [];
+  const visibleOvertime = ready ? data.overtime.filter(({ status, outletId }) =>
+    (!overtimeReview || outletId === overtimeReview.outletId) && (overtimeHistory ? status !== "pending" : status === "pending")) : [];
   const currentOvertime = dialog?.kind === "overtime" ? data.overtime.find(({ id }) => id === dialog.id) : undefined;
   const selectedSlips = section === "period" ? preview?.slips : lockedPeriod && data.slips.filter(({ periodId }) => periodId === lockedPeriod.id);
-  const selectedSlip = dialog && "employeeId" in dialog
+  const selectedSlip = dialog?.kind === "slip" || dialog?.kind === "addition" || dialog?.kind === "correction"
     ? selectedSlips?.find(({ employeeId }) => employeeId === dialog.employeeId) : undefined;
   function showSlip(employeeId: string, kind: "slip" | "addition") { openDialog({ kind, employeeId }); }
 
@@ -356,42 +429,38 @@ export function PayrollAdminPanel({ today, initialPeriodId = "" }: { today: stri
           <button type="button" aria-pressed={!overtimeHistory} onClick={() => setOvertimeHistory(false)}>Menunggu</button>
           <button type="button" aria-pressed={overtimeHistory} onClick={() => setOvertimeHistory(true)}>Riwayat</button>
         </div>
-        <MonthPicker label="Bulan lembur" month={overtimeMonth} onChange={(month) => { setOvertimeMonth(month); setError(""); }}/>
+        {!overtimeReview && <MonthPicker label="Bulan lembur" month={overtimeMonth} onChange={(month) => { setOvertimeMonth(month); setError(""); }}/>}
       </div>
+      {overtimeReview && <div className="payroll-line">
+        <div><strong>{overtimeReview.outletName}</strong><small>{formatDisplayDateRange(overtimeReview.dateFrom, overtimeReview.dateTo)}</small></div>
+        <div className="row-actions">
+          <button type="button" className="secondary-button" onClick={() => changeSection("period")}>Kembali ke penggajian</button>
+          <button type="button" className="secondary-button" onClick={() => setOvertimeReview(null)}>Lihat lembur per bulan</button>
+        </div>
+      </div>}
       {visibleOvertime.length > 0 && <div className="payroll-list">{visibleOvertime.map((item) => <div className="payroll-line" key={item.id}>
         <div><strong>{item.employeeName}</strong><small>{formatDisplayDate(item.workDate)} · {item.requestedStart}–{item.requestedEnd}</small></div>
         <span className={`payroll-chip ${item.status === "approved" ? "good" : item.status === "pending" ? "warning" : ""}`}>{overtimeStatus[item.status]}</span>
         <button type="button" className="secondary-button" onClick={() => openDialog({ kind: "overtime", id: item.id })}>{item.status === "pending" ? "Tinjau" : "Rincian"}</button>
       </div>)}</div>}
-      {ready && !visibleOvertime.length && <p className="empty-state">{overtimeHistory ? "Belum ada riwayat lembur bulan ini." : "Tidak ada pengajuan menunggu bulan ini."}</p>}
+      {ready && !visibleOvertime.length && <p className="empty-state">{overtimeReview
+        ? overtimeHistory ? "Belum ada riwayat lembur untuk outlet dan periode ini." : "Tidak ada lembur menunggu untuk outlet dan periode ini."
+        : overtimeHistory ? "Belum ada riwayat lembur bulan ini." : "Tidak ada pengajuan menunggu bulan ini."}</p>}
     </section>}
 
     {section === "settings" && data.canEditDeductions && <>
-      <div className="payroll-grid"><form className="payroll-card" onSubmit={submitRate}><h4>Gaji pokok dan tarif lembur</h4>
-        <label>Karyawan<select required value={activeEmployees.some(({ employeeId }) => employeeId === rateForm.employeeId) ? rateForm.employeeId : ""} onChange={(event) => setRateForm({ ...rateForm, employeeId: event.target.value })}><option value="">Pilih karyawan</option>{activeEmployees.map((employee) => <option key={employee.employeeId} value={employee.employeeId}>{employee.code} — {employee.name}</option>)}</select></label>
-        <div className="payroll-two">
-          <label>Gaji pokok bulanan (Rp)<input required min="1" step="1" type="number" value={rateForm.monthlyBaseSalary} onChange={(event) => setRateForm({ ...rateForm, monthlyBaseSalary: event.target.value })}/></label>
-          <label>Tarif lembur per jam (Rp)<input required min="0" type="number" value={rateForm.overtimeHourlyRate} onChange={(event) => setRateForm({ ...rateForm, overtimeHourlyRate: event.target.value })}/></label>
-        </div>
-        <label>Mulai berlaku<input required type="date" value={rateForm.effectiveFrom} onChange={(event) => setRateForm({ ...rateForm, effectiveFrom: event.target.value })}/></label>
-        <details className="payroll-fold">
-          <summary>Pengaturan tanggal lanjutan</summary>
-          <div className="payroll-pane">
-            <label>Akhir (opsional)<input type="date" value={rateForm.effectiveTo} onChange={(event) => setRateForm({ ...rateForm, effectiveTo: event.target.value })}/></label>
-            <label className="payroll-replace-rate"><input type="checkbox" checked={rateForm.replaceOpenRate} onChange={(event) => setRateForm({ ...rateForm, replaceOpenRate: event.target.checked })}/> Akhiri tarif lama saat tarif baru berlaku</label>
-          </div>
-        </details>
-        <button className="primary-button" disabled={busy}>Simpan tarif</button>
-      </form>
-        <section className="payroll-card" aria-label="Tarif karyawan">
+      <section className="payroll-card" aria-label="Tarif karyawan">
+        <div className="payroll-heading">
           <h4>Tarif karyawan</h4>
-          {activeEmployees.length > 0 ? <ul className="payroll-list">
-            {activeEmployees.map(({ employeeId, name }) => {
+          <label className="payroll-rate-search">Cari karyawan<input type="search" placeholder="Nama atau kode karyawan" value={rateSearch} onChange={(event) => setRateSearch(event.target.value)}/></label>
+        </div>
+        {filteredEmployees.length > 0 ? <ul className="payroll-list">
+            {filteredEmployees.map(({ employeeId, name, code }) => {
               const current = currentRate.get(employeeId);
               const rate = current ?? nextRate.get(employeeId);
               return <li className="payroll-rate" key={employeeId}>
                 <div className="payroll-rate-identity">
-                  <strong>{name}</strong>
+                  <div><strong>{name}</strong><small>{code}</small></div>
                   {!current && <span className="payroll-chip warning">{rate ? "Belum berlaku" : "Belum diatur"}</span>}
                 </div>
                 {rate && <>
@@ -404,11 +473,12 @@ export function PayrollAdminPanel({ today, initialPeriodId = "" }: { today: stri
                     <p>{rate.effectiveTo ? formatDisplayDateRange(rate.effectiveFrom, rate.effectiveTo) : `${formatDisplayDate(rate.effectiveFrom)} – seterusnya`}</p>
                   </details>
                 </>}
+                <div className="payroll-rate-action"><button type="button" className="secondary-button" disabled={pending}
+                  aria-label={`Atur tarif ${name} (${code})`} onClick={() => openDialog({ kind: "rate", employeeId })}>Atur tarif</button></div>
               </li>;
             })}
-          </ul> : !loading && <p className="empty-state">Belum ada karyawan aktif.</p>}
-        </section>
-      </div>
+        </ul> : !loading && <p className="empty-state">{activeEmployees.length ? "Karyawan tidak ditemukan." : "Belum ada karyawan aktif."}</p>}
+      </section>
       {openMonthlyRates.length > 0 && <details className="payroll-card payroll-fold">
         <summary>Akhiri tarif bulanan</summary>
         <form className="payroll-pane" onSubmit={endMonthlyRate}>
@@ -421,9 +491,23 @@ export function PayrollAdminPanel({ today, initialPeriodId = "" }: { today: stri
       </details>}
       <DeductionPolicyCard outlets={activeOutlets} policies={data.deductionPolicies} today={today} busy={busy} onSave={async (policy) => { await mutate({ action: "save-deduction-policy", ...policy }); await reloadSelection(); }}/>
     </>}
+    {rateEmployee && data.canEditDeductions && <PayrollDialog title="Atur tarif" busy={pending} error={error} onClose={closeDialog}
+      context={`${rateEmployee.name} · ${rateEmployee.code}`}>
+      <EmployeeRateForm key={rateEmployee.employeeId}
+        rate={currentRate.get(rateEmployee.employeeId) ?? nextRate.get(rateEmployee.employeeId)}
+        hasOpenRate={openMonthlyRates.some(({ employeeId }) => employeeId === rateEmployee.employeeId)}
+        today={today} busy={pending} onCancel={closeDialog} onSave={async (fields) => {
+          await saveAndReload({ ...fields, action: "create-rate", employeeId: rateEmployee.employeeId });
+          setDialog(null);
+        }}/>
+    </PayrollDialog>}
     {dialog?.kind === "lock" && preview && <PayrollDialog title="Kunci periode?" busy={pending} error={error} onClose={closeDialog}
       context={`${preview.period.outletName} · ${formatDisplayDateRange(preview.period.dateFrom, preview.period.dateTo)}`}>
       <p>Setelah dikunci, slip tidak bisa dihitung ulang. Jika ada koreksi, buka slip terkait di Riwayat gaji.</p>
+      {lockReview && <div className="row-actions">
+        {lockReview.overtime && <button type="button" className="secondary-button" disabled={pending} onClick={() => reviewOvertime(preview.period)}>Tinjau pengajuan lembur</button>}
+        {lockReview.workforce && <button type="button" className="secondary-button" disabled={pending} onClick={() => onReviewWorkforce(preview.period)}>Tinjau cuti dan pengajuan lain</button>}
+      </div>}
       <div className="row-actions">
         <button type="button" className="secondary-button" disabled={pending} onClick={closeDialog}>Batal</button>
         <button type="button" className="primary-button" disabled={pending} onClick={() => void lockPeriod(preview.period)}>Ya, kunci periode</button>

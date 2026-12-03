@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import type { AdminMasterData } from "../../db/attendance-store";
+import type { PayrollApprovalScope } from "./payroll-panel";
 import { outletShift, shiftKeys, shiftLabels, type ShiftKey } from "./shifts";
 import { formatDisplayDateRange, shiftDate, zonedInstant } from "./time";
 import { UiIcon } from "../ui-icon";
@@ -37,7 +38,9 @@ async function jsonRequest(url:string, init?:RequestInit, mobile=false) {
 function today() { return new Date().toISOString().slice(0,10); }
 function inDays(days:number) { const value=new Date(); value.setUTCDate(value.getUTCDate()+days); return value.toISOString().slice(0,10); }
 
-export function RequestsAdminPanel({ initialDate }: { initialDate: string }) {
+export function RequestsAdminPanel({ initialDate, payrollReview, onBackToPayroll }: {
+  initialDate: string; payrollReview?: PayrollApprovalScope; onBackToPayroll?: () => void;
+}) {
   const [requests,setRequests]=useState<RequestItem[]>([]);
   const [master,setMaster]=useState<Master>({employees:[],admins:[],outlets:[]});
   const [error,setError]=useState("");
@@ -60,9 +63,12 @@ export function RequestsAdminPanel({ initialDate }: { initialDate: string }) {
   const activeOutlets = master.outlets.filter(({status}) => status === "Aktif");
   const activeAdmins = master.admins.filter(({status}) => status === "Aktif");
   const grantEmployeeId = activeEmployees.some(({id}) => id === grant.employeeId) ? grant.employeeId : "";
+  const from = payrollReview?.dateFrom ?? inDays(-90 + rangeOffset);
+  const to = payrollReview?.dateTo ?? inDays(275 + rangeOffset);
+  const requestQuery = `/api/operations/requests?from=${from}&to=${to}${payrollReview ? `&outletId=${encodeURIComponent(payrollReview.outletId)}&status=pending` : ""}`;
 
   const load=useCallback(()=>Promise.all([
-    jsonRequest(`/api/operations/requests?from=${inDays(-90+rangeOffset)}&to=${inDays(275+rangeOffset)}`),
+    jsonRequest(requestQuery),
     jsonRequest("/api/master"),
     jsonRequest("/api/operations/requests/delegations"),
   ]).then(([requestData,masterData,delegationData])=>{
@@ -70,7 +76,7 @@ export function RequestsAdminPanel({ initialDate }: { initialDate: string }) {
     setMaster({employees:(masterData.employees as Master["employees"])??[],admins:(masterData.admins as Master["admins"])??[],outlets:(masterData.outlets as Master["outlets"])??[]});
     setDelegations((delegationData.delegations as Delegation[])??[]);
     setError("");
-  }).catch((value)=>setError(value instanceof Error?value.message:"Gagal memuat permohonan.")).finally(()=>setLoading(false)),[rangeOffset]);
+  }).catch((value)=>setError(value instanceof Error?value.message:"Gagal memuat permohonan.")).finally(()=>setLoading(false)),[requestQuery]);
   useEffect(()=>{ void load(); },[load]);
 
   async function mutate(body:Record<string,unknown>,success="Perubahan tersimpan.") {
@@ -133,7 +139,9 @@ export function RequestsAdminPanel({ initialDate }: { initialDate: string }) {
   const pending=requests.filter(item=>item.status==="pending");
   const pendingWithAttachment=pending.filter(item=>item.hasAttachment);
   return <section className="requests-panel" aria-label="Permohonan karyawan">
-    <AdminOverview title="Permohonan karyawan">
+    <AdminOverview title="Permohonan karyawan" actions={onBackToPayroll && (
+      <button type="button" className="secondary-button" onClick={onBackToPayroll}>Kembali ke penggajian</button>
+    )}>
       <div className="workflow-switch" role="group" aria-label="Bagian pengelolaan permohonan">
         <button type="button" aria-pressed={workflow==="approvals"} onClick={()=>setWorkflow("approvals")}>Persetujuan</button>
         <button type="button" aria-pressed={workflow==="balances"} onClick={()=>setWorkflow("balances")}>Saldo</button>
@@ -141,16 +149,20 @@ export function RequestsAdminPanel({ initialDate }: { initialDate: string }) {
       </div>
       {error?<p className="requests-panel__error" role="alert">{error}</p>:null}{message?<p className="requests-panel__success" role="status">{message}</p>:null}
       {workflow==="approvals" && <>
-        <div className="report-period" role="group" aria-label="Periode permohonan">
-          <button className="period-step" aria-label="Periode sebelumnya" onClick={()=>setRangeOffset(value=>value-365)} type="button">‹</button>
-          <div aria-live="polite"><span>Periode permohonan</span><strong>{formatDisplayDateRange(inDays(-90+rangeOffset), inDays(275+rangeOffset))}</strong></div>
-          <button className="period-step" aria-label="Periode berikutnya" onClick={()=>setRangeOffset(value=>value+365)} type="button">›</button>
-        </div>
-        <div className="admin-summary-grid">
-          <AdminMetric label="Menunggu" value={pending.length} icon="clock" tone="warn" />
-          <AdminMetric label="Disetujui" value={requests.filter(item=>item.status==="approved").length} icon="check" tone="good" />
-          <AdminMetric label="Total" value={requests.length} icon="file" />
-        </div>
+        {payrollReview ? <div className="report-period" aria-label="Periode payroll">
+          <div><span>Pengajuan menunggu · {payrollReview.outletName}</span><strong>{formatDisplayDateRange(from, to)}</strong></div>
+        </div> : <>
+          <div className="report-period" role="group" aria-label="Periode permohonan">
+            <button className="period-step" aria-label="Periode sebelumnya" onClick={()=>setRangeOffset(value=>value-365)} type="button">‹</button>
+            <div aria-live="polite"><span>Periode permohonan</span><strong>{formatDisplayDateRange(from, to)}</strong></div>
+            <button className="period-step" aria-label="Periode berikutnya" onClick={()=>setRangeOffset(value=>value+365)} type="button">›</button>
+          </div>
+          <div className="admin-summary-grid">
+            <AdminMetric label="Menunggu" value={pending.length} icon="clock" tone="warn" />
+            <AdminMetric label="Disetujui" value={requests.filter(item=>item.status==="approved").length} icon="check" tone="good" />
+            <AdminMetric label="Total" value={requests.length} icon="file" />
+          </div>
+        </>}
       </>}
     </AdminOverview>
     {workflow==="approvals"?<>

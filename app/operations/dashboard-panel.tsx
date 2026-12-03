@@ -4,11 +4,12 @@ import { useEffect, useState } from "react";
 import { UiIcon } from "../ui-icon";
 import { AdminMetric, AdminOverview, AdminRefreshButton } from "./admin-overview";
 import type { DashboardData } from "./dashboard-data";
+import type { PayrollApprovalScope } from "./payroll-panel";
 import "./dashboard-panel.css";
 
 export type DashboardDestination =
   | { tab: "kalender"; outletId?: string; date?: string; alerts?: "incomplete" | "attention"; outletDates?: Record<string, string> }
-  | { tab: "pengajuan" }
+  | { tab: "pengajuan"; payrollReview?: PayrollApprovalScope }
   | { tab: "payroll"; periodId?: string }
   | { tab: "laporan" };
 

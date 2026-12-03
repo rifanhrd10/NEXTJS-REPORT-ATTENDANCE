@@ -12,7 +12,6 @@
 .payroll-metrics strong { color: var(--foreground); font-size: 26px; line-height: 1.1; font-variant-numeric: tabular-nums; }
 .payroll-metrics strong b { color: var(--muted); font-size: 13px; font-weight: 500; }
 .payroll-metrics .payroll-metric-text { overflow-wrap: anywhere; font-size: var(--ui-label-size); line-height: 1.55; }
-.payroll-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; min-width: 0; }
 .payroll-card { display: grid; align-content: start; gap: 16px; min-width: 0; padding: var(--ui-card-padding); border: 1px solid var(--line); border-radius: var(--ui-card-radius); background: #fff; }
 .payroll-period-create { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; align-items: end; }
 .payroll-period-create > button { min-width: 9rem; }
@@ -27,7 +26,7 @@
 .payroll-panel :is(input, select, textarea) { width: 100%; min-width: 0; min-height: var(--ui-control-height); padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: #fff; color: var(--foreground); font: inherit; font-size: var(--ui-field-size); }
 .payroll-panel textarea { min-height: 82px; resize: vertical; }
 .payroll-panel :is(input, select, textarea):focus-visible { outline: 3px solid color-mix(in srgb, var(--primary) 18%, transparent); border-color: var(--primary); }
-.payroll-card .payroll-replace-rate { display: flex; align-items: flex-start; column-gap: 8px; }
+.payroll-panel label.payroll-replace-rate { display: flex; align-items: flex-start; column-gap: 8px; }
 .payroll-replace-rate input[type="checkbox"] { width: 16px; min-height: 16px; flex: 0 0 16px; margin: 2px 0 0; }
 .payroll-two, .payroll-three { display: grid; gap: 12px; min-width: 0; }
 .payroll-two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -47,14 +46,21 @@
 .payroll-issue p { margin: 4px 0 0; }
 .payroll-list, .payroll-pane { display: grid; gap: 10px; min-width: 0; }
 ul.payroll-list { list-style: none; padding: 0; margin: 0; }
-.payroll-rate { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr); align-items: start; gap: 8px 14px; padding: 12px; border: 1px solid var(--line); border-radius: 8px; min-width: 0; overflow-wrap: anywhere; }
+.payroll-rate { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr) auto; align-items: start; gap: 8px 14px; padding: 12px; border: 1px solid var(--line); border-radius: 8px; min-width: 0; overflow-wrap: anywhere; }
 .payroll-rate-identity { display: grid; justify-items: start; gap: 6px; }
+.payroll-rate-identity small { display: block; color: var(--muted); font-size: var(--ui-label-size); }
+.payroll-rate-search { width: min(100%, 19rem); }
+.payroll-rate-action { grid-column: 3; grid-row: 1; align-self: center; }
 .payroll-rate-amounts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 0; }
 .payroll-rate-amounts dt, .payroll-rate-dates p { color: var(--muted); font-size: var(--ui-label-size); }
 .payroll-rate-amounts dd { margin: 3px 0 0; font-weight: 650; font-variant-numeric: tabular-nums; }
 .payroll-rate-dates { grid-column: 1 / -1; font-size: var(--ui-label-size); }
 .payroll-rate-dates p { margin: 0; }
-@media (max-width: 620px) { .payroll-rate { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 620px) {
+  .payroll-rate { grid-template-columns: minmax(0, 1fr); }
+  .payroll-rate-action { grid-column: auto; grid-row: auto; }
+  .payroll-rate-search, .payroll-rate-action button { width: 100%; }
+}
 .payroll-line { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 14px; padding: 12px; border: 1px solid var(--line); border-radius: 8px; min-width: 0; }
 .payroll-line > div:first-child { flex: 1 1 12rem; min-width: 0; overflow-wrap: anywhere; }
 .payroll-line small { display: block; margin-top: 3px; color: var(--muted); font-size: var(--ui-label-size); }
@@ -93,7 +99,7 @@ ul.payroll-list { list-style: none; padding: 0; margin: 0; }
 .payroll-slip-card dd { margin: 5px 0 0; overflow-wrap: anywhere; font-size: var(--ui-text-size); font-weight: 600; font-variant-numeric: tabular-nums; }
 .payroll-slip-card details { padding-top: 10px; border-top: 1px solid var(--line); }
 .payroll-slip-card summary { cursor: pointer; color: var(--primary-dark); font-size: var(--ui-label-size); font-weight: 600; }
-@media (max-width: 860px) { .payroll-grid, .payroll-period-create { grid-template-columns: 1fr; } .payroll-period-create > button { width: 100%; } }
+@media (max-width: 860px) { .payroll-period-create { grid-template-columns: 1fr; } .payroll-period-create > button { width: 100%; } }
 @media (max-width: 620px) {
   .payroll-heading, .payroll-mobile-row { align-items: stretch; flex-direction: column; }
   .payroll-heading .row-actions { display: grid; grid-template-columns: 1fr; }

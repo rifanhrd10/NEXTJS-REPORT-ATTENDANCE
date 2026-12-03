@@ -696,6 +696,7 @@ export function AttendanceApp({
 
   const visibleTab =
     currentAdmin && adminCanOpenTab(currentAdmin, activeTab) ? activeTab : "kalender";
+  const payrollReview = dashboardDestination?.tab === "pengajuan" ? dashboardDestination.payrollReview : undefined;
 
   useEffect(() => {
     if (!isLoggedIn) return;
@@ -1440,9 +1441,12 @@ export function AttendanceApp({
           initialOutletDates={dashboardDestination?.tab === "kalender" ? dashboardDestination.outletDates : undefined}
         /> : null}
         {visibleTab === "roster" ? <RosterAdminPanel today={initialDates.utc} /> : null}
-        {visibleTab === "pengajuan" ? <RequestsAdminPanel initialDate={initialDates.utc} /> : null}
+        {visibleTab === "pengajuan" ? <RequestsAdminPanel initialDate={initialDates.utc} payrollReview={payrollReview}
+          onBackToPayroll={payrollReview ? () => handleAdminTabChange("payroll", { tab: "payroll", periodId: payrollReview.id }) : undefined}
+        /> : null}
         {visibleTab === "payroll" ? <PayrollAdminPanel today={initialDates.jakarta}
           initialPeriodId={dashboardDestination?.tab === "payroll" ? dashboardDestination.periodId : undefined}
+          onReviewWorkforce={(scope) => handleAdminTabChange("pengajuan", { tab: "pengajuan", payrollReview: scope })}
         /> : null}
 
         {visibleTab === "laporan" ? (

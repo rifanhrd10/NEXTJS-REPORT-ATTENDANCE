@@ -245,6 +245,8 @@ paths:
         "409": { $ref: "#/components/responses/Error" }
   /api/operations/requests:
     get:
+      parameters:
+        - { name: outletId, in: query, schema: { type: string }, description: Restrict results to one outlet within the admin's existing scope }
       responses:
         "200": { description: Scoped workforce requests and pending count }
     post:

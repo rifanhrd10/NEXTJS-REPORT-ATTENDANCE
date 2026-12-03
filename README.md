@@ -38,7 +38,7 @@ No default password or signing secret exists. Create each employee PIN through t
 - Admin and employee app text uses 14–15 px for labels and content at the default browser text size. Form fields use 16 px on narrow or touch screens.
 - Admin tables and employee attendance history share the same header and row styles. Numeric columns align right; wide tables scroll inside a labeled, keyboard-focusable region instead of widening the page.
 - Calculation rules, tariff guidance, and attendance requirements are available in expandable help. Validation errors, unsent attendance status, and warnings about pay or irreversible actions remain visible.
-- `/absensi` is the phone-first employee portal, with fixed bottom navigation for home, attendance, history, and self-service. Camera and location requirements remain unchanged.
+- `/absensi` is the phone-first employee portal. Home, attendance, history, and self-service scroll above a solid bottom menu that stays visible without covering content. When a photo is captured, the attendance action sits above the menu. Camera and location requirements remain unchanged.
 - `public/sora-logo.png` and `public/sora-mark.png` are cropped transparent derivatives of the supplied SORA Software logo. The same cloud mark supplies the browser favicon, Apple touch icon, and 192/512px PWA icons.
 - Browser titles and the installable application name use SORA Attendance. The `sora-attendance-pwa-v2` service-worker cache replaces the previous branding assets; cached attendance requests and authentication contracts are unchanged.
 - Visual changes do not populate business data. Calendar totals reflect real assignments and attendance; a period without assigned rosters remains empty.

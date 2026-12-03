@@ -23,15 +23,13 @@
   --mobile-card-padding: var(--ui-card-padding, 20px);
   --mobile-section-gap: var(--ui-section-gap, 20px);
   --mobile-control-height: var(--ui-control-height, 40px);
-  --mobile-nav-height: 76px;
-  --mobile-submit-bar-height: 66px;
-  --mobile-nav-bottom: 24px;
+  --mobile-frame-inset: 24px;
   min-height: 100vh;
   min-height: 100dvh;
   display: grid;
   align-items: start;
   justify-items: center;
-  padding: 24px 12px;
+  padding: var(--mobile-frame-inset) 12px;
   overflow-x: clip;
   background: #e9edf3;
   color: var(--mobile-ink);
@@ -71,7 +69,7 @@
   isolation: isolate;
   width: min(100%, 440px);
   height: auto;
-  min-height: calc(100dvh - 48px);
+  min-height: calc(100dvh - 2 * var(--mobile-frame-inset));
   display: flex;
   flex-direction: column;
   overflow: visible;
@@ -79,6 +77,12 @@
   border-radius: 28px;
   background: var(--mobile-canvas);
   box-shadow: 0 26px 70px rgba(16, 40, 79, 0.16);
+}
+
+.phone-frame--app {
+  height: calc(100vh - 2 * var(--mobile-frame-inset));
+  height: calc(100dvh - 2 * var(--mobile-frame-inset));
+  overflow: hidden;
 }
 
 .mobile-login-screen,
@@ -213,11 +217,9 @@
 
 .mobile-home-screen {
   gap: var(--mobile-section-gap);
-  padding: 18px 18px calc(var(--mobile-nav-height) + var(--mobile-nav-bottom) + 16px + env(safe-area-inset-bottom));
-}
-
-.mobile-home-screen--capture-ready {
-  padding-bottom: calc(var(--mobile-nav-height) + var(--mobile-nav-bottom) + var(--mobile-submit-bar-height) + 16px + env(safe-area-inset-bottom));
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  padding: 18px;
 }
 
 .mobile-app-header {
@@ -707,12 +709,9 @@
 .mobile-submit-bar {
   display: grid;
   align-items: center;
-  min-height: var(--mobile-submit-bar-height);
+  min-height: 66px;
   padding: 8px var(--mobile-card-padding);
   background: var(--mobile-panel);
-  border: 1px solid var(--mobile-line);
-  border-bottom: 0;
-  border-radius: var(--mobile-card-radius) var(--mobile-card-radius) 0 0;
 }
 
 .mobile-submit {
@@ -864,68 +863,64 @@
 }
 
 .mobile-bottom-dock {
-  position: fixed;
-  z-index: 20;
-  bottom: var(--mobile-nav-bottom);
-  left: 50%;
-  width: min(calc(100% - 24px), 440px);
-  transform: translateX(-50%);
+  flex: 0 0 auto;
+  background: var(--mobile-panel);
 }
 
 .mobile-footer-nav {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   align-items: center;
-  gap: 3px;
-  min-height: calc(var(--mobile-nav-height) + env(safe-area-inset-bottom));
-  border: 0;
+  gap: 4px;
   border-top: 1px solid var(--mobile-line);
-  border-radius: 0 0 27px 27px;
-  background: rgba(255, 255, 255, 0.97);
-  padding: 7px 10px calc(8px + env(safe-area-inset-bottom));
-  box-shadow: 0 -8px 24px rgba(16, 40, 79, 0.07);
+  padding: 6px 10px calc(6px + env(safe-area-inset-bottom));
 }
 
 .mobile-footer-nav button {
   min-width: 0;
-  min-height: 54px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
+  min-height: 56px;
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 3px;
   border: 0;
-  border-radius: 11px;
+  border-radius: 10px;
   background: transparent;
-  padding: 5px 2px;
-  color: #7b8797;
-  font-size: var(--ui-label-size);
-  font-weight: 700;
-  line-height: 1;
+  padding: 4px 2px;
+  color: #52627a;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  line-height: 1.2;
   cursor: pointer;
 }
 
-.mobile-footer-nav button svg {
-  flex: 0 0 auto;
+.mobile-footer-icon {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 29px;
+  border-radius: 999px;
 }
 
-.mobile-footer-nav button span {
-  display: block;
-  overflow: hidden;
-  max-width: 100%;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.mobile-footer-nav button.active {
-  background: var(--mobile-primary-soft);
+.mobile-footer-nav button[aria-current="page"] {
   color: var(--mobile-primary-dark);
+  font-weight: 700;
+}
+
+.mobile-footer-nav button[aria-current="page"] .mobile-footer-icon {
+  background: var(--mobile-primary-soft);
+}
+
+@media (hover: hover) {
+  .mobile-footer-nav button:hover {
+    background: var(--mobile-canvas);
+  }
 }
 
 
 @media (max-width: 480px) {
   .mobile-attendance-page {
-    --mobile-nav-bottom: 0px;
+    --mobile-frame-inset: 0px;
     display: block;
     padding: 0;
     background: var(--mobile-canvas);
@@ -945,10 +940,8 @@
     border-radius: 0;
   }
 
-  .mobile-bottom-dock { width: 100%; }
-
-  .mobile-footer-nav {
-    border-radius: 0;
+  .mobile-home-screen {
+    padding-top: max(18px, env(safe-area-inset-top));
   }
 }
 

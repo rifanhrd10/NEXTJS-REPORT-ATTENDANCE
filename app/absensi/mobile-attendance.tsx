@@ -313,12 +313,11 @@ function FooterNavigation({
       {items.map((item) => (
         <button
           aria-current={active === item.step ? "page" : undefined}
-          className={active === item.step ? "active" : ""}
           key={item.step}
           onClick={() => onNavigate(item.step)}
           type="button"
         >
-          <UiIcon name={item.icon} size={20} />
+          <span className="mobile-footer-icon"><UiIcon name={item.icon} size={20} /></span>
           <span>{item.label}</span>
         </button>
       ))}
@@ -838,8 +837,8 @@ export function MobileAttendance() {
 
   return (
     <main className="mobile-attendance-page">
-      <section className="phone-frame">
-        <div className={`mobile-home-screen${showSubmit ? " mobile-home-screen--capture-ready" : ""}`}>
+      <section className="phone-frame phone-frame--app">
+        <div className="mobile-home-screen" key={step}>
           {step !== "attendance" && step !== "history" && <header className="mobile-app-header">
             <div className="mobile-header-identity">
               {/* eslint-disable-next-line @next/next/no-img-element */}

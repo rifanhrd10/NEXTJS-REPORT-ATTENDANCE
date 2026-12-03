@@ -632,7 +632,7 @@ button.admin-metric:hover { border-color: #b1c6eb; background: var(--primary-sof
   padding: 7px 10px;
 }
 
-.mini-button.danger {
+.mini-button.danger, .secondary-button.danger {
   color: var(--danger);
 }
 

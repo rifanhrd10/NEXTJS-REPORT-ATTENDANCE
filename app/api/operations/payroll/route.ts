@@ -3,6 +3,7 @@ import { listAdminMasterData } from "../../../../db/attendance-store";
 import {
   addPayrollAdjustment,
   changePayrollAddition,
+  changeScheduledPayrollRate,
   createPayrollPreview,
   createPayrollRate,
   getOvertimeEntryById,
@@ -50,6 +51,15 @@ function deductionInteger(body: Record<string, unknown>, key: string, min: numbe
   return value;
 }
 
+function rateTerms(body: Record<string, unknown>) {
+  return {
+    monthlyBaseSalary: numberField(body, "monthlyBaseSalary", { min: 1, max: 1_000_000_000 }),
+    overtimeHourlyRate: numberField(body, "overtimeHourlyRate", { min: 0, max: 1_000_000_000 }),
+    effectiveFrom: dateKeyField(stringField(body, "effectiveFrom"), "effectiveFrom"),
+    effectiveTo: body.effectiveTo ? dateKeyField(stringField(body, "effectiveTo"), "effectiveTo") : null,
+  };
+}
+
 export async function GET(request: Request) {
   const id = requestId(request);
   try {
@@ -85,7 +95,7 @@ export async function POST(request: Request) {
     requireSameOrigin(request);
     const admin = await requireAdmin(request, ["Super Admin", "HR Admin", "Outlet Manager"]);
     const body = await readJsonBody(request, 64 * 1024);
-    const action = enumField(body, "action", ["create-rate", "end-monthly-rate", "create-preview", "refresh-preview", "lock", "decide-overtime", "add-adjustment", "save-deduction-policy", "add-earning", "edit-earning", "delete-earning"] as const);
+    const action = enumField(body, "action", ["create-rate", "edit-scheduled-rate", "cancel-scheduled-rate", "end-monthly-rate", "create-preview", "refresh-preview", "lock", "decide-overtime", "add-adjustment", "save-deduction-policy", "add-earning", "edit-earning", "delete-earning"] as const);
     if (action === "add-earning" || action === "edit-earning" || action === "delete-earning") {
       if (admin.role === "Outlet Manager") throw new ApiProblem(403, "FORBIDDEN", "Manager outlet tidak dapat mengubah tambahan gaji.");
       const context = { periodId: stringField(body, "periodId", { min: 1, max: 128 }), actor: { id: admin.id, type: "admin" as const, role: admin.role }, requestId: id };
@@ -112,17 +122,23 @@ export async function POST(request: Request) {
       await saveAttendanceDeductionPolicy({ outletId, effectiveFrom, basisPoints }, { id: admin.id, type: "admin", role: admin.role }, id);
       return apiJson({ ok: true }, { requestId: id });
     }
+    if (action === "edit-scheduled-rate" || action === "cancel-scheduled-rate") {
+      if (admin.role === "Outlet Manager") throw new ApiProblem(403, "FORBIDDEN", "Manager outlet tidak dapat mengatur tarif payroll.");
+      const rateId = await changeScheduledPayrollRate({
+        rateId: stringField(body, "rateId", { min: 1, max: 128 }),
+        terms: action === "edit-scheduled-rate" ? rateTerms(body) : undefined,
+        actor: { id: admin.id, type: "admin", role: admin.role }, requestId: id,
+      });
+      return apiJson({ ok: true, ...(rateId ? { rateId } : {}) }, { requestId: id });
+    }
     if (action === "create-rate") {
       if (admin.role === "Outlet Manager") throw new ApiProblem(403, "FORBIDDEN", "Manager outlet tidak dapat mengatur tarif payroll.");
       const employeeId = stringField(body, "employeeId", { min: 1, max: 128 });
       await requireEmployeeScope(admin, employeeId);
       const rateId = await createPayrollRate({
         employeeId,
-        monthlyBaseSalary: numberField(body, "monthlyBaseSalary", { min: 1, max: 1_000_000_000 }),
+        ...rateTerms(body),
         replaceOpenRate: booleanField(body, "replaceOpenRate", { optional: true }),
-        overtimeHourlyRate: numberField(body, "overtimeHourlyRate", { min: 0, max: 1_000_000_000 }),
-        effectiveFrom: dateKeyField(stringField(body, "effectiveFrom"), "effectiveFrom"),
-        effectiveTo: body.effectiveTo ? dateKeyField(stringField(body, "effectiveTo"), "effectiveTo") : null,
         actorAdminId: admin.id, requestId: id,
       });
       return apiJson({ ok: true, rateId }, { requestId: id, status: 201 });

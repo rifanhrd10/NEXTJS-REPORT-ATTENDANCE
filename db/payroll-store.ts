@@ -1,5 +1,5 @@
 import { ApiProblem } from "../app/api/_lib/http";
-import { dateInZone, shiftDate, shiftInterval } from "../app/operations/time";
+import { dateInZone, shiftDate, shiftInterval, zonedInstant } from "../app/operations/time";
 import { deductionAmount, deductionRules, type AttendanceDeductionPolicy, type DeductionKey, type DeductionRates } from "../app/operations/attendance-deductions";
 import { listAttendanceRecords, listAdminMasterData, type ApiAttendanceRecord } from "./attendance-store";
 import { appendAuditLog, type AuditActor } from "./audit-store";
@@ -407,12 +407,9 @@ export async function listPayrollRates(employeeIds?: string[]) {
   return results.map(mapRate);
 }
 
-export async function createPayrollRate(input: {
-  employeeId: string; monthlyBaseSalary: number; replaceOpenRate?: boolean;
-  overtimeHourlyRate: number; effectiveFrom: string; effectiveTo?: string | null;
-  actorAdminId: string; requestId: string;
-}) {
-  await ensurePayrollSchema();
+type RateTerms = { monthlyBaseSalary: number; overtimeHourlyRate: number; effectiveFrom: string; effectiveTo?: string | null };
+
+function validateRateTerms(input: RateTerms) {
   if (!Number.isSafeInteger(input.monthlyBaseSalary) || input.monthlyBaseSalary <= 0 ||
       !Number.isSafeInteger(input.overtimeHourlyRate) || input.overtimeHourlyRate < 0) {
     throw new ApiProblem(422, "INVALID_RATE", "Gapok bulanan harus bilangan bulat positif dan tarif lembur tidak boleh negatif.");
@@ -421,6 +418,13 @@ export async function createPayrollRate(input: {
       (input.effectiveTo != null && (!DATE_PATTERN.test(input.effectiveTo) || input.effectiveTo < input.effectiveFrom))) {
     throw new ApiProblem(422, "INVALID_PERIOD", "Tanggal tarif tidak valid atau tanggal akhir mendahului tanggal mulai.");
   }
+}
+
+export async function createPayrollRate(input: RateTerms & {
+  employeeId: string; replaceOpenRate?: boolean; actorAdminId: string; requestId: string;
+}) {
+  await ensurePayrollSchema();
+  validateRateTerms(input);
   const db = await getD1();
   const id = crypto.randomUUID();
   const statements: D1PreparedStatementLike[] = [];
@@ -445,6 +449,66 @@ export async function createPayrollRate(input: {
   }
   await appendAuditLog({ action: "payroll.rate.create", actor: { id: input.actorAdminId, role: "admin", type: "admin" }, targetType: "payroll_rate", targetId: id, requestId: input.requestId, details: { employeeId: input.employeeId, effectiveFrom: input.effectiveFrom, effectiveTo: input.effectiveTo ?? null, monthlyBaseSalary: input.monthlyBaseSalary, overtimeHourlyRate: input.overtimeHourlyRate, replaceOpenRate: input.replaceOpenRate ?? false } });
   return id;
+}
+
+export async function changeScheduledPayrollRate(input: {
+  rateId: string; actor: AuditActor; requestId: string; terms?: RateTerms;
+}) {
+  await ensurePayrollSchema();
+  const db = await getD1();
+  const rate = await db.prepare(`SELECT scheduled.*,o.timezone FROM (${RATE_SELECT}) scheduled
+    JOIN outlets o ON o.id=scheduled.payroll_outlet_id WHERE scheduled.id=?`).bind(input.rateId).first<RateRow & { timezone: string }>();
+  if (!rate) throw new ApiProblem(404, "MONTHLY_RATE_NOT_FOUND", "Tarif bulanan tidak ditemukan. Muat ulang daftar tarif.");
+  const terms = input.terms;
+  if (terms) validateRateTerms(terms);
+  const earliestStart = terms && terms.effectiveFrom < rate.effective_from ? terms.effectiveFrom : rate.effective_from;
+  const deadline = zonedInstant(earliestStart, "00:00", rate.timezone);
+  if (Date.now() >= deadline) {
+    throw new ApiProblem(409, "RATE_ALREADY_EFFECTIVE", "Tarif terjadwal hanya bisa diubah atau dibatalkan sebelum tanggal mulai berlaku.");
+  }
+
+  const statements = [
+    db.prepare(`DELETE FROM payroll_monthly_rates WHERE rate_id=? AND EXISTS (
+      SELECT 1 FROM payroll_rates r WHERE r.id=payroll_monthly_rates.rate_id
+        AND r.effective_to IS ? AND julianday('now') < julianday(?)
+        AND NOT EXISTS (SELECT 1 FROM payroll_period_days d WHERE d.outlet_id=payroll_monthly_rates.payroll_outlet_id
+          AND d.work_date BETWEEN r.effective_from AND COALESCE(r.effective_to,'9999-12-31'))
+        AND NOT EXISTS (SELECT 1 FROM payroll_employee_lock_days l WHERE l.employee_id=r.employee_id
+          AND l.work_date BETWEEN r.effective_from AND COALESCE(r.effective_to,'9999-12-31'))
+    )`).bind(rate.id, rate.effective_to, new Date(deadline).toISOString()),
+  ];
+  const replacementId = terms ? crypto.randomUUID() : null;
+  if (terms) {
+    // A fresh ID also invalidates a concurrent lock computed with the old terms.
+    statements.push(
+      db.prepare(`INSERT INTO payroll_rates (id,employee_id,overtime_hourly_rate,effective_from,effective_to,created_by_admin_id)
+        SELECT ?,employee_id,?,?,?,? FROM payroll_rates r WHERE r.id=?
+          AND NOT EXISTS (SELECT 1 FROM payroll_monthly_rates m WHERE m.rate_id=r.id)`)
+        .bind(replacementId, terms.overtimeHourlyRate, terms.effectiveFrom, terms.effectiveTo ?? null, input.actor.id, rate.id),
+      db.prepare(`INSERT INTO payroll_monthly_rates (rate_id,monthly_base_salary,payroll_outlet_id)
+        SELECT id,?,? FROM payroll_rates WHERE id=?`).bind(terms.monthlyBaseSalary, rate.payroll_outlet_id, replacementId),
+    );
+  }
+  statements.push(db.prepare(`DELETE FROM payroll_rates WHERE id=? AND NOT EXISTS (
+    SELECT 1 FROM payroll_monthly_rates m WHERE m.rate_id=payroll_rates.id
+  )`).bind(rate.id));
+
+  try {
+    const [removed] = await db.batch(statements);
+    if (removed.meta?.changes !== 1) {
+      throw new ApiProblem(409, "RATE_CHANGE_CONFLICT", "Tarif sudah berubah, mulai berlaku, atau mencakup payroll terkunci. Muat ulang daftar tarif.");
+    }
+  } catch (error) {
+    if (String(error).includes("PAYROLL_RATE_OVERLAP")) throw new ApiProblem(409, "RATE_OVERLAP", "Periode tarif bertumpang tindih dengan konfigurasi yang sudah ada.");
+    if (String(error).includes("PAYROLL_LOCKED")) throw new ApiProblem(409, "PAYROLL_LOCKED", "Tanggal tarif mencakup payroll yang sudah dikunci.");
+    throw error;
+  }
+  await appendAuditLog({
+    action: terms ? "payroll.rate.edit-scheduled" : "payroll.rate.cancel-scheduled", actor: input.actor,
+    targetType: "payroll_rate", targetId: rate.id, requestId: input.requestId,
+    details: { previous: mapRate(rate), ...(terms ? { replacementId, ...terms } : {}) },
+  });
+  return replacementId;
 }
 
 export async function endMonthlyPayrollRate(input: { rateId: string; effectiveTo: string; actorAdminId: string; requestId: string }) {

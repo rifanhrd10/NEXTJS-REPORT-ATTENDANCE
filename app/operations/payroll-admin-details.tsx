@@ -2,7 +2,7 @@ import { type FormEvent, type ReactNode, useEffect, useId, useRef, useState } fr
 import type { OvertimeEntry, PayrollPreview, PayrollSlip } from "../../db/payroll-store";
 import { UiIcon } from "../ui-icon";
 import { RupiahInput } from "./rupiah-input";
-import { formatDisplayDate, formatDisplayDateRange } from "./time";
+import { formatDisplayDate, formatDisplayDateRange, shiftDate } from "./time";
 
 export const overtimeStatus: Record<OvertimeEntry["status"], string> = {
   pending: "Menunggu", approved: "Disetujui", rejected: "Ditolak", cancelled: "Dibatalkan",
@@ -15,6 +15,17 @@ export function formatMoney(value: number, currency = "IDR") {
 export function hours(minutes: number) { return `${hoursFormatter.format(minutes / 60)} jam`; }
 function signedMoney(value: number, currency: string) {
   return `${value > 0 ? "+" : value < 0 ? "−" : ""}${formatMoney(Math.abs(value), currency)}`;
+}
+
+function formatDateSpans(dates: string[]) {
+  const spans: string[] = [];
+  for (let start = 0; start < dates.length;) {
+    let end = start;
+    while (end + 1 < dates.length && shiftDate(dates[end], 1) === dates[end + 1]) end++;
+    spans.push(start === end ? formatDisplayDate(dates[start]) : formatDisplayDateRange(dates[start], dates[end]));
+    start = end + 1;
+  }
+  return spans.join(", ");
 }
 
 type SaveFields = (fields: Record<string, unknown>) => Promise<void>;
@@ -50,17 +61,24 @@ export function PreviewResults({ preview, busy, canEdit, onSettings, onOpenSlip,
 }) {
   const { period, missingRateEmployees, inactiveMonthlyEmployees, unassignedAdditions, slips } = preview;
   const mealAllowanceAmount = slips.reduce((total, slip) => total + (slip.snapshot.totals.mealAllowanceAmount ?? 0), 0);
-  const blockers = [
-    { label: "Gaji pokok belum diisi", employees: missingRateEmployees },
-    { label: "Tanggal terakhir dibayar belum diisi", employees: inactiveMonthlyEmployees },
-  ].filter(({ employees }) => employees.length);
+  const hasBlockers = missingRateEmployees.length > 0 || inactiveMonthlyEmployees.length > 0;
   return <section className="payroll-card payroll-preview" aria-label="Hasil hitung gaji">
     <header className="payroll-heading">
       <div><h4>Hasil hitung gaji</h4><p>{period.outletName} · {formatDisplayDateRange(period.dateFrom, period.dateTo)}</p></div>
       {mealAllowanceAmount > 0 && <div><small>Total uang makan</small><div><strong>{formatMoney(mealAllowanceAmount)}</strong></div></div>}
     </header>
-    {blockers.length > 0 && <div className="form-error payroll-issue">
-      {blockers.map(({ label, employees }) => <div key={label}><strong>{label}</strong><p>{employees.map(({ code, name }) => `${code} ${name}`).join(", ")}</p></div>)}
+    {hasBlockers && <div className="form-error payroll-issue">
+      {missingRateEmployees.length > 0 && <div>
+        <strong>Tarif gaji pokok belum mencakup periode</strong>
+        <ul className="payroll-item-list">{missingRateEmployees.map(({ id, code, name, uncoveredWorkDates }) => <li key={id}>
+          <b>{name} · {code}</b> — {uncoveredWorkDates?.length
+            ? `Belum tercakup: ${formatDateSpans(uncoveredWorkDates)}`
+            : "Tidak ada tarif yang berlaku di periode ini."}
+        </li>)}</ul>
+      </div>}
+      {inactiveMonthlyEmployees.length > 0 && <div><strong>Tanggal terakhir dibayar belum diisi</strong>
+        <p>{inactiveMonthlyEmployees.map(({ code, name }) => `${code} ${name}`).join(", ")}</p>
+      </div>}
       {canEdit && <button type="button" className="secondary-button" onClick={onSettings}>Buka pengaturan gaji</button>}
     </div>}
     {unassignedAdditions.length > 0 && <section className="payroll-list" aria-label="Tambahan gaji tanpa slip">
@@ -72,7 +90,7 @@ export function PreviewResults({ preview, busy, canEdit, onSettings, onOpenSlip,
     </section>}
     {slips.length ? <PayrollSlipList slips={slips} canAdd={canEdit} onOpen={onOpenSlip}/> : <p className="empty-state">Belum ada gaji yang bisa dihitung untuk periode ini.</p>}
     {slips.length > 0 && <PayrollTotal amount={period.finalNetAmount} partial={missingRateEmployees.length > 0}>
-      {canEdit && <button type="button" className="primary-button" disabled={busy || blockers.length > 0 || unassignedAdditions.length > 0} onClick={onLock}>Kunci periode</button>}
+      {canEdit && <button type="button" className="primary-button" disabled={busy || hasBlockers || unassignedAdditions.length > 0} onClick={onLock}>Kunci periode</button>}
     </PayrollTotal>}
   </section>;
 }
@@ -188,27 +206,36 @@ export function EmployeeSlipDetails({ slip, busy, openAdditions, onAddition, onO
   slip: SlipRow; busy: boolean; openAdditions: boolean; onAddition?: SaveFields; onOpenCorrection?: () => void;
 }) {
   const [editingAdditions, setEditingAdditions] = useState(openAdditions);
-  const { currency, totals, salaryScheme, items, additions } = slip.snapshot;
+  const { currency, totals, salaryScheme, items, additions, period } = slip.snapshot;
   const deductions = [];
   const mealDays = [];
+  const payableDates: string[] = [];
   const monthlySalaries = new Set<number>();
   if (!openAdditions) for (const item of items) {
     if (item.deductionReason) deductions.push(item);
     if (item.mealAllowanceAmount) mealDays.push(item);
     if (item.monthlyBaseSalary != null) monthlySalaries.add(item.monthlyBaseSalary);
+    if (!item.absenceKind || item.absencePaid) payableDates.push(item.workDate);
   }
+  const calendarDays = (Date.parse(`${period.dateTo}T00:00:00Z`) - Date.parse(`${period.dateFrom}T00:00:00Z`)) / 86_400_000 + 1;
+  const showBaseCalculation = salaryScheme === "monthly" && monthlySalaries.size > 0
+    && (monthlySalaries.size > 1 || !monthlySalaries.has(totals.regularAmount) || payableDates.length !== calendarDays);
   return <>
     {!openAdditions && <>
       <dl className="payroll-breakdown">
-        <div><dt>Skema</dt><dd>{salaryScheme === "monthly" ? "Bulanan" : salaryScheme === "mixed" ? "Campuran (arsip)" : "Harian (arsip)"}</dd></div>
-        {monthlySalaries.size > 0 && <div><dt>Gaji pokok bulanan</dt><dd>{Array.from(monthlySalaries, (value) => formatMoney(value, currency)).join(" / ")}</dd></div>}
-        <div><dt>Gaji reguler</dt><dd>{formatMoney(totals.regularAmount, currency)}</dd></div>
+        {salaryScheme !== "monthly" && <div><dt>Skema</dt><dd>{salaryScheme === "mixed" ? "Campuran (arsip)" : "Harian (arsip)"}</dd></div>}
+        <div><dt>{salaryScheme === "monthly" ? "Gaji pokok periode ini" : "Upah periode ini"}</dt><dd>{formatMoney(totals.regularAmount, currency)}</dd></div>
         <div><dt>Upah lembur</dt><dd>{formatMoney(totals.overtimeAmount, currency)}</dd></div>
         {totals.mealAllowanceAmount != null && <div><dt>Uang makan</dt><dd>{formatMoney(totals.mealAllowanceAmount, currency)}</dd></div>}
         <div><dt>Potongan</dt><dd>{formatMoney(totals.deductionsAmount, currency)}</dd></div>
         <div><dt>Tambahan gaji</dt><dd>{formatMoney(totals.additionsAmount ?? 0, currency)}</dd></div>
         {Boolean(slip.adjustments?.length) && <div><dt>Gaji bersih awal</dt><dd>{formatMoney(slip.originalNetAmount, currency)}</dd></div>}
       </dl>
+      {showBaseCalculation && <details className="payroll-fold">
+        <summary>Dasar perhitungan gaji pokok</summary>
+        <p className="payroll-help">Tarif bulanan: {Array.from(monthlySalaries, (value) => formatMoney(value, currency)).join(" / ")}.</p>
+        <p className="payroll-help">Dihitung: {payableDates.length} dari {calendarDays} hari kalender{payableDates.length ? ` · ${formatDateSpans(payableDates)}` : ""}.</p>
+      </details>}
       {(totals.approvedOvertimeMinutes > 0 || totals.actualOvertimeMinutes > 0) && <details className="payroll-fold"><summary>Jam lembur</summary>
         <OvertimeBreakdown approvedMinutes={totals.approvedOvertimeMinutes} actualMinutes={totals.actualOvertimeMinutes} payableMinutes={totals.payableOvertimeMinutes}/>
       </details>}

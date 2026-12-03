@@ -135,7 +135,7 @@ export type PayrollPeriodSummary = {
 export type PayrollPreview = {
   period: PayrollPeriodSummary;
   slips: Array<Omit<PayrollSlip, "adjustments" | "adjustmentTotal" | "finalNetAmount">>;
-  missingRateEmployees: Array<{ id: string; code: string; name: string }>;
+  missingRateEmployees: Array<{ id: string; code: string; name: string; uncoveredWorkDates?: string[] }>;
   inactiveMonthlyEmployees: Array<{ id: string; code: string; name: string }>;
   unassignedAdditions: Array<PayrollAddition & { employeeId: string; employeeName: string }>;
 };
@@ -875,7 +875,7 @@ async function computePreview(periodId: string, outletId: string, dateFrom: stri
     const employeeBreaks = groupPayrollRows(breakGroups.get(employee.id) ?? [], (row) => row.work_date);
     const rateIds = lock ? new Map<string, { rateId: string; mealRevision: string }>() : undefined;
     const items: PayrollDayItem[] = [];
-    let missingRate = false;
+    const uncoveredWorkDates: string[] = [];
     let needsEndDate = false;
     for (const workDate of days) {
       const rate = rateForDate(employeeRates, workDate);
@@ -886,7 +886,7 @@ async function computePreview(periodId: string, outletId: string, dateFrom: stri
       const records = employeePunches.get(workDate) ?? [];
       if (!rate) {
         if (assignment?.outletId === outletId || absence?.outletId === outletId ||
-            dayOvertime?.outlet_id === outletId || records.some((record) => record.outletId === outletId)) missingRate = true;
+            dayOvertime?.outlet_id === outletId || records.some((record) => record.outletId === outletId)) uncoveredWorkDates.push(workDate);
         continue;
       }
       const monthlySalary = rate.monthlyBaseSalary;
@@ -935,7 +935,9 @@ async function computePreview(periodId: string, outletId: string, dateFrom: stri
         monthlyBaseSalary: monthlySalary, ...(workTimezone !== timezone ? { workTimezone } : {}),
       });
     }
-    if (missingRate && !missingEmployeeIds.has(employee.id)) missingRateEmployees.push({ id: employee.id, code: employee.code, name: employee.name });
+    if (uncoveredWorkDates.length && !missingEmployeeIds.has(employee.id)) {
+      missingRateEmployees.push({ id: employee.id, code: employee.code, name: employee.name, uncoveredWorkDates });
+    }
     if (!items.length) continue;
     if (needsEndDate) inactiveMonthlyEmployees.push({ id: employee.id, code: employee.code, name: employee.name });
     const sum = (key: keyof PayrollDayItem) => items.reduce((total, item) => total + Number(item[key] ?? 0), 0);

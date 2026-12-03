@@ -702,7 +702,7 @@ export function PayrollEmployeePanel() {
             <a className="payroll-link-button" target="_blank" rel="noreferrer" href={`/api/v1/mobile/payroll/slips/${encodeURIComponent(slip.id)}/print`}>Cetak slip</a>
           </div>
           <dl>
-            <div><dt>Reguler</dt><dd>{formatMoney(slip.snapshot.totals.regularAmount, slip.snapshot.currency)}</dd></div>
+            <div><dt>{slip.snapshot.salaryScheme === "monthly" ? "Gaji pokok periode ini" : "Upah periode ini"}</dt><dd>{formatMoney(slip.snapshot.totals.regularAmount, slip.snapshot.currency)}</dd></div>
             <div><dt>Lembur</dt><dd>{formatMoney(slip.snapshot.totals.overtimeAmount, slip.snapshot.currency)}</dd></div>
             {slip.snapshot.totals.mealAllowanceAmount != null && <div><dt>Uang makan</dt><dd>{formatMoney(slip.snapshot.totals.mealAllowanceAmount, slip.snapshot.currency)}</dd></div>}
             <div><dt>Potongan</dt><dd>{formatMoney(slip.snapshot.totals.deductionsAmount, slip.snapshot.currency)}</dd></div>

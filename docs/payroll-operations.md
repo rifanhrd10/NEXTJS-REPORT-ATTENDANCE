@@ -8,11 +8,13 @@ Choose **Atur uang makan massal** in **Tarif karyawan** to assign one daily amou
 
 For an individual tariff, leave **Uang makan per hari (Rp)** blank to follow the bulk rate (or zero if none applies). An explicit personal amount, including zero, takes precedence only if its effective date is later than the applicable bulk date. A bulk rate wins on the same date. The draft and locked slip show meal allowance separately from base pay, overtime, and manual additions. All payroll money inputs show `Rp` and dotted thousands; the API still uses whole rupiah.
 
-A preview flags missing monthly salaries for active employees registered by the end of the period without a configuration through that date, and for employees with work, approved absence, attendance, or approved overtime not covered by a rate. Those periods cannot be locked.
+A preview distinguishes employees with no applicable salary from employees whose configured tariff leaves scheduled work, approved absence, attendance, or approved overtime uncovered. The warning names the uncovered dates when available; those periods cannot be locked.
 
 - **Penggajian:** choose an outlet and month, then select **Hitung gaji** for a new period or **Buka draf** for a saved one. Once the preview is open, the same button becomes **Hitung ulang**. The default is the full calendar month; **Pilih rentang khusus** keeps custom periods available. Use **Draf tersimpan** to reopen another draft in the selected range. Review each employee's take-home pay before choosing **Kunci periode**. **Batal** leaves the draft unchanged.
 - **Persetujuan lembur:** starts with **Menunggu** for the selected month. Open a request to review and decide it; completed requests and their approved, actual, and payable hours are available under **Riwayat → Rincian**.
 - **Riwayat gaji:** shows only locked periods. **Lihat slip** opens the employee list and CSV export. In the selected employee's **Rincian → Koreksi slip**, enter the correction type, amount, and reason in a separate form. Saving or canceling returns to the same slip.
+
+**Gaji pokok periode ini** is the computed base-pay line. If the monthly amount is prorated or the rate changes, **Dasar perhitungan gaji pokok** shows the monthly reference and the calendar days counted separately.
 
 If locking is blocked by a pending request, the confirmation links to the exact overtime and workforce requests that block the draft, including employees assigned to another outlet. The review shows the work outlet separately from the payroll outlet. **Kembali ke penggajian** reopens the same draft.
 

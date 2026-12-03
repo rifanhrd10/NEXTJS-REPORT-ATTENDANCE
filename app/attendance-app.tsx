@@ -284,14 +284,6 @@ function currency(value: number) {
   }).format(value);
 }
 
-function rupiahInputValue(value: number) {
-  return `Rp ${new Intl.NumberFormat("id-ID").format(Number(value) || 0)}`;
-}
-
-function parseRupiahInput(value: string) {
-  return Number(value.replace(/\D/g, "")) || 0;
-}
-
 function formatBirthDateInput(value: string) {
   const digits = value.replace(/\D/g, "").slice(0, 8);
   const day = digits.slice(0, 2);
@@ -299,11 +291,6 @@ function formatBirthDateInput(value: string) {
   const year = digits.slice(4, 8);
 
   return [day, month, year].filter(Boolean).join("/");
-}
-
-function formatRupiahInputElement(input: HTMLInputElement) {
-  input.value = rupiahInputValue(parseRupiahInput(input.value));
-  input.setSelectionRange(input.value.length, input.value.length);
 }
 
 function dateKey(value: string) {

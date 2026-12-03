@@ -11,12 +11,14 @@ import {
   endMonthlyPayrollRate,
   listOvertimeEntries,
   listAttendanceDeductionPolicies,
+  listBulkMealRates,
   listPayrollPeriods,
   listPayrollRates,
   listPayrollSlips,
   lockPayrollPeriod,
   previewPayrollPeriod,
   saveAttendanceDeductionPolicy,
+  setBulkMealRate,
 } from "../../../../db/payroll-store";
 import { deductionRules, type DeductionRates } from "../../../operations/attendance-deductions";
 import { requireAdmin } from "../../_lib/admin-auth";
@@ -55,7 +57,7 @@ function rateTerms(body: Record<string, unknown>) {
   return {
     monthlyBaseSalary: numberField(body, "monthlyBaseSalary", { min: 1, max: 1_000_000_000 }),
     overtimeHourlyRate: numberField(body, "overtimeHourlyRate", { min: 0, max: 1_000_000_000 }),
-    mealAllowanceDaily: numberField(body, "mealAllowanceDaily", { min: 0, max: 1_000_000_000, optional: true }),
+    mealAllowanceDaily: body.mealAllowanceDaily === null ? null : numberField(body, "mealAllowanceDaily", { min: 0, max: 1_000_000_000, optional: true }),
     effectiveFrom: dateKeyField(stringField(body, "effectiveFrom"), "effectiveFrom"),
     effectiveTo: body.effectiveTo ? dateKeyField(stringField(body, "effectiveTo"), "effectiveTo") : null,
   };
@@ -75,18 +77,20 @@ export async function GET(request: Request) {
     let selectedPeriod = periodId ? periods.find((period) => period.id === periodId) : undefined;
     if (periodId && !selectedPeriod) selectedPeriod = (await listPayrollPeriods({ outletIds })).find((period) => period.id === periodId);
     if (periodId && !selectedPeriod) throw new ApiProblem(404, "PAYROLL_PERIOD_NOT_FOUND", "Periode payroll tidak ditemukan dalam scope admin.");
-    const [overtime, rates, slips, preview, deductionPolicies] = await Promise.all([
+    const canEditDeductions = admin.role === "Super Admin" || admin.role === "HR Admin";
+    const [overtime, rates, slips, preview, deductionPolicies, bulkMealRates] = await Promise.all([
       listOvertimeEntries({ from, to, outletIds }),
       listPayrollRates(),
       selectedPeriod?.status === "locked" ? listPayrollSlips({ periodId, outletIds }) : Promise.resolve([]),
       selectedPeriod?.status === "preview" ? previewPayrollPeriod(selectedPeriod.id) : Promise.resolve(null),
       listAttendanceDeductionPolicies(outletIds),
+      canEditDeductions && url.searchParams.get("includeBulkMeals") === "1" ? listBulkMealRates() : Promise.resolve([]),
     ]);
     const employees = master.employees
       .filter((employee) => !outletIds || outletIds.includes(employee.outletId))
       .map(({ id: employeeId, code, name, outletId, position, status }) => ({ employeeId, code, name, outletId, position, status }));
     const scopedRates = !outletIds ? rates : rates.filter((rate) => outletIds.includes(rate.payrollOutletId));
-    return apiJson({ ok: true, from, to, periods, overtime, rates: scopedRates, slips, employees, outlets: master.outlets.filter((outlet) => !outletIds || outletIds.includes(outlet.id)), deductionPolicies, canEditDeductions: admin.role === "Super Admin" || admin.role === "HR Admin", ...(preview ? { preview } : {}) }, { requestId: id });
+    return apiJson({ ok: true, from, to, periods, overtime, rates: scopedRates, slips, employees, outlets: master.outlets.filter((outlet) => !outletIds || outletIds.includes(outlet.id)), deductionPolicies, bulkMealRates, canEditDeductions, ...(preview ? { preview } : {}) }, { requestId: id });
   } catch (error) { return handleApiError(error, id); }
 }
 
@@ -96,7 +100,16 @@ export async function POST(request: Request) {
     requireSameOrigin(request);
     const admin = await requireAdmin(request, ["Super Admin", "HR Admin", "Outlet Manager"]);
     const body = await readJsonBody(request, 64 * 1024);
-    const action = enumField(body, "action", ["create-rate", "edit-scheduled-rate", "cancel-scheduled-rate", "end-monthly-rate", "create-preview", "refresh-preview", "lock", "decide-overtime", "add-adjustment", "save-deduction-policy", "add-earning", "edit-earning", "delete-earning"] as const);
+    const action = enumField(body, "action", ["set-bulk-meal-rate", "create-rate", "edit-scheduled-rate", "cancel-scheduled-rate", "end-monthly-rate", "create-preview", "refresh-preview", "lock", "decide-overtime", "add-adjustment", "save-deduction-policy", "add-earning", "edit-earning", "delete-earning"] as const);
+    if (action === "set-bulk-meal-rate") {
+      if (admin.role === "Outlet Manager") throw new ApiProblem(403, "FORBIDDEN", "Manager outlet tidak dapat mengatur tarif payroll.");
+      const employeeCount = await setBulkMealRate({
+        dailyAmount: numberField(body, "dailyAmount", { min: 0, max: 1_000_000_000 }),
+        effectiveFrom: dateKeyField(stringField(body, "effectiveFrom"), "effectiveFrom"),
+        actor: { id: admin.id, type: "admin", role: admin.role }, requestId: id,
+      });
+      return apiJson({ ok: true, employeeCount }, { requestId: id });
+    }
     if (action === "add-earning" || action === "edit-earning" || action === "delete-earning") {
       if (admin.role === "Outlet Manager") throw new ApiProblem(403, "FORBIDDEN", "Manager outlet tidak dapat mengubah tambahan gaji.");
       const context = { periodId: stringField(body, "periodId", { min: 1, max: 128 }), actor: { id: admin.id, type: "admin" as const, role: admin.role }, requestId: id };

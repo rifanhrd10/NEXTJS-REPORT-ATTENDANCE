@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { index, integer, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
+import { index, integer, primaryKey, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
 import { admins, employees, outlets } from "./schema";
 
 export const payrollRates = sqliteTable("payroll_rates", {
@@ -29,6 +29,13 @@ export const payrollMealRates = sqliteTable("payroll_meal_rates", {
   rateId: text("rate_id").primaryKey().notNull().references(() => payrollMonthlyRates.rateId, { onDelete: "cascade" }),
   dailyAmount: integer("daily_amount").notNull(),
 });
+
+export const payrollBulkMealRates = sqliteTable("payroll_bulk_meal_rates", {
+  employeeId: text("employee_id").notNull().references(() => employees.id),
+  effectiveFrom: text("effective_from").notNull(),
+  dailyAmount: integer("daily_amount").notNull(),
+  revision: text("revision").notNull(),
+}, (table) => [primaryKey({ columns: [table.employeeId, table.effectiveFrom] })]);
 
 export const payrollAttendancePolicies = sqliteTable("payroll_attendance_policies", {
   outletId: text("outlet_id").notNull().references(() => outlets.id),

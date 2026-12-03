@@ -1,12 +1,14 @@
 "use client";
 
 import { type FormEvent, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
-import type { OvertimeEntry, PayrollPendingRequests, PayrollPreview as Preview, PayrollRate as Rate, PayrollSlip as Slip } from "../../db/payroll-store";
+import type { BulkMealRate, OvertimeEntry, PayrollPendingRequests, PayrollPreview as Preview, PayrollRate as Rate, PayrollSlip as Slip } from "../../db/payroll-store";
 import { UiIcon } from "../ui-icon";
 import { AdminOverview } from "./admin-overview";
 import { deductionRules, type AttendanceDeductionPolicy, type DeductionRates } from "./attendance-deductions";
 import { attendanceMonthBounds } from "./attendance-report-model";
 import { EmployeeSlipDetails, OvertimeDetails, PayrollCorrection, PayrollDialog, PayrollSlipList, PayrollTotal, PreviewResults, formatMoney, hours, overtimeStatus } from "./payroll-admin-details";
+import { effectiveMealAmount } from "./payroll-meal";
+import { RupiahInput } from "./rupiah-input";
 import { dateInZone, formatDisplayDate, formatDisplayDateRange, isCalendarMonth, shiftCalendarMonth, shiftDate } from "./time";
 import "./payroll-panel.css";
 
@@ -15,17 +17,17 @@ type Outlet = { id: string; name: string; status?: string; timezone?: string };
 type Overtime = Pick<OvertimeEntry, "id" | "employeeName" | "outletId" | "workDate" | "requestedStart" | "requestedEnd" | "reason" | "decisionReason" | "status" | "approvedMinutes" | "actualMinutes" | "payableMinutes">;
 type Period = Preview["period"];
 export type PayrollApprovalScope = Pick<Period, "id" | "outletName" | "dateFrom" | "dateTo"> & { requestIds: string[] };
-type AdminData = { employees: Employee[]; outlets: Outlet[]; rates: Rate[]; overtime: Overtime[]; periods: Period[]; slips: Slip[]; deductionPolicies: AttendanceDeductionPolicy[]; canEditDeductions: boolean; preview?: Preview };
+type AdminData = { employees: Employee[]; outlets: Outlet[]; rates: Rate[]; bulkMealRates: BulkMealRate[]; overtime: Overtime[]; periods: Period[]; slips: Slip[]; deductionPolicies: AttendanceDeductionPolicy[]; canEditDeductions: boolean; preview?: Preview };
 type EmployeeData = { slips: Slip[]; overtime: Overtime[]; breaks: Array<{ id: string; workDate: string; startedAt: string; endedAt: string | null }>; openBreak: { id: string; workDate: string; startedAt: string } | null };
 
 const today = new Date().toISOString().slice(0, 10);
 const monthStart = `${today.slice(0, 7)}-01`;
-const emptyAdmin: AdminData = { employees: [], outlets: [], rates: [], overtime: [], periods: [], slips: [], deductionPolicies: [], canEditDeductions: false };
+const emptyAdmin: AdminData = { employees: [], outlets: [], rates: [], bulkMealRates: [], overtime: [], periods: [], slips: [], deductionPolicies: [], canEditDeductions: false };
 const payrollSections = [
   ["period", "Penggajian"], ["overtime", "Persetujuan lembur"], ["history", "Riwayat gaji"], ["settings", "Pengaturan gaji"],
 ] as const;
 type PayrollSection = typeof payrollSections[number][0];
-type ActiveDialog = { kind: "lock" } | { kind: "overtime"; id: string }
+type ActiveDialog = { kind: "lock" | "bulk-meal" } | { kind: "overtime"; id: string }
   | { kind: "slip" | "addition" | "correction" | "rate"; employeeId: string }
   | { kind: "edit-rate" | "cancel-rate"; rateId: string };
 
@@ -137,17 +139,19 @@ function DeductionPolicyCard({ outlets, policies, today, busy, onSave }: {
   </details>;
 }
 
-function EmployeeRateForm({ rate, editing = false, today, busy, onSave, onCancel }: {
-  rate?: Rate; editing?: boolean; today: string; busy: boolean;
+function EmployeeRateForm({ rate, meals, editing = false, today, busy, onSave, onCancel }: {
+  rate?: Rate; meals?: BulkMealRate[]; editing?: boolean; today: string; busy: boolean;
   onSave: (fields: Record<string, unknown>) => Promise<void>; onCancel: () => void;
 }) {
   const [form, setForm] = useState(() => {
     const nextDate = rate ? shiftDate(rate.effectiveTo ?? rate.effectiveFrom, 1) : today;
+    const effectiveFrom = editing && rate ? rate.effectiveFrom : nextDate > today ? nextDate : today;
+    const bulk = meals?.find((entry) => entry.effectiveFrom <= effectiveFrom);
     return {
       monthlyBaseSalary: rate ? String(rate.monthlyBaseSalary) : "1800000",
       overtimeHourlyRate: rate ? String(rate.overtimeHourlyRate) : "",
-      mealAllowanceDaily: String(rate?.mealAllowanceDaily ?? 0),
-      effectiveFrom: editing && rate ? rate.effectiveFrom : nextDate > today ? nextDate : today,
+      mealAllowanceDaily: rate?.mealAllowanceDaily != null && (editing || !bulk || rate.effectiveFrom > bulk.effectiveFrom) ? String(rate.mealAllowanceDaily) : "",
+      effectiveFrom,
       effectiveTo: editing ? rate?.effectiveTo ?? "" : "",
       replaceOpenRate: !editing && rate?.effectiveTo === null,
     };
@@ -157,7 +161,7 @@ function EmployeeRateForm({ rate, editing = false, today, busy, onSave, onCancel
     try {
       await onSave({
         monthlyBaseSalary: Number(form.monthlyBaseSalary), overtimeHourlyRate: Number(form.overtimeHourlyRate),
-        mealAllowanceDaily: Number(form.mealAllowanceDaily),
+        mealAllowanceDaily: form.mealAllowanceDaily === "" ? null : Number(form.mealAllowanceDaily),
         effectiveFrom: form.effectiveFrom, ...(form.effectiveTo ? { effectiveTo: form.effectiveTo } : {}),
         ...(form.replaceOpenRate ? { replaceOpenRate: true } : {}),
       });
@@ -165,13 +169,13 @@ function EmployeeRateForm({ rate, editing = false, today, busy, onSave, onCancel
   }
   return <form className="payroll-pane" onSubmit={submit}>
     <div className="payroll-two">
-      <label>Gaji pokok bulanan (Rp)<input required type="number" min={1} max={1_000_000_000} step={1} value={form.monthlyBaseSalary} disabled={busy} onChange={(event) => setForm({ ...form, monthlyBaseSalary: event.target.value })}/></label>
-      <label>Tarif lembur per jam (Rp)<input required type="number" min={0} max={1_000_000_000} step={1} value={form.overtimeHourlyRate} disabled={busy} onChange={(event) => setForm({ ...form, overtimeHourlyRate: event.target.value })}/></label>
-      <label>Uang makan per hari (Rp)<input required type="number" min={0} max={1_000_000_000} step={1} inputMode="numeric" value={form.mealAllowanceDaily} disabled={busy} onChange={(event) => setForm({ ...form, mealAllowanceDaily: event.target.value })}/></label>
+      <label>Gaji pokok bulanan (Rp)<RupiahInput min={1} value={form.monthlyBaseSalary} disabled={busy} onChange={(monthlyBaseSalary) => setForm({ ...form, monthlyBaseSalary })}/></label>
+      <label>Tarif lembur per jam (Rp)<RupiahInput value={form.overtimeHourlyRate} disabled={busy} onChange={(overtimeHourlyRate) => setForm({ ...form, overtimeHourlyRate })}/></label>
+      <label>Uang makan per hari (Rp)<RupiahInput required={false} placeholder="Ikuti tarif massal" value={form.mealAllowanceDaily} disabled={busy} onChange={(mealAllowanceDaily) => setForm({ ...form, mealAllowanceDaily })}/></label>
       <label>{editing ? "Tanggal mulai berlaku" : "Tarif baru mulai berlaku"}<input required type="date"
         min={editing ? shiftDate(today, 1) : undefined} value={form.effectiveFrom} disabled={busy} onChange={(event) => setForm({ ...form, effectiveFrom: event.target.value })}/></label>
     </div>
-    <small className="payroll-help">Uang makan dihitung sekali per hari dengan absen masuk dan pulang yang valid. Isi 0 jika tidak berlaku.</small>
+    <small className="payroll-help">Kosongkan untuk mengikuti tarif massal. Isi 0 untuk menonaktifkan lewat tarif pribadi yang lebih baru.</small>
     {!editing && rate?.effectiveTo === null && <label className="payroll-replace-rate">
       <input type="checkbox" checked={form.replaceOpenRate} disabled={busy} onChange={(event) => setForm({ ...form, replaceOpenRate: event.target.checked })}/>
       Akhiri tarif lama sehari sebelum tarif baru berlaku
@@ -187,12 +191,34 @@ function EmployeeRateForm({ rate, editing = false, today, busy, onSave, onCancel
   </form>;
 }
 
-function RateAmounts({ rate }: { rate: Rate }) {
+function RateAmounts({ rate, meal }: { rate: Rate; meal: number }) {
   return <dl className="payroll-rate-amounts">
     <div><dt>Gaji pokok</dt><dd>{formatMoney(rate.monthlyBaseSalary)}</dd></div>
     <div><dt>Lembur / jam</dt><dd>{formatMoney(rate.overtimeHourlyRate)}</dd></div>
-    <div><dt>Uang makan / hari</dt><dd>{formatMoney(rate.mealAllowanceDaily)}</dd></div>
+    <div><dt>Uang makan / hari</dt><dd>{formatMoney(meal)}</dd></div>
   </dl>;
+}
+
+function BulkMealRateForm({ today, busy, onSave, onCancel }: {
+  today: string; busy: boolean; onSave: (dailyAmount: number, effectiveFrom: string) => Promise<void>; onCancel: () => void;
+}) {
+  const [amount, setAmount] = useState("");
+  const [effectiveFrom, setEffectiveFrom] = useState(today);
+  return <form className="payroll-pane" onSubmit={async (event) => {
+    event.preventDefault();
+    if (busy || amount === "") return;
+    try { await onSave(Number(amount), effectiveFrom); } catch {}
+  }}>
+    <div className="payroll-two">
+      <label>Uang makan per hari (Rp)<RupiahInput disabled={busy} value={amount} onChange={setAmount}/></label>
+      <label>Tanggal mulai berlaku<input required type="date" disabled={busy} value={effectiveFrom} onChange={(event) => setEffectiveFrom(event.target.value)}/></label>
+    </div>
+    <p className="payroll-help">Berlaku untuk semua karyawan aktif di semua outlet, termasuk yang belum diatur gajinya. Tarif pribadi dengan tanggal mulai lebih baru tetap berlaku.</p>
+    <div className="row-actions">
+      <button className="primary-button" disabled={busy}>Terapkan ke semua</button>
+      <button className="secondary-button" type="button" disabled={busy} onClick={onCancel}>Batal</button>
+    </div>
+  </form>;
 }
 
 export function PayrollAdminPanel({ today, initialPeriodId = "", onReviewWorkforce }: {
@@ -221,7 +247,7 @@ export function PayrollAdminPanel({ today, initialPeriodId = "", onReviewWorkfor
     : section === "period" && periodForm.custom && validPeriodRange
       ? { from: periodForm.dateFrom, to: periodForm.dateTo } : bounds;
   const selectedId = section === "period" ? draftId : section === "history" ? historyId : "";
-  const query = `/api/operations/payroll?from=${range.from}&to=${range.to}${selectedId ? `&periodId=${encodeURIComponent(selectedId)}` : ""}`;
+  const query = `/api/operations/payroll?from=${range.from}&to=${range.to}${selectedId ? `&periodId=${encodeURIComponent(selectedId)}` : ""}${section === "settings" ? "&includeBulkMeals=1" : ""}`;
   const selection = `${section}:${query}`;
   const [loadedSelection, setLoadedSelection] = useState("");
   const [data, setData] = useState<AdminData>(emptyAdmin);
@@ -235,6 +261,7 @@ export function PayrollAdminPanel({ today, initialPeriodId = "", onReviewWorkfor
   const preview = ready && data.preview?.period.id === draftId ? data.preview : null;
   const loadSequence = useRef(0);
   const [rateSearch, setRateSearch] = useState("");
+  const [bulkMealNotice, setBulkMealNotice] = useState("");
   const lockedPeriod = ready && section === "history" ? data.periods.find((period) => period.id === historyId && period.status === "locked") : undefined;
   const [monthlyEndForm, setMonthlyEndForm] = useState({ rateId: "", effectiveTo: today });
   const changeSection = (next: PayrollSection) => {
@@ -359,6 +386,15 @@ export function PayrollAdminPanel({ today, initialPeriodId = "", onReviewWorkfor
     for (const rates of byEmployee.values()) rates.reverse();
     return byEmployee;
   }, [data.rates, outletToday, today]);
+  const bulkMealsByEmployee = useMemo(() => {
+    const map = new Map<string, BulkMealRate[]>();
+    for (const row of data.bulkMealRates) {
+      const entries = map.get(row.employeeId);
+      if (entries) entries.push(row);
+      else map.set(row.employeeId, [row]);
+    }
+    return map;
+  }, [data.bulkMealRates]);
   const openMonthlyRates = useMemo(() => data.rates.filter((rate) => rate.effectiveTo == null), [data.rates]);
   const rateTerm = rateSearch.trim().toLocaleLowerCase("id-ID");
   const filteredEmployees = rateTerm ? activeEmployees.filter(({ name, code }) =>
@@ -477,20 +513,29 @@ export function PayrollAdminPanel({ today, initialPeriodId = "", onReviewWorkfor
       <section className="payroll-card" aria-label="Tarif karyawan">
         <div className="payroll-heading">
           <h4>Tarif karyawan</h4>
-          <label className="payroll-rate-search">Cari karyawan<input type="search" placeholder="Nama atau kode karyawan" value={rateSearch} onChange={(event) => setRateSearch(event.target.value)}/></label>
+          <button type="button" className="primary-button" disabled={pending || !activeEmployees.length}
+            onClick={() => { setBulkMealNotice(""); openDialog({ kind: "bulk-meal" }); }}>Atur uang makan massal</button>
         </div>
+        {bulkMealNotice && <p className="payroll-help" role="status">{bulkMealNotice}</p>}
+        <label className="payroll-rate-search">Cari karyawan<input type="search" placeholder="Nama atau kode karyawan" value={rateSearch} onChange={(event) => setRateSearch(event.target.value)}/></label>
         {filteredEmployees.length > 0 ? <ul className="payroll-list">
-            {filteredEmployees.map(({ employeeId, name, code }) => {
+            {filteredEmployees.map(({ employeeId, name, code, outletId }) => {
               const current = currentRate.get(employeeId);
               const upcoming = scheduledRates.get(employeeId);
+              const meals = bulkMealsByEmployee.get(employeeId);
+              const date = outletToday.get(current?.payrollOutletId ?? outletId) ?? today;
+              const bulk = meals?.find((entry) => entry.effectiveFrom <= date);
+              const nextBulk = meals?.findLast((entry) => entry.effectiveFrom > date);
               const action = current || upcoming?.length ? "Atur tarif baru" : "Atur tarif";
               return <li className="payroll-rate" key={employeeId}>
                 <div className="payroll-rate-identity">
                   <div><strong>{name}</strong><small>{code}</small></div>
                   {!current && <span className="payroll-chip warning">{upcoming?.length ? "Belum berlaku" : "Belum diatur"}</span>}
+                  {!current && bulk && <small>Uang makan massal · {formatMoney(bulk.dailyAmount)} / hari</small>}
+                  {nextBulk && <small>Uang makan massal {formatMoney(nextBulk.dailyAmount)} mulai {formatDisplayDate(nextBulk.effectiveFrom)}</small>}
                 </div>
                 {current && <>
-                  <RateAmounts rate={current}/>
+                  <RateAmounts rate={current} meal={effectiveMealAmount(current, bulk)}/>
                   <details className="payroll-fold payroll-rate-dates">
                     <summary>Tanggal berlaku</summary>
                     <p>{current.effectiveTo ? formatDisplayDateRange(current.effectiveFrom, current.effectiveTo) : `${formatDisplayDate(current.effectiveFrom)} – seterusnya`}</p>
@@ -501,7 +546,7 @@ export function PayrollAdminPanel({ today, initialPeriodId = "", onReviewWorkfor
                 {upcoming?.map((rate, index) => <div className="payroll-rate-upcoming" key={rate.id}>
                   <div><strong>{index === 0 ? "Tarif berikutnya" : "Tarif terjadwal"}</strong>
                     <small>{rate.effectiveTo ? formatDisplayDateRange(rate.effectiveFrom, rate.effectiveTo) : `Mulai ${formatDisplayDate(rate.effectiveFrom)}`}</small></div>
-                  <RateAmounts rate={rate}/>
+                  <RateAmounts rate={rate} meal={effectiveMealAmount(rate, meals?.find((entry) => entry.effectiveFrom <= rate.effectiveFrom))}/>
                   <div className="row-actions payroll-rate-upcoming-actions">
                     <button type="button" className="secondary-button" disabled={pending}
                       onClick={() => openDialog({ kind: "edit-rate", rateId: rate.id })}>Edit tarif</button>
@@ -525,10 +570,20 @@ export function PayrollAdminPanel({ today, initialPeriodId = "", onReviewWorkfor
       </details>}
       <DeductionPolicyCard outlets={activeOutlets} policies={data.deductionPolicies} today={today} busy={busy} onSave={async (policy) => { await mutate({ action: "save-deduction-policy", ...policy }); await reloadSelection(); }}/>
     </>}
+    {dialog?.kind === "bulk-meal" && data.canEditDeductions && <PayrollDialog title="Atur uang makan massal" busy={pending} error={error} onClose={closeDialog}
+      context={`${activeEmployees.length} karyawan aktif · semua outlet`}>
+      <BulkMealRateForm today={today} busy={pending} onCancel={closeDialog} onSave={async (dailyAmount, effectiveFrom) => {
+        const result = await mutate({ action: "set-bulk-meal-rate", dailyAmount, effectiveFrom });
+        setBulkMealNotice(`${formatMoney(dailyAmount)} per hari mulai ${formatDisplayDate(effectiveFrom)} · ${result.employeeCount} karyawan aktif.`);
+        await reloadSelection();
+        setDialog(null);
+      }}/>
+    </PayrollDialog>}
     {rateEmployee && data.canEditDeductions && <PayrollDialog title="Atur tarif baru" busy={pending} error={error} onClose={closeDialog}
       context={`${rateEmployee.name} · ${rateEmployee.code}`}>
       <EmployeeRateForm key={rateEmployee.employeeId}
         rate={scheduledRates.get(rateEmployee.employeeId)?.at(-1) ?? currentRate.get(rateEmployee.employeeId)}
+        meals={bulkMealsByEmployee.get(rateEmployee.employeeId)}
         today={today} busy={pending} onCancel={closeDialog} onSave={async (fields) => {
           await saveAndReload({ ...fields, action: "create-rate", employeeId: rateEmployee.employeeId });
           setDialog(null);
@@ -544,7 +599,7 @@ export function PayrollAdminPanel({ today, initialPeriodId = "", onReviewWorkfor
         }}/> : <>
         <p>{selectedRate.effectiveTo ? formatDisplayDateRange(selectedRate.effectiveFrom, selectedRate.effectiveTo)
           : `Mulai ${formatDisplayDate(selectedRate.effectiveFrom)}`}</p>
-        <RateAmounts rate={selectedRate}/>
+        <RateAmounts rate={selectedRate} meal={effectiveMealAmount(selectedRate, bulkMealsByEmployee.get(selectedRate.employeeId)?.find((entry) => entry.effectiveFrom <= selectedRate.effectiveFrom))}/>
         <p>Tarif sebelumnya tidak diperpanjang. Jika karyawan tetap digaji pada tanggal ini, atur tarif pengganti.</p>
         <div className="row-actions">
           <button type="button" className="secondary-button danger" disabled={pending} onClick={async () => {

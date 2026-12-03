@@ -1,6 +1,7 @@
 import { type FormEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
 import type { OvertimeEntry, PayrollPreview, PayrollSlip } from "../../db/payroll-store";
 import { UiIcon } from "../ui-icon";
+import { RupiahInput } from "./rupiah-input";
 import { formatDisplayDate, formatDisplayDateRange } from "./time";
 
 export const overtimeStatus: Record<OvertimeEntry["status"], string> = {
@@ -158,7 +159,7 @@ function PayrollAdditions({ slip, busy, onChange }: { slip: SlipRow; busy: boole
     <form className="payroll-pane" onSubmit={submit}>
       <div className="payroll-two">
         <label>Keterangan<input ref={description} required maxLength={120} placeholder="Contoh: Bonus capai target" disabled={busy} value={form.label} onChange={(event) => setForm({ ...form, label: event.target.value })}/></label>
-        <label>Nominal (Rp)<input required type="number" min={1} max={1_000_000_000} step={1} inputMode="numeric" disabled={busy} value={form.amount} onChange={(event) => setForm({ ...form, amount: event.target.value })}/></label>
+        <label>Nominal (Rp)<RupiahInput min={1} disabled={busy} value={form.amount} onChange={(amount) => setForm({ ...form, amount })}/></label>
       </div>
       <div className="row-actions">
         <button className="primary-button" disabled={busy || !form.label.trim() || !form.amount}>{form.additionId ? "Simpan perubahan" : "Tambah item"}</button>
@@ -247,7 +248,7 @@ export function PayrollCorrection({ busy, onSave, onBack }: {
   }}>
     <div className="payroll-two">
       <label>Jenis koreksi<select disabled={busy} value={form.direction} onChange={(event) => setForm({ ...form, direction: event.target.value })}><option value="add">Tambah gaji</option><option value="subtract">Kurangi gaji</option></select></label>
-      <label>Nominal (Rp)<input disabled={busy} required type="number" min={1} max={1_000_000_000} step={1} inputMode="numeric" value={form.amount} onChange={(event) => setForm({ ...form, amount: event.target.value })}/></label>
+      <label>Nominal (Rp)<RupiahInput min={1} disabled={busy} value={form.amount} onChange={(amount) => setForm({ ...form, amount })}/></label>
     </div>
     <label>Alasan<textarea disabled={busy} required minLength={3} maxLength={500} value={form.reason} onChange={(event) => setForm({ ...form, reason: event.target.value })}/></label>
     <div className="row-actions">

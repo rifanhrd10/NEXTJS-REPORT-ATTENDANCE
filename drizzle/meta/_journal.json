@@ -120,6 +120,13 @@
       "when": 1795580294559,
       "tag": "0016_payroll_meal_rates",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "6",
+      "when": 1795580294560,
+      "tag": "0017_payroll_bulk_meal_rates",
+      "breakpoints": true
     }
   ]
 }

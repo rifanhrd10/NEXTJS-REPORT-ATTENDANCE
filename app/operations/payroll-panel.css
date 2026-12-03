@@ -23,6 +23,9 @@
 .payroll-preview { border-color: color-mix(in srgb, var(--primary) 30%, var(--line)); }
 .payroll-panel label { display: grid; gap: 6px; min-width: 0; color: var(--muted); font-size: var(--ui-label-size); font-weight: 600; }
 .payroll-panel :is(input, select, textarea) { width: 100%; min-width: 0; min-height: var(--ui-control-height); padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: #fff; color: var(--foreground); font: inherit; font-size: var(--ui-field-size); }
+.rupiah-entry { display: block; position: relative; min-width: 0; }
+.rupiah-entry > span { position: absolute; inset-inline-start: 12px; inset-block: 0; display: grid; align-items: center; pointer-events: none; }
+.payroll-panel .rupiah-entry > input { padding-inline-start: 2.5rem; font-variant-numeric: tabular-nums; }
 .payroll-panel textarea { min-height: 82px; resize: vertical; }
 .payroll-panel :is(input, select, textarea):focus-visible { outline: 3px solid color-mix(in srgb, var(--primary) 18%, transparent); border-color: var(--primary); }
 .payroll-panel label.payroll-replace-rate { display: flex; align-items: flex-start; column-gap: 8px; }

@@ -69,7 +69,7 @@ test("payroll supported CRUD, state transitions, immutability, and scopes", asyn
       id: created.rateId,
       employeeId: h.employees[0].id,
       monthlyBaseSalary: 1_800_000,
-      mealAllowanceDaily: 0,
+      mealAllowanceDaily: null,
       payrollOutletId: h.outlets[0].id,
       overtimeHourlyRate: 30000,
       effectiveFrom: "2020-01-01",

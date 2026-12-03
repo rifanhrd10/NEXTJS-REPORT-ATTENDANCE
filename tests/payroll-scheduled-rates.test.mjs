@@ -14,7 +14,7 @@ test("scheduled rates can be corrected or canceled without changing active rates
   const rates = async () => (await h.api(path, { cookie: h.adminCookie })).rates.filter((rate) => rate.employeeId === employeeId);
   const create = (overrides = {}) => post({ action: "create-rate", employeeId, ...terms, ...overrides }, 201);
   const active = await create({ effectiveFrom: "2020-01-01", effectiveTo: "2080-01-31", monthlyBaseSalary: 1_800_000 });
-  const scheduled = await create();
+  const scheduled = await create({ mealAllowanceDaily: 15_000 });
   await create({ effectiveFrom: "2080-03-01", effectiveTo: "2080-03-31" });
   const edit = { action: "edit-scheduled-rate", rateId: scheduled.rateId, ...terms, monthlyBaseSalary: 2_750_000, overtimeHourlyRate: 45_000 };
   const cancel = { action: "cancel-scheduled-rate", rateId: scheduled.rateId };
@@ -32,7 +32,7 @@ test("scheduled rates can be corrected or canceled without changing active rates
   assert.notEqual(correction.rateId, scheduled.rateId, "a lock computed with the prior identity must become stale");
   const corrected = (await rates()).find(({ id }) => id === correction.rateId);
   assert.deepEqual(corrected, { id: correction.rateId, employeeId, payrollOutletId: outletId,
-    ...terms, monthlyBaseSalary: edit.monthlyBaseSalary, overtimeHourlyRate: edit.overtimeHourlyRate, createdAt: corrected.createdAt });
+    ...terms, monthlyBaseSalary: edit.monthlyBaseSalary, overtimeHourlyRate: edit.overtimeHourlyRate, mealAllowanceDaily: 15_000, createdAt: corrected.createdAt });
   assert.equal((await post(cancel, 404)).code, "MONTHLY_RATE_NOT_FOUND");
   await post({ ...cancel, rateId: correction.rateId });
   assert.deepEqual(await rates(), before.filter(({ id }) => id !== scheduled.rateId), "cancel preserves all other versions and their dates");

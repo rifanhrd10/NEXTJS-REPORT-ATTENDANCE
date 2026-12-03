@@ -55,6 +55,7 @@ function rateTerms(body: Record<string, unknown>) {
   return {
     monthlyBaseSalary: numberField(body, "monthlyBaseSalary", { min: 1, max: 1_000_000_000 }),
     overtimeHourlyRate: numberField(body, "overtimeHourlyRate", { min: 0, max: 1_000_000_000 }),
+    mealAllowanceDaily: numberField(body, "mealAllowanceDaily", { min: 0, max: 1_000_000_000, optional: true }),
     effectiveFrom: dateKeyField(stringField(body, "effectiveFrom"), "effectiveFrom"),
     effectiveTo: body.effectiveTo ? dateKeyField(stringField(body, "effectiveTo"), "effectiveTo") : null,
   };

@@ -48,6 +48,7 @@ export function PreviewResults({ preview, busy, canEdit, onSettings, onOpenSlip,
   onOpenSlip: OpenSlip; onLock: () => void; onRemoveUnassigned: (id: string) => void;
 }) {
   const { period, missingRateEmployees, inactiveMonthlyEmployees, unassignedAdditions, slips } = preview;
+  const mealAllowanceAmount = slips.reduce((total, slip) => total + (slip.snapshot.totals.mealAllowanceAmount ?? 0), 0);
   const blockers = [
     { label: "Gaji pokok belum diisi", employees: missingRateEmployees },
     { label: "Tanggal terakhir dibayar belum diisi", employees: inactiveMonthlyEmployees },
@@ -55,6 +56,7 @@ export function PreviewResults({ preview, busy, canEdit, onSettings, onOpenSlip,
   return <section className="payroll-card payroll-preview" aria-label="Hasil hitung gaji">
     <header className="payroll-heading">
       <div><h4>Hasil hitung gaji</h4><p>{period.outletName} · {formatDisplayDateRange(period.dateFrom, period.dateTo)}</p></div>
+      {mealAllowanceAmount > 0 && <div><small>Total uang makan</small><div><strong>{formatMoney(mealAllowanceAmount)}</strong></div></div>}
     </header>
     {blockers.length > 0 && <div className="form-error payroll-issue">
       {blockers.map(({ label, employees }) => <div key={label}><strong>{label}</strong><p>{employees.map(({ code, name }) => `${code} ${name}`).join(", ")}</p></div>)}
@@ -187,9 +189,11 @@ export function EmployeeSlipDetails({ slip, busy, openAdditions, onAddition, onO
   const [editingAdditions, setEditingAdditions] = useState(openAdditions);
   const { currency, totals, salaryScheme, items, additions } = slip.snapshot;
   const deductions = [];
+  const mealDays = [];
   const monthlySalaries = new Set<number>();
   if (!openAdditions) for (const item of items) {
     if (item.deductionReason) deductions.push(item);
+    if (item.mealAllowanceAmount) mealDays.push(item);
     if (item.monthlyBaseSalary != null) monthlySalaries.add(item.monthlyBaseSalary);
   }
   return <>
@@ -199,6 +203,7 @@ export function EmployeeSlipDetails({ slip, busy, openAdditions, onAddition, onO
         {monthlySalaries.size > 0 && <div><dt>Gaji pokok bulanan</dt><dd>{Array.from(monthlySalaries, (value) => formatMoney(value, currency)).join(" / ")}</dd></div>}
         <div><dt>Gaji reguler</dt><dd>{formatMoney(totals.regularAmount, currency)}</dd></div>
         <div><dt>Upah lembur</dt><dd>{formatMoney(totals.overtimeAmount, currency)}</dd></div>
+        {totals.mealAllowanceAmount != null && <div><dt>Uang makan</dt><dd>{formatMoney(totals.mealAllowanceAmount, currency)}</dd></div>}
         <div><dt>Potongan</dt><dd>{formatMoney(totals.deductionsAmount, currency)}</dd></div>
         <div><dt>Tambahan gaji</dt><dd>{formatMoney(totals.additionsAmount ?? 0, currency)}</dd></div>
         {Boolean(slip.adjustments?.length) && <div><dt>Gaji bersih awal</dt><dd>{formatMoney(slip.originalNetAmount, currency)}</dd></div>}
@@ -208,6 +213,9 @@ export function EmployeeSlipDetails({ slip, busy, openAdditions, onAddition, onO
       </details>}
       {deductions.length > 0 && <details className="payroll-fold"><summary>Rincian potongan</summary>
         <ul className="payroll-item-list">{deductions.map(({ workDate, deductionReason, deductionsAmount }) => <li key={workDate}>{formatDisplayDate(workDate)} · {deductionReason} · {formatMoney(deductionsAmount, currency)}</li>)}</ul>
+      </details>}
+      {mealDays.length > 0 && <details className="payroll-fold"><summary>Rincian uang makan · {mealDays.length} hari</summary>
+        <ul className="payroll-item-list">{mealDays.map(({ workDate, mealAllowanceAmount }) => <li key={workDate}>{formatDisplayDate(workDate)} · {formatMoney(mealAllowanceAmount ?? 0, currency)}</li>)}</ul>
       </details>}
     </>}
     {onAddition ? <>

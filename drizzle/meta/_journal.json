@@ -113,6 +113,13 @@
       "when": 1795580294558,
       "tag": "0015_payroll_additions",
       "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "6",
+      "when": 1795580294559,
+      "tag": "0016_payroll_meal_rates",
+      "breakpoints": true
     }
   ]
 }

@@ -1,7 +1,7 @@
 "use client";
 
 import { type FormEvent, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
-import type { OvertimeEntry, PayrollPendingRequests, PayrollPreview as Preview, PayrollSlip as Slip } from "../../db/payroll-store";
+import type { OvertimeEntry, PayrollPendingRequests, PayrollPreview as Preview, PayrollRate as Rate, PayrollSlip as Slip } from "../../db/payroll-store";
 import { UiIcon } from "../ui-icon";
 import { AdminOverview } from "./admin-overview";
 import { deductionRules, type AttendanceDeductionPolicy, type DeductionRates } from "./attendance-deductions";
@@ -12,7 +12,6 @@ import "./payroll-panel.css";
 
 type Employee = { employeeId: string; code: string; name: string; outletId: string; position: string; status: string };
 type Outlet = { id: string; name: string; status?: string; timezone?: string };
-type Rate = { id: string; employeeId: string; monthlyBaseSalary: number; payrollOutletId: string; overtimeHourlyRate: number; effectiveFrom: string; effectiveTo: string | null; createdAt: string };
 type Overtime = Pick<OvertimeEntry, "id" | "employeeName" | "outletId" | "workDate" | "requestedStart" | "requestedEnd" | "reason" | "decisionReason" | "status" | "approvedMinutes" | "actualMinutes" | "payableMinutes">;
 type Period = Preview["period"];
 export type PayrollApprovalScope = Pick<Period, "id" | "outletName" | "dateFrom" | "dateTo"> & { requestIds: string[] };
@@ -147,6 +146,7 @@ function EmployeeRateForm({ rate, editing = false, today, busy, onSave, onCancel
     return {
       monthlyBaseSalary: rate ? String(rate.monthlyBaseSalary) : "1800000",
       overtimeHourlyRate: rate ? String(rate.overtimeHourlyRate) : "",
+      mealAllowanceDaily: String(rate?.mealAllowanceDaily ?? 0),
       effectiveFrom: editing && rate ? rate.effectiveFrom : nextDate > today ? nextDate : today,
       effectiveTo: editing ? rate?.effectiveTo ?? "" : "",
       replaceOpenRate: !editing && rate?.effectiveTo === null,
@@ -157,6 +157,7 @@ function EmployeeRateForm({ rate, editing = false, today, busy, onSave, onCancel
     try {
       await onSave({
         monthlyBaseSalary: Number(form.monthlyBaseSalary), overtimeHourlyRate: Number(form.overtimeHourlyRate),
+        mealAllowanceDaily: Number(form.mealAllowanceDaily),
         effectiveFrom: form.effectiveFrom, ...(form.effectiveTo ? { effectiveTo: form.effectiveTo } : {}),
         ...(form.replaceOpenRate ? { replaceOpenRate: true } : {}),
       });
@@ -166,9 +167,11 @@ function EmployeeRateForm({ rate, editing = false, today, busy, onSave, onCancel
     <div className="payroll-two">
       <label>Gaji pokok bulanan (Rp)<input required type="number" min={1} max={1_000_000_000} step={1} value={form.monthlyBaseSalary} disabled={busy} onChange={(event) => setForm({ ...form, monthlyBaseSalary: event.target.value })}/></label>
       <label>Tarif lembur per jam (Rp)<input required type="number" min={0} max={1_000_000_000} step={1} value={form.overtimeHourlyRate} disabled={busy} onChange={(event) => setForm({ ...form, overtimeHourlyRate: event.target.value })}/></label>
+      <label>Uang makan per hari (Rp)<input required type="number" min={0} max={1_000_000_000} step={1} inputMode="numeric" value={form.mealAllowanceDaily} disabled={busy} onChange={(event) => setForm({ ...form, mealAllowanceDaily: event.target.value })}/></label>
+      <label>{editing ? "Tanggal mulai berlaku" : "Tarif baru mulai berlaku"}<input required type="date"
+        min={editing ? shiftDate(today, 1) : undefined} value={form.effectiveFrom} disabled={busy} onChange={(event) => setForm({ ...form, effectiveFrom: event.target.value })}/></label>
     </div>
-    <label>{editing ? "Tanggal mulai berlaku" : "Tarif baru mulai berlaku"}<input required type="date"
-      min={editing ? shiftDate(today, 1) : undefined} value={form.effectiveFrom} disabled={busy} onChange={(event) => setForm({ ...form, effectiveFrom: event.target.value })}/></label>
+    <small className="payroll-help">Uang makan dihitung sekali per hari dengan absen masuk dan pulang yang valid. Isi 0 jika tidak berlaku.</small>
     {!editing && rate?.effectiveTo === null && <label className="payroll-replace-rate">
       <input type="checkbox" checked={form.replaceOpenRate} disabled={busy} onChange={(event) => setForm({ ...form, replaceOpenRate: event.target.checked })}/>
       Akhiri tarif lama sehari sebelum tarif baru berlaku
@@ -188,6 +191,7 @@ function RateAmounts({ rate }: { rate: Rate }) {
   return <dl className="payroll-rate-amounts">
     <div><dt>Gaji pokok</dt><dd>{formatMoney(rate.monthlyBaseSalary)}</dd></div>
     <div><dt>Lembur / jam</dt><dd>{formatMoney(rate.overtimeHourlyRate)}</dd></div>
+    <div><dt>Uang makan / hari</dt><dd>{formatMoney(rate.mealAllowanceDaily)}</dd></div>
   </dl>;
 }
 
@@ -645,6 +649,7 @@ export function PayrollEmployeePanel() {
           <dl>
             <div><dt>Reguler</dt><dd>{formatMoney(slip.snapshot.totals.regularAmount, slip.snapshot.currency)}</dd></div>
             <div><dt>Lembur</dt><dd>{formatMoney(slip.snapshot.totals.overtimeAmount, slip.snapshot.currency)}</dd></div>
+            {slip.snapshot.totals.mealAllowanceAmount != null && <div><dt>Uang makan</dt><dd>{formatMoney(slip.snapshot.totals.mealAllowanceAmount, slip.snapshot.currency)}</dd></div>}
             <div><dt>Potongan</dt><dd>{formatMoney(slip.snapshot.totals.deductionsAmount, slip.snapshot.currency)}</dd></div>
             {Boolean(slip.snapshot.additions?.length) && <div><dt>Tambahan gaji</dt><dd>{formatMoney(slip.snapshot.totals.additionsAmount ?? 0, slip.snapshot.currency)}</dd></div>}
             <div><dt>Neto awal</dt><dd>{formatMoney(slip.originalNetAmount, slip.snapshot.currency)}</dd></div>
@@ -655,7 +660,7 @@ export function PayrollEmployeePanel() {
           </details>}
           <details>
             <summary>Rincian hari dan penyesuaian</summary>
-            {slip.snapshot.items.map((item) => <p key={item.workDate}><strong>{item.workDate}</strong> · reguler aktual/dibayar {hours(item.actualRegularMinutes)}/{hours(item.payableRegularMinutes)} · lembur disetujui/aktual/dibayar {hours(item.approvedOvertimeMinutes)}/{hours(item.actualOvertimeMinutes)}/{hours(item.payableOvertimeMinutes)}{item.absenceKind ? ` · ${item.absenceKind} ${item.absencePaid ? "dibayar" : "tidak dibayar"}` : ""}</p>)}
+            {slip.snapshot.items.map((item) => <p key={item.workDate}><strong>{item.workDate}</strong> · reguler aktual/dibayar {hours(item.actualRegularMinutes)}/{hours(item.payableRegularMinutes)} · lembur disetujui/aktual/dibayar {hours(item.approvedOvertimeMinutes)}/{hours(item.actualOvertimeMinutes)}/{hours(item.payableOvertimeMinutes)}{item.mealAllowanceAmount ? ` · uang makan ${formatMoney(item.mealAllowanceAmount, slip.snapshot.currency)}` : ""}{item.absenceKind ? ` · ${item.absenceKind} ${item.absencePaid ? "dibayar" : "tidak dibayar"}` : ""}</p>)}
             {slip.adjustments.map((entry) => <p key={entry.id}>{entry.reason}: {formatMoney(entry.amount, slip.snapshot.currency)}</p>)}
           </details>
         </article>

@@ -51,7 +51,7 @@ ul.payroll-list { list-style: none; padding: 0; margin: 0; }
 .payroll-rate-identity small { display: block; color: var(--muted); font-size: var(--ui-label-size); }
 .payroll-rate-search { width: min(100%, 19rem); }
 .payroll-rate-action { grid-column: 3; grid-row: 1; align-self: center; }
-.payroll-rate-amounts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 0; }
+.payroll-rate-amounts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 0; }
 .payroll-rate-amounts dt, .payroll-rate-dates p { color: var(--muted); font-size: var(--ui-label-size); }
 .payroll-rate-amounts dd { margin: 3px 0 0; font-weight: 650; font-variant-numeric: tabular-nums; }
 .payroll-rate-dates { grid-column: 1 / -1; font-size: var(--ui-label-size); }

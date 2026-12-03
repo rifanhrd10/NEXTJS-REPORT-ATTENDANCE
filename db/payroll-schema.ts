@@ -25,6 +25,11 @@ export const payrollMonthlyRates = sqliteTable("payroll_monthly_rates", {
   payrollOutletId: text("payroll_outlet_id").notNull().references(() => outlets.id),
 });
 
+export const payrollMealRates = sqliteTable("payroll_meal_rates", {
+  rateId: text("rate_id").primaryKey().notNull().references(() => payrollMonthlyRates.rateId, { onDelete: "cascade" }),
+  dailyAmount: integer("daily_amount").notNull(),
+});
+
 export const payrollAttendancePolicies = sqliteTable("payroll_attendance_policies", {
   outletId: text("outlet_id").notNull().references(() => outlets.id),
   effectiveFrom: text("effective_from").notNull(),

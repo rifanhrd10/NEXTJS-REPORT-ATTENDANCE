@@ -38,6 +38,19 @@ async function jsonRequest(url:string, init?:RequestInit, mobile=false) {
 function today() { return new Date().toISOString().slice(0,10); }
 function inDays(days:number) { const value=new Date(); value.setUTCDate(value.getUTCDate()+days); return value.toISOString().slice(0,10); }
 
+async function loadRequests(query: string, requestIds?: string[]) {
+  if (!requestIds) {
+    const payload = await jsonRequest(query);
+    return (payload.requests as RequestItem[] | undefined) ?? [];
+  }
+  const batches: Array<Promise<Record<string, unknown>>> = [];
+  for (let offset = 0; offset < requestIds.length; offset += 100) {
+    const ids = requestIds.slice(offset, offset + 100).join(",");
+    batches.push(jsonRequest(`${query}&status=pending&requestIds=${encodeURIComponent(ids)}`));
+  }
+  return (await Promise.all(batches)).flatMap((payload) => (payload.requests as RequestItem[] | undefined) ?? []);
+}
+
 export function RequestsAdminPanel({ initialDate, payrollReview, onBackToPayroll }: {
   initialDate: string; payrollReview?: PayrollApprovalScope; onBackToPayroll?: () => void;
 }) {
@@ -65,18 +78,18 @@ export function RequestsAdminPanel({ initialDate, payrollReview, onBackToPayroll
   const grantEmployeeId = activeEmployees.some(({id}) => id === grant.employeeId) ? grant.employeeId : "";
   const from = payrollReview?.dateFrom ?? inDays(-90 + rangeOffset);
   const to = payrollReview?.dateTo ?? inDays(275 + rangeOffset);
-  const requestQuery = `/api/operations/requests?from=${from}&to=${to}${payrollReview ? `&outletId=${encodeURIComponent(payrollReview.outletId)}&status=pending` : ""}`;
+  const requestQuery = `/api/operations/requests?from=${from}&to=${to}`;
 
   const load=useCallback(()=>Promise.all([
-    jsonRequest(requestQuery),
+    loadRequests(requestQuery, payrollReview?.requestIds),
     jsonRequest("/api/master"),
     jsonRequest("/api/operations/requests/delegations"),
-  ]).then(([requestData,masterData,delegationData])=>{
-    setRequests((requestData.requests as RequestItem[]) ?? []);
+  ]).then(([requestItems,masterData,delegationData])=>{
+    setRequests(requestItems);
     setMaster({employees:(masterData.employees as Master["employees"])??[],admins:(masterData.admins as Master["admins"])??[],outlets:(masterData.outlets as Master["outlets"])??[]});
     setDelegations((delegationData.delegations as Delegation[])??[]);
     setError("");
-  }).catch((value)=>setError(value instanceof Error?value.message:"Gagal memuat permohonan.")).finally(()=>setLoading(false)),[requestQuery]);
+  }).catch((value)=>setError(value instanceof Error?value.message:"Gagal memuat permohonan.")).finally(()=>setLoading(false)),[requestQuery, payrollReview]);
   useEffect(()=>{ void load(); },[load]);
 
   async function mutate(body:Record<string,unknown>,success="Perubahan tersimpan.") {
@@ -150,7 +163,7 @@ export function RequestsAdminPanel({ initialDate, payrollReview, onBackToPayroll
       {error?<p className="requests-panel__error" role="alert">{error}</p>:null}{message?<p className="requests-panel__success" role="status">{message}</p>:null}
       {workflow==="approvals" && <>
         {payrollReview ? <div className="report-period" aria-label="Periode payroll">
-          <div><span>Pengajuan menunggu · {payrollReview.outletName}</span><strong>{formatDisplayDateRange(from, to)}</strong></div>
+          <div><span>Payroll · {payrollReview.outletName}</span><strong>{formatDisplayDateRange(from, to)}</strong></div>
         </div> : <>
           <div className="report-period" role="group" aria-label="Periode permohonan">
             <button className="period-step" aria-label="Periode sebelumnya" onClick={()=>setRangeOffset(value=>value-365)} type="button">‹</button>

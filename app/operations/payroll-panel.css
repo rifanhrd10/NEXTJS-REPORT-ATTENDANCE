@@ -55,9 +55,11 @@ ul.payroll-list { list-style: none; padding: 0; margin: 0; }
 .payroll-rate-amounts dt, .payroll-rate-dates p { color: var(--muted); font-size: var(--ui-label-size); }
 .payroll-rate-amounts dd { margin: 3px 0 0; font-weight: 650; font-variant-numeric: tabular-nums; }
 .payroll-rate-dates { grid-column: 1 / -1; font-size: var(--ui-label-size); }
+.payroll-rate-upcoming { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr); align-items: start; gap: 8px 14px; padding-top: 10px; border-top: 1px solid var(--line); }
+.payroll-rate-upcoming small { display: block; color: var(--muted); font-size: var(--ui-label-size); }
 .payroll-rate-dates p { margin: 0; }
 @media (max-width: 620px) {
-  .payroll-rate { grid-template-columns: minmax(0, 1fr); }
+  .payroll-rate, .payroll-rate-upcoming { grid-template-columns: minmax(0, 1fr); }
   .payroll-rate-action { grid-column: auto; grid-row: auto; }
   .payroll-rate-search, .payroll-rate-action button { width: 100%; }
 }

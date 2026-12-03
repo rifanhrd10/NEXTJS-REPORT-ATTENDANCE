@@ -466,6 +466,7 @@ export async function listWorkforceRequests(input: {
   employeeId?: string;
   from: string;
   outletIds?: string[];
+  requestIds?: string[];
   status?: RequestStatus;
   to: string;
 }) {
@@ -480,6 +481,10 @@ export async function listWorkforceRequests(input: {
   if (input.status) {
     conditions.push("r.status = ?");
     bindings.push(input.status);
+  }
+  if (input.requestIds) {
+    conditions.push("r.id IN (SELECT value FROM json_each(?))");
+    bindings.push(JSON.stringify(input.requestIds));
   }
   if (input.outletIds) {
     if (!input.outletIds.length) return [];

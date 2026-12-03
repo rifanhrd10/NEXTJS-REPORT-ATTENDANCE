@@ -1,7 +1,7 @@
 "use client";
 
 import { type FormEvent, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
-import type { OvertimeEntry, PayrollPreview as Preview, PayrollSlip as Slip } from "../../db/payroll-store";
+import type { OvertimeEntry, PayrollPendingRequests, PayrollPreview as Preview, PayrollSlip as Slip } from "../../db/payroll-store";
 import { UiIcon } from "../ui-icon";
 import { AdminOverview } from "./admin-overview";
 import { deductionRules, type AttendanceDeductionPolicy, type DeductionRates } from "./attendance-deductions";
@@ -15,7 +15,7 @@ type Outlet = { id: string; name: string; status?: string };
 type Rate = { id: string; employeeId: string; monthlyBaseSalary: number; payrollOutletId: string; overtimeHourlyRate: number; effectiveFrom: string; effectiveTo: string | null; createdAt: string };
 type Overtime = Pick<OvertimeEntry, "id" | "employeeName" | "outletId" | "workDate" | "requestedStart" | "requestedEnd" | "reason" | "decisionReason" | "status" | "approvedMinutes" | "actualMinutes" | "payableMinutes">;
 type Period = Preview["period"];
-export type PayrollApprovalScope = Pick<Period, "id" | "outletId" | "outletName" | "dateFrom" | "dateTo">;
+export type PayrollApprovalScope = Pick<Period, "id" | "outletName" | "dateFrom" | "dateTo"> & { requestIds: string[] };
 type AdminData = { employees: Employee[]; outlets: Outlet[]; rates: Rate[]; overtime: Overtime[]; periods: Period[]; slips: Slip[]; deductionPolicies: AttendanceDeductionPolicy[]; canEditDeductions: boolean; preview?: Preview };
 type EmployeeData = { slips: Slip[]; overtime: Overtime[]; breaks: Array<{ id: string; workDate: string; startedAt: string; endedAt: string | null }>; openBreak: { id: string; workDate: string; startedAt: string } | null };
 
@@ -181,6 +181,13 @@ function EmployeeRateForm({ rate, hasOpenRate, today, busy, onSave, onCancel }: 
   </form>;
 }
 
+function RateAmounts({ rate }: { rate: Rate }) {
+  return <dl className="payroll-rate-amounts">
+    <div><dt>Gaji pokok</dt><dd>{formatMoney(rate.monthlyBaseSalary)}</dd></div>
+    <div><dt>Lembur / jam</dt><dd>{formatMoney(rate.overtimeHourlyRate)}</dd></div>
+  </dl>;
+}
+
 export function PayrollAdminPanel({ today, initialPeriodId = "", onReviewWorkforce }: {
   today: string; initialPeriodId?: string; onReviewWorkforce: (scope: PayrollApprovalScope) => void;
 }) {
@@ -194,7 +201,7 @@ export function PayrollAdminPanel({ today, initialPeriodId = "", onReviewWorkfor
   const [overtimeMonth, setOvertimeMonth] = useState(currentMonth);
   const [overtimeHistory, setOvertimeHistory] = useState(false);
   const [overtimeReview, setOvertimeReview] = useState<PayrollApprovalScope | null>(null);
-  const [lockReview, setLockReview] = useState<{ overtime: boolean; workforce: boolean } | null>(null);
+  const [lockReview, setLockReview] = useState<PayrollPendingRequests | null>(null);
   const [draftId, setDraftId] = useState(initialPeriodId);
   const [historyId, setHistoryId] = useState("");
   const [dialog, setDialog] = useState<ActiveDialog | null>(null);
@@ -212,6 +219,7 @@ export function PayrollAdminPanel({ today, initialPeriodId = "", onReviewWorkfor
   const [loadedSelection, setLoadedSelection] = useState("");
   const [data, setData] = useState<AdminData>(emptyAdmin);
   const activeOutlets = useMemo(() => data.outlets.filter(({ status }) => status === "Aktif"), [data.outlets]);
+  const outletNames = useMemo(() => new Map(data.outlets.map(({ id, name }) => [id, name])), [data.outlets]);
   const activeEmployees = useMemo(() => data.employees.filter(({ status }) => status === "Aktif"), [data.employees]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -308,17 +316,14 @@ export function PayrollAdminPanel({ today, initialPeriodId = "", onReviewWorkfor
       showHistory(period);
     } catch (reason) {
       if (!(reason instanceof PayrollRequestError) || reason.payload.code !== "PAYROLL_PENDING_REQUESTS") return;
-      const details = reason.payload.details as { pendingOvertime?: number; pendingWorkforce?: number } | undefined;
-      setLockReview(details
-        ? { overtime: Number(details.pendingOvertime) > 0, workforce: Number(details.pendingWorkforce) > 0 }
-        : { overtime: true, workforce: true });
+      setLockReview(reason.payload.details as PayrollPendingRequests);
     }
   }
-  function reviewOvertime(period: Period) {
+  function reviewOvertime(period: Period, requestIds: string[]) {
     closeDialog();
     setOvertimeMonth(period.dateFrom.slice(0, 7));
     setOvertimeHistory(false);
-    setOvertimeReview(period);
+    setOvertimeReview({ ...period, requestIds });
     changeSection("overtime");
   }
   async function saveAndReload(fields: Record<string, unknown>) {
@@ -346,8 +351,9 @@ export function PayrollAdminPanel({ today, initialPeriodId = "", onReviewWorkfor
   const pending = busy || loading || !ready;
   const draftPeriods = ready && section === "period" ? data.periods.filter(({ id, status }) => status === "preview" && id !== draftId) : [];
   const lockedPeriods = ready && section === "history" ? data.periods.filter(({ status }) => status === "locked") : [];
-  const visibleOvertime = ready ? data.overtime.filter(({ status, outletId }) =>
-    (!overtimeReview || outletId === overtimeReview.outletId) && (overtimeHistory ? status !== "pending" : status === "pending")) : [];
+  const reviewIds = useMemo(() => overtimeReview ? new Set(overtimeReview.requestIds) : null, [overtimeReview]);
+  const visibleOvertime = ready ? data.overtime.filter(({ id, status }) =>
+    (!reviewIds || reviewIds.has(id)) && (overtimeHistory ? status !== "pending" : status === "pending")) : [];
   const currentOvertime = dialog?.kind === "overtime" ? data.overtime.find(({ id }) => id === dialog.id) : undefined;
   const selectedSlips = section === "period" ? preview?.slips : lockedPeriod && data.slips.filter(({ periodId }) => periodId === lockedPeriod.id);
   const selectedSlip = dialog?.kind === "slip" || dialog?.kind === "addition" || dialog?.kind === "correction"
@@ -432,19 +438,19 @@ export function PayrollAdminPanel({ today, initialPeriodId = "", onReviewWorkfor
         {!overtimeReview && <MonthPicker label="Bulan lembur" month={overtimeMonth} onChange={(month) => { setOvertimeMonth(month); setError(""); }}/>}
       </div>
       {overtimeReview && <div className="payroll-line">
-        <div><strong>{overtimeReview.outletName}</strong><small>{formatDisplayDateRange(overtimeReview.dateFrom, overtimeReview.dateTo)}</small></div>
+        <div><strong>Payroll · {overtimeReview.outletName}</strong><small>{formatDisplayDateRange(overtimeReview.dateFrom, overtimeReview.dateTo)}</small></div>
         <div className="row-actions">
           <button type="button" className="secondary-button" onClick={() => changeSection("period")}>Kembali ke penggajian</button>
           <button type="button" className="secondary-button" onClick={() => setOvertimeReview(null)}>Lihat lembur per bulan</button>
         </div>
       </div>}
       {visibleOvertime.length > 0 && <div className="payroll-list">{visibleOvertime.map((item) => <div className="payroll-line" key={item.id}>
-        <div><strong>{item.employeeName}</strong><small>{formatDisplayDate(item.workDate)} · {item.requestedStart}–{item.requestedEnd}</small></div>
+        <div><strong>{item.employeeName}</strong><small>{outletNames.get(item.outletId) ?? item.outletId} · {formatDisplayDate(item.workDate)} · {item.requestedStart}–{item.requestedEnd}</small></div>
         <span className={`payroll-chip ${item.status === "approved" ? "good" : item.status === "pending" ? "warning" : ""}`}>{overtimeStatus[item.status]}</span>
         <button type="button" className="secondary-button" onClick={() => openDialog({ kind: "overtime", id: item.id })}>{item.status === "pending" ? "Tinjau" : "Rincian"}</button>
       </div>)}</div>}
       {ready && !visibleOvertime.length && <p className="empty-state">{overtimeReview
-        ? overtimeHistory ? "Belum ada riwayat lembur untuk outlet dan periode ini." : "Tidak ada lembur menunggu untuk outlet dan periode ini."
+        ? overtimeHistory ? "Belum ada riwayat untuk pengajuan ini." : "Tidak ada lagi lembur yang menahan payroll dari daftar ini."
         : overtimeHistory ? "Belum ada riwayat lembur bulan ini." : "Tidak ada pengajuan menunggu bulan ini."}</p>}
     </section>}
 
@@ -457,17 +463,15 @@ export function PayrollAdminPanel({ today, initialPeriodId = "", onReviewWorkfor
         {filteredEmployees.length > 0 ? <ul className="payroll-list">
             {filteredEmployees.map(({ employeeId, name, code }) => {
               const current = currentRate.get(employeeId);
-              const rate = current ?? nextRate.get(employeeId);
+              const upcoming = nextRate.get(employeeId);
+              const rate = current ?? upcoming;
               return <li className="payroll-rate" key={employeeId}>
                 <div className="payroll-rate-identity">
                   <div><strong>{name}</strong><small>{code}</small></div>
                   {!current && <span className="payroll-chip warning">{rate ? "Belum berlaku" : "Belum diatur"}</span>}
                 </div>
                 {rate && <>
-                  <dl className="payroll-rate-amounts">
-                    <div><dt>Gaji pokok</dt><dd>{formatMoney(rate.monthlyBaseSalary)}</dd></div>
-                    <div><dt>Lembur / jam</dt><dd>{formatMoney(rate.overtimeHourlyRate)}</dd></div>
-                  </dl>
+                  <RateAmounts rate={rate}/>
                   <details className="payroll-fold payroll-rate-dates">
                     <summary>Tanggal berlaku</summary>
                     <p>{rate.effectiveTo ? formatDisplayDateRange(rate.effectiveFrom, rate.effectiveTo) : `${formatDisplayDate(rate.effectiveFrom)} – seterusnya`}</p>
@@ -475,6 +479,10 @@ export function PayrollAdminPanel({ today, initialPeriodId = "", onReviewWorkfor
                 </>}
                 <div className="payroll-rate-action"><button type="button" className="secondary-button" disabled={pending}
                   aria-label={`Atur tarif ${name} (${code})`} onClick={() => openDialog({ kind: "rate", employeeId })}>Atur tarif</button></div>
+                {current && upcoming && <div className="payroll-rate-upcoming">
+                  <div><strong>Tarif berikutnya</strong><small>Mulai {formatDisplayDate(upcoming.effectiveFrom)}</small></div>
+                  <RateAmounts rate={upcoming}/>
+                </div>}
               </li>;
             })}
         </ul> : !loading && <p className="empty-state">{activeEmployees.length ? "Karyawan tidak ditemukan." : "Belum ada karyawan aktif."}</p>}
@@ -505,8 +513,10 @@ export function PayrollAdminPanel({ today, initialPeriodId = "", onReviewWorkfor
       context={`${preview.period.outletName} · ${formatDisplayDateRange(preview.period.dateFrom, preview.period.dateTo)}`}>
       <p>Setelah dikunci, slip tidak bisa dihitung ulang. Jika ada koreksi, buka slip terkait di Riwayat gaji.</p>
       {lockReview && <div className="row-actions">
-        {lockReview.overtime && <button type="button" className="secondary-button" disabled={pending} onClick={() => reviewOvertime(preview.period)}>Tinjau pengajuan lembur</button>}
-        {lockReview.workforce && <button type="button" className="secondary-button" disabled={pending} onClick={() => onReviewWorkforce(preview.period)}>Tinjau cuti dan pengajuan lain</button>}
+        {lockReview.pendingOvertime > 0 && <button type="button" className="secondary-button" disabled={pending}
+          onClick={() => reviewOvertime(preview.period, lockReview.overtimeIds)}>Tinjau pengajuan lembur ({lockReview.pendingOvertime})</button>}
+        {lockReview.pendingWorkforce > 0 && <button type="button" className="secondary-button" disabled={pending}
+          onClick={() => onReviewWorkforce({ ...preview.period, requestIds: lockReview.workforceIds })}>Tinjau cuti dan pengajuan lain ({lockReview.pendingWorkforce})</button>}
       </div>}
       <div className="row-actions">
         <button type="button" className="secondary-button" disabled={pending} onClick={closeDialog}>Batal</button>
@@ -514,7 +524,8 @@ export function PayrollAdminPanel({ today, initialPeriodId = "", onReviewWorkfor
       </div>
     </PayrollDialog>}
     {currentOvertime && <PayrollDialog title={currentOvertime.status === "pending" ? "Tinjau lembur" : "Rincian lembur"}
-      busy={pending} error={error} onClose={closeDialog} context={`${currentOvertime.employeeName} · ${formatDisplayDate(currentOvertime.workDate)}`}>
+      busy={pending} error={error} onClose={closeDialog}
+      context={`${currentOvertime.employeeName} · ${outletNames.get(currentOvertime.outletId) ?? currentOvertime.outletId} · ${formatDisplayDate(currentOvertime.workDate)}`}>
       <OvertimeDetails item={currentOvertime} busy={pending} onDecide={async (fields) => {
         await mutate({ action: "decide-overtime", overtimeId: currentOvertime.id, ...fields });
         closeDialog();

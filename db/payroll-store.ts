@@ -3,7 +3,7 @@ import { dateInZone, shiftDate, shiftInterval } from "../app/operations/time";
 import { deductionAmount, deductionRules, type AttendanceDeductionPolicy, type DeductionKey, type DeductionRates } from "../app/operations/attendance-deductions";
 import { listAttendanceRecords, listAdminMasterData, type ApiAttendanceRecord } from "./attendance-store";
 import { appendAuditLog, type AuditActor } from "./audit-store";
-import { getD1, type D1PreparedStatementLike } from "./runtime";
+import { getD1, type D1DatabaseLike, type D1PreparedStatementLike } from "./runtime";
 import { listRosterAssignments, getRosterAssignment } from "./roster-store";
 import { listApprovedAbsences, type ApprovedAbsence } from "./workforce-store";
 
@@ -132,6 +132,13 @@ export type PayrollPreview = {
   missingRateEmployees: Array<{ id: string; code: string; name: string }>;
   inactiveMonthlyEmployees: Array<{ id: string; code: string; name: string }>;
   unassignedAdditions: Array<PayrollAddition & { employeeId: string; employeeName: string }>;
+};
+
+export type PayrollPendingRequests = {
+  pendingOvertime: number;
+  pendingWorkforce: number;
+  overtimeIds: string[];
+  workforceIds: string[];
 };
 
 type RateRow = { id: string; employee_id: string; overtime_hourly_rate: number; effective_from: string; effective_to: string | null; created_at: string; monthly_base_salary: number; payroll_outlet_id: string };
@@ -869,24 +876,42 @@ export async function changePayrollAddition(input: {
   return additionId;
 }
 
+async function payrollPendingProblem(db: D1DatabaseLike,
+  period: Pick<PeriodRow, "outlet_id" | "date_from" | "date_to">, lockItemsJson: string) {
+  // Match both lock guards: pending work in the payroll outlet, or on any employee day being locked.
+  const { results = [] } = await db.prepare(`WITH bounds AS (
+    SELECT ? outlet_id, ? date_from, ? date_to
+  ), source AS (
+    SELECT value->>'employeeId' employee_id, value->>'workDate' work_date FROM json_each(?)
+  )
+  SELECT 'overtime' kind, o.id FROM overtime_requests o CROSS JOIN bounds b
+    WHERE o.status='pending' AND o.work_date BETWEEN b.date_from AND b.date_to
+      AND (o.outlet_id=b.outlet_id OR EXISTS (
+        SELECT 1 FROM source s WHERE s.employee_id=o.employee_id AND s.work_date=o.work_date
+      ))
+  UNION ALL
+  SELECT 'workforce' kind, w.id FROM workforce_requests w CROSS JOIN bounds b
+    WHERE w.status='pending' AND w.start_date<=b.date_to AND w.end_date>=b.date_from
+      AND (w.outlet_id=b.outlet_id OR EXISTS (
+        SELECT 1 FROM source s WHERE s.employee_id=w.employee_id AND s.work_date BETWEEN w.start_date AND w.end_date
+      ))`).bind(period.outlet_id, period.date_from, period.date_to, lockItemsJson)
+    .all<{ kind: "overtime" | "workforce"; id: string }>();
+  if (!results.length) return null;
+  const overtimeIds: string[] = [], workforceIds: string[] = [];
+  for (const { kind, id } of results) (kind === "overtime" ? overtimeIds : workforceIds).push(id);
+  return new ApiProblem(409, "PAYROLL_PENDING_REQUESTS", "Tinjau pengajuan yang menahan penguncian payroll.", {
+    pendingOvertime: overtimeIds.length, pendingWorkforce: workforceIds.length, overtimeIds, workforceIds,
+  } satisfies PayrollPendingRequests);
+}
+
 export async function lockPayrollPeriod(input: { periodId: string; actorAdminId: string; requestId: string }) {
   await ensurePayrollSchema(); const db = await getD1(); const period = await db.prepare("SELECT * FROM payroll_periods WHERE id=?").bind(input.periodId).first<{ id: string; outlet_id: string; date_from: string; date_to: string; status: string }>();
   if (!period) throw new ApiProblem(404, "PAYROLL_PERIOD_NOT_FOUND", "Periode payroll tidak ditemukan."); if (period.status !== "preview") throw new ApiProblem(409, "PAYROLL_ALREADY_LOCKED", "Periode payroll sudah dikunci.");
-  const pendingOvertime = await db.prepare("SELECT COUNT(*) total FROM overtime_requests WHERE outlet_id=? AND status='pending' AND work_date BETWEEN ? AND ?").bind(period.outlet_id, period.date_from, period.date_to).first<{ total: number }>();
-  const workforceExists = await db.prepare("SELECT 1 ok FROM sqlite_master WHERE type='table' AND name='workforce_requests'").first<{ ok: number }>();
-  let pendingWorkforce = 0; if (workforceExists) pendingWorkforce = (await db.prepare("SELECT COUNT(*) total FROM workforce_requests WHERE outlet_id=? AND status='pending' AND start_date<=? AND end_date>=?").bind(period.outlet_id, period.date_to, period.date_from).first<{ total: number }>())?.total ?? 0;
-  if ((pendingOvertime?.total ?? 0) + pendingWorkforce > 0) throw new ApiProblem(409, "PAYROLL_PENDING_REQUESTS", "Selesaikan semua pengajuan yang menunggu dalam periode sebelum mengunci payroll.", { pendingOvertime: pendingOvertime?.total ?? 0, pendingWorkforce });
   const now = new Date();
   const policyRevisions = new Map<string, string>();
   const ratesBySlip = new Map<string, Map<string, string>>();
   const sources = { now, policyRevisions, ratesBySlip, additionsJson: "[]" };
   const preview = await computePreview(period.id, period.outlet_id, period.date_from, period.date_to, sources);
-  if (preview.unassignedAdditions.length) throw new ApiProblem(409, "PAYROLL_ADDITION_UNASSIGNED", "Hapus tambahan untuk karyawan yang tidak lagi memiliki slip, atau perbaiki data gajinya.");
-  if (preview.missingRateEmployees.length) throw new ApiProblem(409, "PAYROLL_RATE_MISSING", "Tetapkan gaji pokok bulanan yang berlaku untuk karyawan dalam periode sebelum mengunci payroll.", { employees: preview.missingRateEmployees });
-  if (!preview.slips.length) throw new ApiProblem(409, "PAYROLL_EMPTY", "Tidak ada data payroll yang dapat dikunci pada periode ini.");
-  if (preview.inactiveMonthlyEmployees.length) throw new ApiProblem(409, "MONTHLY_RATE_END_REQUIRED", "Tentukan tanggal terakhir dibayar untuk karyawan nonaktif sebelum mengunci payroll.", { employees: preview.inactiveMonthlyEmployees });
-  await assertPayrollSourcesComplete(preview, now);
-  await installLockSourceGuard();
   const lockItems = preview.slips.flatMap((slip) => {
     const rateIds = ratesBySlip.get(slip.id)!;
     return slip.snapshot.items.map(({ workDate }) => ({
@@ -894,10 +919,19 @@ export async function lockPayrollPeriod(input: { periodId: string; actorAdminId:
       policyRevision: policyRevisions.get(workDate),
     }));
   });
+  const lockItemsJson = JSON.stringify(lockItems);
+  const pendingProblem = await payrollPendingProblem(db, period, lockItemsJson);
+  if (pendingProblem) throw pendingProblem;
+  if (preview.unassignedAdditions.length) throw new ApiProblem(409, "PAYROLL_ADDITION_UNASSIGNED", "Hapus tambahan untuk karyawan yang tidak lagi memiliki slip, atau perbaiki data gajinya.");
+  if (preview.missingRateEmployees.length) throw new ApiProblem(409, "PAYROLL_RATE_MISSING", "Tetapkan gaji pokok bulanan yang berlaku untuk karyawan dalam periode sebelum mengunci payroll.", { employees: preview.missingRateEmployees });
+  if (!preview.slips.length) throw new ApiProblem(409, "PAYROLL_EMPTY", "Tidak ada data payroll yang dapat dikunci pada periode ini.");
+  if (preview.inactiveMonthlyEmployees.length) throw new ApiProblem(409, "MONTHLY_RATE_END_REQUIRED", "Tentukan tanggal terakhir dibayar untuk karyawan nonaktif sebelum mengunci payroll.", { employees: preview.inactiveMonthlyEmployees });
+  await assertPayrollSourcesComplete(preview, now);
+  await installLockSourceGuard();
   const { results: fingerprints = [] } = await db.prepare(`WITH source AS (
     SELECT key, value->>'employeeId' employee_id, value->>'workDate' work_date FROM json_each(?)
   ) SELECT key, ${SOURCE_FINGERPRINT_SQL} fingerprint FROM source ORDER BY key`)
-    .bind(JSON.stringify(lockItems)).all<{ key: number; fingerprint: string }>();
+    .bind(lockItemsJson).all<{ key: number; fingerprint: string }>();
   const lockRows = lockItems.map((item, index) => [item.employeeId, item.workDate, item.slipId,
     item.rateId, item.policyRevision, fingerprints[index]?.fingerprint]);
   const lockedAt = new Date().toISOString();
@@ -926,10 +960,13 @@ export async function lockPayrollPeriod(input: { periodId: string; actorAdminId:
     await db.batch(statements);
   } catch (error) {
     const message = String(error);
-    if (message.includes("PAYROLL_PENDING_REQUESTS")) throw new ApiProblem(409, "PAYROLL_PENDING_REQUESTS", "Pengajuan baru muncul saat penguncian. Selesaikan pengajuan lalu hitung ulang.");
+    if (message.includes("PAYROLL_PENDING_REQUESTS") || message.includes("PAYROLL_SOURCE_CHANGED")) {
+      const pending = await payrollPendingProblem(db, period, lockItemsJson);
+      if (pending) throw pending;
+      throw new ApiProblem(409, "PAYROLL_SOURCE_CHANGED", "Data payroll berubah saat penguncian. Hitung ulang pratinjau.");
+    }
     if (message.includes("PAYROLL_OPEN_BREAK")) throw new ApiProblem(409, "PAYROLL_OPEN_BREAK", "Istirahat aktif muncul saat penguncian. Akhiri istirahat lalu hitung ulang.");
     if (message.includes("PAYROLL_UNPAIRED_ATTENDANCE")) throw new ApiProblem(409, "PAYROLL_UNPAIRED_ATTENDANCE", "Masih ada check-in atau check-out yang belum berpasangan.");
-    if (message.includes("PAYROLL_SOURCE_CHANGED")) throw new ApiProblem(409, "PAYROLL_SOURCE_CHANGED", "Data payroll berubah saat penguncian. Hitung ulang pratinjau.");
     if (message.includes("UNIQUE") || message.includes("constraint")) throw new ApiProblem(409, "PAYROLL_LOCK_CONFLICT", "Periode bertumpang tindih atau dikunci bersamaan oleh proses lain. Muat ulang data.");
     throw error;
   }

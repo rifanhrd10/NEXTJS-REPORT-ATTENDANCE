@@ -80,6 +80,10 @@ export async function GET(request: Request) {
     const to = dateKeyField(url.searchParams.get("to") ?? range.to, "to");
     const requestedOutlet = url.searchParams.get("outletId");
     const outletId = requestedOutlet === null ? undefined : stringField({ outletId: requestedOutlet }, "outletId", { min: 1, max: 128 });
+    const requestIds = url.searchParams.get("requestIds")?.split(",");
+    if (requestIds && (requestIds.length > 100 || requestIds.some((value) => !IDENTIFIER.test(value)))) {
+      throw new ApiProblem(422, "INVALID_FIELD", "requestIds harus berisi maksimal 100 ID permohonan yang valid.", { field: "requestIds" });
+    }
     const statusValue = url.searchParams.get("status") || undefined;
     const status = statusValue
       ? enumField({ status: statusValue }, "status", STATUSES)
@@ -92,7 +96,7 @@ export async function GET(request: Request) {
       outletIds = [...new Set([...own, ...(await getDelegatedOutletIds(admin.id, accessDate))])];
     }
     if (outletId) outletIds = !outletIds || outletIds.includes(outletId) ? [outletId] : [];
-    const requests = await listWorkforceRequests({ from, outletIds, status: status as RequestStatus | undefined, to });
+    const requests = await listWorkforceRequests({ from, outletIds, requestIds, status: status as RequestStatus | undefined, to });
     const pendingCount = requests.filter((item) => item.status === "pending").length;
     return apiJson({ from, ok: true, pendingCount, requests, to }, { requestId: id });
   } catch (error) {

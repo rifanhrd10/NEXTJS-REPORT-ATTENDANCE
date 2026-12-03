@@ -247,6 +247,7 @@ paths:
     get:
       parameters:
         - { name: outletId, in: query, schema: { type: string }, description: Restrict results to one outlet within the admin's existing scope }
+        - { name: requestIds, in: query, schema: { type: string }, description: Comma-separated list of up to 100 request IDs within the admin's existing scope }
       responses:
         "200": { description: Scoped workforce requests and pending count }
     post:

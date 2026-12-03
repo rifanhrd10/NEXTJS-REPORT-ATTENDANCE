@@ -5,7 +5,7 @@ import type { FormEvent } from "react";
 import type { AdminMasterData } from "../../db/attendance-store";
 import type { PayrollApprovalScope } from "./payroll-panel";
 import { outletShift, shiftKeys, shiftLabels, type ShiftKey } from "./shifts";
-import { formatDisplayDateRange, shiftDate, zonedInstant } from "./time";
+import { formatDisplayDate, formatDisplayDateRange, shiftDate, zonedInstant } from "./time";
 import { UiIcon } from "../ui-icon";
 import { AdminMetric, AdminOverview } from "./admin-overview";
 import "./requests-panel.css";
@@ -242,14 +242,16 @@ export function RequestsEmployeePanel() {
   const [form,setForm]=useState({kind:"leave",startDate:today(),endDate:today(),reason:""});
   const [correction,setCorrection]=useState({workDate:"",checkIn:"",checkOut:"",reason:""});
   const [files,setFiles]=useState<Record<string,File|null>>({});
-  const load=useCallback(()=>jsonRequest(`/api/v1/mobile/requests?from=${inDays(-180+rangeOffset)}&to=${inDays(185+rangeOffset)}`,undefined,true).then((data)=>{
+  const from = inDays(-180 + rangeOffset);
+  const to = inDays(185 + rangeOffset);
+  const load=useCallback(()=>jsonRequest(`/api/v1/mobile/requests?${new URLSearchParams({from,to})}`,undefined,true).then((data)=>{
     setRequests((data.requests as RequestItem[])??[]);
     setBalances((data.balances as Balance[])??[]);
     const options=(data.correctionOptions as CorrectionOption[])??[];
     setCorrectionOptions(options);
     setCorrection((current)=>({...current,workDate:options.some((item)=>item.workDate===current.workDate)?current.workDate:options[0]?.workDate??""}));
     setError("");
-  }).catch((value)=>setError(value instanceof Error?value.message:"Gagal memuat permohonan.")).finally(()=>setLoading(false)),[rangeOffset]);
+  }).catch((value)=>setError(value instanceof Error?value.message:"Gagal memuat permohonan.")).finally(()=>setLoading(false)),[from,to]);
   useEffect(()=>{void load();},[load]);
   async function createRequest(event:FormEvent){
     event.preventDefault();setError("");
@@ -272,15 +274,59 @@ export function RequestsEmployeePanel() {
   async function deleteAttachment(id:string){try{let response=await fetch(`/api/v1/mobile/requests/${id}/attachment`,{method:"DELETE",credentials:"include"});if(response.status===401){const refreshed=await fetch("/api/v1/mobile/auth/refresh",{method:"POST",credentials:"include",headers:{"Content-Type":"application/json"},body:"{}"});if(refreshed.ok)response=await fetch(`/api/v1/mobile/requests/${id}/attachment`,{method:"DELETE",credentials:"include"});}if(!response.ok){const data=await response.json() as ApiError;throw new Error(typeof data.error==="string"?data.error:data.error?.message??"Hapus lampiran gagal.");}await load();}catch(value){setError(value instanceof Error?value.message:"Hapus lampiran gagal.");}}
   return <section className="requests-panel" aria-label="Permohonan saya">
     <div className="section-toolbar"><h2 className="section-heading">Permohonan</h2><button className="secondary-button requests-panel__icon-button" type="button" onClick={()=>void load()} disabled={loading}><UiIcon name="refresh" size={16}/>Perbarui</button></div>
-    <div className="requests-panel__metrics"><div className="requests-panel__metric requests-panel__metric--pending"><span><UiIcon name="clock" size={18}/></span><div>Menunggu<strong>{requests.filter(x=>x.status==="pending").length}</strong></div></div><div className="requests-panel__metric"><span><UiIcon name="check" size={18}/></span><div>Disetujui<strong>{requests.filter(x=>x.status==="approved").length}</strong></div></div><div className="requests-panel__metric"><span><UiIcon name="wallet" size={18}/></span><div>Saldo aktif<strong>{balances.length}</strong></div></div></div>
-    {loading&&!requests.length?<p className="requests-panel__state" role="status">Memuat permohonan…</p>:null}
-    {error?<p className="requests-panel__error" role="alert">{error}</p>:null}
-    <div className="requests-panel__actions"><button className="ghost-button" onClick={()=>setRangeOffset(value=>value-365)} type="button">Periode sebelumnya</button><span>{inDays(-180+rangeOffset)} – {inDays(185+rangeOffset)}</span><button className="ghost-button" onClick={()=>setRangeOffset(value=>value+365)} type="button">Periode berikutnya</button></div>
-    <div className="requests-panel__grid">
-      <section className="requests-panel__card"><h3>Ajukan ketidakhadiran</h3><form className="requests-panel__form" onSubmit={createRequest}><label>Jenis<select value={form.kind} onChange={e=>setForm({...form,kind:e.target.value})}><option value="leave">Cuti</option><option value="permission">Izin</option><option value="sick">Sakit</option></select></label><label>Mulai<input type="date" required value={form.startDate} onChange={e=>setForm({...form,startDate:e.target.value})}/></label><label>Selesai<input type="date" required value={form.endDate} onChange={e=>setForm({...form,endDate:e.target.value})}/></label><label>Alasan<textarea required minLength={8} value={form.reason} onChange={e=>setForm({...form,reason:e.target.value})}/></label><button className="primary-button" type="submit">Kirim permohonan</button></form></section>
-      <section className="requests-panel__card"><h3>Koreksi absensi</h3><form className="requests-panel__form" onSubmit={createCorrection}><label>Tanggal kerja<select required value={correction.workDate} onChange={e=>setCorrection({...correction,workDate:e.target.value})}><option value="">Pilih tanggal kerja</option>{correctionOptions.map(item=><option key={item.workDate} value={item.workDate}>{item.workDate} · {item.start}–{item.end}</option>)}</select></label><label>Jam masuk<input type="time" value={correction.checkIn} onChange={e=>setCorrection({...correction,checkIn:e.target.value})}/></label><label>Jam pulang<input type="time" value={correction.checkOut} onChange={e=>setCorrection({...correction,checkOut:e.target.value})}/></label><label>Alasan<textarea required minLength={8} value={correction.reason} onChange={e=>setCorrection({...correction,reason:e.target.value})}/></label><button className="primary-button" type="submit">Ajukan koreksi</button></form></section>
-      <section className="requests-panel__card"><h3>Saldo</h3>{balances.length?<div className="requests-panel__balance">{balances.map(item=><div key={item.id}><strong>{LABEL[item.kind]}: {item.remainingDays}/{item.grantedDays} hari</strong><p className="requests-panel__muted">{item.validFrom} – {item.expiresOn}</p><small>{item.note}</small></div>)}</div>:<p className="requests-panel__muted">Belum ada saldo yang diberikan.</p>}</section>
-    </div>
-    <section className="requests-panel__card"><h3>Permohonan saya</h3>{loading?<p>Memuat…</p>:<><RequestList requests={requests} attachmentBase="/api/v1/mobile/requests" onCancel={id=>void cancel(id)} onDeleteAttachment={id=>void deleteAttachment(id)}/>{requests.filter(x=>x.status==="pending"&&!x.hasAttachment).map(item=><div className="requests-panel__actions" key={`upload-${item.id}`}><span>Lampiran {LABEL[item.kind]} {item.startDate}</span><input accept="application/pdf,image/jpeg,image/png" type="file" onChange={e=>setFiles({...files,[item.id]:e.target.files?.[0]??null})}/><button className="secondary-button" disabled={!files[item.id]} onClick={()=>void upload(item.id)} type="button">Unggah</button></div>)}</>}</section>
+    {error && <p className="requests-panel__error" role="alert">{error}</p>}
+    <details className="employee-disclosure employee-disclosure--action">
+      <summary><strong>Ajukan cuti, izin, atau sakit</strong><UiIcon name="chevron-down" size={16}/></summary>
+      <form className="requests-panel__form" onSubmit={createRequest}>
+        <label>Jenis<select value={form.kind} onChange={(event) => setForm({ ...form, kind: event.target.value })}>
+          <option value="leave">Cuti</option><option value="permission">Izin</option><option value="sick">Sakit</option>
+        </select></label>
+        <label>Mulai<input type="date" required value={form.startDate} onChange={(event) => setForm({ ...form, startDate: event.target.value })}/></label>
+        <label>Selesai<input type="date" required value={form.endDate} onChange={(event) => setForm({ ...form, endDate: event.target.value })}/></label>
+        <label>Alasan<textarea required minLength={8} value={form.reason} onChange={(event) => setForm({ ...form, reason: event.target.value })}/></label>
+        <button className="primary-button" type="submit">Kirim permohonan</button>
+      </form>
+    </details>
+    <details className="employee-disclosure employee-disclosure--action">
+      <summary><strong>Koreksi absensi</strong><UiIcon name="chevron-down" size={16}/></summary>
+      <form className="requests-panel__form" onSubmit={createCorrection}>
+        <label>Tanggal kerja<select required value={correction.workDate} onChange={(event) => setCorrection({ ...correction, workDate: event.target.value })}>
+          <option value="">Pilih tanggal kerja</option>
+          {correctionOptions.map((item) => <option key={item.workDate} value={item.workDate}>{formatDisplayDate(item.workDate)} · {item.start}–{item.end}</option>)}
+        </select></label>
+        <label>Jam masuk<input type="time" value={correction.checkIn} onChange={(event) => setCorrection({ ...correction, checkIn: event.target.value })}/></label>
+        <label>Jam pulang<input type="time" value={correction.checkOut} onChange={(event) => setCorrection({ ...correction, checkOut: event.target.value })}/></label>
+        <label>Alasan<textarea required minLength={8} value={correction.reason} onChange={(event) => setCorrection({ ...correction, reason: event.target.value })}/></label>
+        <button className="primary-button" type="submit">Ajukan koreksi</button>
+      </form>
+    </details>
+    <dl className="employee-summary">
+      <div><dt>Menunggu</dt><dd>{requests.filter((item) => item.status === "pending").length}</dd></div>
+      <div><dt>Disetujui</dt><dd>{requests.filter((item) => item.status === "approved").length}</dd></div>
+      <div><dt>Saldo aktif</dt><dd>{balances.length}</dd></div>
+    </dl>
+    <section className="requests-panel__card requests-panel__history">
+      <h3>Permohonan saya</h3>
+      <div className="report-period" role="group" aria-label="Periode riwayat permohonan">
+        <button className="period-step" aria-label="Periode sebelumnya" onClick={() => setRangeOffset((value) => value - 365)} type="button"><UiIcon name="arrow-left" size={16}/></button>
+        <strong aria-live="polite">{formatDisplayDateRange(from, to)}</strong>
+        <button className="period-step" aria-label="Periode berikutnya" onClick={() => setRangeOffset((value) => value + 365)} type="button"><UiIcon name="arrow-right" size={16}/></button>
+      </div>
+      {loading ? <p role="status">Memuat permohonan…</p> : <>
+        <RequestList requests={requests} attachmentBase="/api/v1/mobile/requests" onCancel={id=>void cancel(id)} onDeleteAttachment={id=>void deleteAttachment(id)}/>
+        {requests.filter((item) => item.status === "pending" && !item.hasAttachment).map((item) => <div className="requests-panel__actions" key={`upload-${item.id}`}>
+          <span>Lampiran {LABEL[item.kind]} {formatDisplayDate(item.startDate)}</span>
+          <input accept="application/pdf,image/jpeg,image/png" type="file" onChange={(event) => setFiles({ ...files, [item.id]: event.target.files?.[0] ?? null })}/>
+          <button className="secondary-button" disabled={!files[item.id]} onClick={() => void upload(item.id)} type="button">Unggah</button>
+        </div>)}
+      </>}
+    </section>
+    <section className="requests-panel__card">
+      <h3>Saldo</h3>
+      {balances.length ? <div className="requests-panel__balance">{balances.map((item) => <div key={item.id}>
+        <strong>{LABEL[item.kind]}: {item.remainingDays}/{item.grantedDays} hari</strong>
+        <p className="requests-panel__muted">{formatDisplayDateRange(item.validFrom, item.expiresOn)}</p><small>{item.note}</small>
+      </div>)}</div> : <p className="requests-panel__muted">Belum ada saldo yang diberikan.</p>}
+    </section>
   </section>;
 }

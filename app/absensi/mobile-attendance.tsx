@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Activity, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import type { MobileAttendanceHistory } from "../api/_lib/mobile-service";
 import { UiIcon } from "../ui-icon";
@@ -352,6 +352,7 @@ export function MobileAttendance() {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const cameraStartId = useRef(0);
+  const screenRef = useRef<HTMLDivElement>(null);
   const blockedReason = scheduleError || attendanceBlockReason(today);
   const canCapture = !checkingSchedule && !blockedReason;
   const mode = today?.phase === "sudah_masuk" ? "Pulang" : "Masuk";
@@ -363,6 +364,10 @@ export function MobileAttendance() {
   const currentHistoryMonth = step === "history" && profile ? dateInZone(clock, profile.homeOutlet.timezone).slice(0, 7) : "";
   const selectedHistoryMonth = historyMonth || currentHistoryMonth;
   const visibleHistory = selectedHistoryMonth === history?.month ? history : null;
+
+  useLayoutEffect(() => {
+    screenRef.current?.scrollTo(0, 0);
+  }, [step]);
 
   const stopCamera = useCallback(() => {
     cameraStartId.current += 1;
@@ -811,35 +816,27 @@ export function MobileAttendance() {
     : !complete && !homeMode ? "Jadwal belum tersedia. Hubungi kepala toko." : "";
   const overnight = step === "home" && today !== null && today.date !== dateInZone(clock, timezone);
 
-  if (step === "success" && lastSuccess) {
-    return (
-      <main className="mobile-attendance-page">
-        <section className="phone-frame">
-          <div className="mobile-success-screen">
+  const success = step === "success" ? lastSuccess : null;
+  return (
+    <main className="mobile-attendance-page">
+      <section className={success ? "phone-frame" : "phone-frame phone-frame--app"}>
+        <div className={success ? "mobile-success-screen" : "mobile-home-screen"} ref={screenRef}>
+          {success && <>
             <span className="mobile-success-mark"><UiIcon name="check" size={32} /></span>
             <div className="mobile-success-copy">
               <h1>Absensi tersimpan</h1>
             </div>
             <dl className="mobile-success-summary">
-              <div><dt>Jenis</dt><dd>{lastSuccess.type}</dd></div>
-              <div><dt>Waktu</dt><dd>{clockLabel(lastSuccess.time, timezone)}</dd></div>
-              <div><dt>Kehadiran</dt><dd>{lastSuccess.status}</dd></div>
+              <div><dt>Jenis</dt><dd>{success.type}</dd></div>
+              <div><dt>Waktu</dt><dd>{clockLabel(success.time, timezone)}</dd></div>
+              <div><dt>Kehadiran</dt><dd>{success.status}</dd></div>
             </dl>
             <button className="mobile-primary" onClick={() => navigate("home")} type="button">
               <span>Kembali ke beranda</span>
               <UiIcon name="arrow-right" size={19} />
             </button>
-          </div>
-        </section>
-      </main>
-    );
-  }
-
-  return (
-    <main className="mobile-attendance-page">
-      <section className="phone-frame phone-frame--app">
-        <div className="mobile-home-screen" key={step}>
-          {step !== "attendance" && step !== "history" && <header className="mobile-app-header">
+          </>}
+          {!success && step !== "attendance" && step !== "history" && <header className="mobile-app-header">
             <div className="mobile-header-identity">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img src="/sora-mark.png" alt="" width="420" height="300" />
@@ -857,7 +854,7 @@ export function MobileAttendance() {
             </div>
           </header>}
 
-          <div className="mobile-alert-stack" aria-live="polite">
+          {!success && <div className="mobile-alert-stack" aria-live="polite">
             {pendingCount > 0 ? (
               <p className="mobile-alert mobile-alert--pending" role="status">
                 <UiIcon name="clock" size={18} />
@@ -866,7 +863,7 @@ export function MobileAttendance() {
             ) : null}
             {message ? <p className="mobile-alert mobile-alert--info" role="status"><UiIcon name="bell" size={18} /><span>{message}</span></p> : null}
             {error && step !== "attendance" ? <p className="mobile-error" role="alert"><UiIcon name="shield" size={18} /><span>{error}</span></p> : null}
-          </div>
+          </div>}
 
           {step === "home" ? (
             <section className="mobile-home-card" aria-labelledby="mobile-home-title">
@@ -1000,9 +997,11 @@ export function MobileAttendance() {
               )}
             </section>
           ) : null}
-          {step === "services" ? <EmployeeOperations /> : null}
+          <Activity mode={step === "services" ? "visible" : "hidden"}>
+            <EmployeeOperations key={profile.employee.id} />
+          </Activity>
         </div>
-        <div className="mobile-bottom-dock">
+        {!success && <div className="mobile-bottom-dock">
           {showSubmit && <div className="mobile-submit-bar">
             <button className="mobile-submit" disabled={submitting || !canSend} onClick={submitAttendance} type="button">
               <span>{submitting ? "Menyimpan…" : `Kirim absensi ${mode.toLowerCase()}`}</span>
@@ -1010,7 +1009,7 @@ export function MobileAttendance() {
             </button>
           </div>}
           <FooterNavigation active={step} onNavigate={navigate} />
-        </div>
+        </div>}
       </section>
     </main>
   );

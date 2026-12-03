@@ -609,13 +609,27 @@ export function PayrollEmployeePanel() {
   async function action(body: Record<string, unknown>) { setBusy(true); setError(""); try { await json(await mobileFetch("/api/v1/mobile/payroll", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })); await load(); return true; } catch (reason) { setError(reason instanceof Error ? reason.message : "Aksi gagal."); return false; } finally { setBusy(false); } }
   async function requestOvertime(event: FormEvent) { event.preventDefault(); if (await action({ action: "request-overtime", ...form })) setForm({ workDate: today, start: "", end: "", reason: "" }); }
   return <section className="payroll-panel payroll-employee" aria-labelledby="payroll-employee-title"><div className="section-toolbar"><h2 className="section-heading" id="payroll-employee-title">Gaji dan lembur</h2><button type="button" className="secondary-button payroll-icon-button" onClick={() => void load()} disabled={loading}><UiIcon name="refresh" size={16}/>Perbarui</button></div>{error && <p className="form-error" role="alert">{error}</p>}{loading && <p className="payroll-state" role="status">Memuat gaji dan lembur…</p>}
+    <details className="employee-disclosure employee-disclosure--action">
+      <summary><strong>Ajukan lembur</strong><UiIcon name="chevron-down" size={16}/></summary>
+      <form className="payroll-pane" onSubmit={requestOvertime}>
+        <div className="payroll-employee-overtime-fields">
+          <label>Tanggal kerja<input required type="date" value={form.workDate} onChange={(event) => setForm({ ...form, workDate: event.target.value })}/></label>
+          <label>Mulai<input required type="time" value={form.start} onChange={(event) => setForm({ ...form, start: event.target.value })}/></label>
+          <label>Selesai<input required type="time" value={form.end} onChange={(event) => setForm({ ...form, end: event.target.value })}/></label>
+        </div>
+        <label>Alasan<textarea required minLength={3} value={form.reason} onChange={(event) => setForm({ ...form, reason: event.target.value })}/></label>
+        <button className="primary-button" disabled={busy}>Kirim pengajuan</button>
+      </form>
+    </details>
+    <dl className="employee-summary">
+      <div><dt>Lembur menunggu</dt><dd>{data.overtime.filter((item) => item.status === "pending").length}</dd></div>
+      <div><dt>Slip gaji</dt><dd>{data.slips.length}</dd></div>
+    </dl>
     {data.slips.length > 0 && <a className="payroll-link-button" href="#slip-gaji-karyawan">Lihat slip</a>}
-    <div className="payroll-metrics" aria-label="Ringkasan payroll saya"><article><span><UiIcon name="coffee" size={18}/></span><div><small>Istirahat</small><strong className="payroll-metric-text">{data.openBreak?"Aktif":"Tidak aktif"}</strong></div></article><article><span><UiIcon name="clock" size={18}/></span><div><small>Lembur menunggu</small><strong>{data.overtime.filter((item)=>item.status==="pending").length}</strong></div></article><article><span><UiIcon name="file" size={18}/></span><div><small>Slip terkunci</small><strong>{data.slips.length}</strong></div></article></div>
     <section className="payroll-card"><div className="payroll-heading"><div><h4>Istirahat</h4>{data.openBreak && <p>Mulai {new Date(data.openBreak.startedAt).toLocaleTimeString("id-ID")} · {data.openBreak.workDate}</p>}</div><button type="button" className={data.openBreak ? "danger-button" : "primary-button"} disabled={busy} onClick={() => void action({ action: data.openBreak ? "end-break" : "start-break" })}>{data.openBreak ? "Akhiri istirahat" : "Mulai istirahat"}</button></div>{data.openBreak
       ? <p className="payroll-warning">Akhiri istirahat sebelum absen pulang.</p>
       : <details className="payroll-help"><summary>Jam istirahat</summary><p>Durasi istirahat tidak dihitung sebagai jam dibayar.</p></details>}
     </section>
-    <form className="payroll-card" onSubmit={requestOvertime}><h4>Ajukan lembur</h4><div className="payroll-three"><label>Tanggal kerja<input required type="date" value={form.workDate} onChange={(event) => setForm({ ...form, workDate: event.target.value })}/></label><label>Mulai<input required type="time" value={form.start} onChange={(event) => setForm({ ...form, start: event.target.value })}/></label><label>Selesai<input required type="time" value={form.end} onChange={(event) => setForm({ ...form, end: event.target.value })}/></label></div><label>Alasan<textarea required minLength={3} value={form.reason} onChange={(event) => setForm({ ...form, reason: event.target.value })}/></label><button className="primary-button" disabled={busy}>Kirim pengajuan</button></form>
     <section className="payroll-card"><h4>Riwayat lembur</h4>{!data.overtime.length ? <p className="payroll-state">Belum ada pengajuan.</p> : data.overtime.map((item) => <article className="payroll-mobile-row" key={item.id}><div><strong>{item.workDate} · {item.requestedStart}–{item.requestedEnd}</strong><p>{item.reason}</p><small>{overtimeStatus[item.status]}{item.status === "approved" && ` · disetujui ${hours(item.approvedMinutes)} · aktual ${hours(item.actualMinutes)} · dibayar ${hours(item.payableMinutes)}`}</small></div>{item.status === "pending" && <button type="button" className="danger-button" disabled={busy} onClick={() => void action({ action: "cancel-overtime", overtimeId: item.id })}>Batalkan</button>}</article>)}</section>
     <section className="payroll-card" aria-labelledby="slip-gaji-karyawan">
       <h4 id="slip-gaji-karyawan" tabIndex={-1}>Slip payroll terkunci</h4>

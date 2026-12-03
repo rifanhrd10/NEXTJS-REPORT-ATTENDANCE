@@ -356,17 +356,49 @@ export function RosterAdminPanel({ today }: { today: string }) {
   </section>;
 }
 
+function EmployeeScheduleList({ assignments }: { assignments: Assignment[] }) {
+  return <ul className="roster-schedule">{assignments.map((item) => <li key={item.id}>
+    <time dateTime={item.workDate}>{formatDisplayDate(item.workDate)}</time>
+    <strong>{item.kind === "off" ? "Libur terjadwal" : `${item.start}–${item.end}`}</strong>
+    <span>{item.outletName ?? item.outletId}{item.kind === "work" && ` · ${shiftLabels[item.shiftKey]}`}</span>
+  </li>)}</ul>;
+}
+
 export function RosterEmployeePanel(){
   const [from,setFrom]=useState(today);const [to,setTo]=useState(plusDays(today,30));const [data,setData]=useState<EmployeeData|null>(null);const [loading,setLoading]=useState(true);const [error,setError]=useState("");const [form,setForm]=useState({assignmentId:"",counterpartAssignmentId:"",reason:""});
   const load=useCallback(()=>mobileFetch(`/api/v1/mobile/roster?${new URLSearchParams({from,to})}`).then((payload)=>{setData(payload);setError("");}).catch((reason)=>setError(reason instanceof Error?reason.message:"Jadwal gagal dimuat.")).finally(()=>setLoading(false)),[from,to]);
   useEffect(()=>{void load();const timer=window.setInterval(()=>{if(document.visibilityState==="visible")void load();},30_000);const visible=()=>{if(document.visibilityState==="visible")void load();};document.addEventListener("visibilitychange",visible);return()=>{window.clearInterval(timer);document.removeEventListener("visibilitychange",visible);};},[load]);
   async function act(payload:Record<string,unknown>){setError("");try{await mobileFetch("/api/v1/mobile/roster",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)});setForm({assignmentId:"",counterpartAssignmentId:"",reason:""});await load();}catch(reason){setError(reason instanceof Error?reason.message:"Permintaan gagal.");}}
   const counterpart=data?.counterparts.find((item)=>item.id===form.counterpartAssignmentId);
+  const assignments = data?.assignments ?? [];
+  const changes = data?.changes ?? [];
+  const visibleDays = 3;
   return <section className="roster-panel roster-employee" aria-label="Jadwal kerja saya"><div className="section-toolbar roster-toolbar"><h2 className="section-heading">Jadwal</h2><button className="secondary-button roster-icon-button" type="button" onClick={()=>void load()} disabled={loading}><UiIcon name="refresh" size={16}/>Perbarui</button></div>{error?<p className="form-error" role="alert">{error}</p>:null}
-    <div className="roster-filters"><label>Dari<input type="date" value={from} onChange={(e)=>setFrom(e.target.value)}/></label><label>Sampai<input type="date" value={to} onChange={(e)=>setTo(e.target.value)}/></label></div>
-    <div className="roster-metrics" aria-label="Ringkasan jadwal"><article><span><UiIcon name="calendar" size={18}/></span><div><small>Jadwal</small><strong>{data?.assignments.length??0}</strong></div></article><article><span><UiIcon name="refresh" size={18}/></span><div><small>Pertukaran</small><strong>{data?.swaps.length??0}</strong></div></article><article><span><UiIcon name="bell" size={18}/></span><div><small>Perubahan</small><strong>{data?.changes.length??0}</strong></div></article></div>
-    {data?.changes.length?<div className="roster-card roster-notices" aria-live="polite"><h3>Perubahan jadwal</h3><ul className="roster-list">{data.changes.map((item)=><li key={item.id}><div><strong>{item.workDate} · {HISTORY_ACTION[item.action]??"Jadwal berubah"}</strong><span>{item.reason !== HISTORY_ACTION[item.action] && `${item.reason} · `}<RosterAuditTime value={item.createdAt} /></span></div></li>)}</ul></div>:null}
-    {loading&&!data?<p>Memuat jadwal…</p>:<div className="roster-card"><h3>Jadwal</h3>{data?.assignments.length?<ul className="roster-schedule">{data.assignments.map((item)=><li key={item.id}><time>{item.workDate}</time><strong>{item.kind==="off"?"Libur terjadwal":`${item.start}–${item.end}`}</strong><span>{item.outletName??item.outletId}{item.kind === "work" && ` · ${shiftLabels[item.shiftKey]}`}</span></li>)}</ul>:<p>Belum ada jadwal pada periode ini.</p>}</div>}
+    <details className="employee-disclosure">
+      <summary><span><strong>Periode jadwal</strong><small>{from && to && from <= to ? formatDisplayDateRange(from, to) : "Pilih rentang tanggal"}</small></span><UiIcon name="chevron-down" size={16}/></summary>
+      <div className="roster-filters">
+        <label>Dari<input type="date" value={from} onChange={(event) => setFrom(event.target.value)}/></label>
+        <label>Sampai<input type="date" value={to} onChange={(event) => setTo(event.target.value)}/></label>
+      </div>
+    </details>
+    <div className="roster-card roster-employee-days">
+      <h3>{from === today ? "Jadwal terdekat" : "Jadwal pada periode ini"}</h3>
+      {loading && !data ? <p role="status">Memuat jadwal…</p> : assignments.length === 0 ? <p>Belum ada jadwal pada periode ini.</p> : <>
+        <EmployeeScheduleList assignments={assignments.slice(0, visibleDays)} />
+        {assignments.length > visibleDays && <details className="employee-disclosure">
+          <summary><strong>{assignments.length - visibleDays} jadwal lainnya</strong><UiIcon name="chevron-down" size={16}/></summary>
+          <EmployeeScheduleList assignments={assignments.slice(visibleDays)} />
+        </details>}
+      </>}
+    </div>
+    {changes.length > 0 && <details className="employee-disclosure roster-notices">
+      <summary><span><strong>{changes.length} perubahan jadwal</strong><small>Lihat riwayat</small></span><UiIcon name="chevron-down" size={16}/></summary>
+      <ul className="roster-list">{changes.map((item) => <li key={item.id}>
+        <div><strong>{formatDisplayDate(item.workDate)} · {HISTORY_ACTION[item.action] ?? "Jadwal berubah"}</strong>
+          <span>{item.reason !== HISTORY_ACTION[item.action] && `${item.reason} · `}<RosterAuditTime value={item.createdAt} /></span>
+        </div>
+      </li>)}</ul>
+    </details>}
     <form className="roster-card form-grid" onSubmit={(event)=>{event.preventDefault();if(counterpart)void act({action:"swap.create",assignmentId:form.assignmentId,counterpartAssignmentId:counterpart.id,counterpartEmployeeId:counterpart.employeeId,reason:form.reason});}}><h3>Ajukan pertukaran</h3><label>Jadwal saya<select required value={form.assignmentId} onChange={(e)=>setForm({...form,assignmentId:e.target.value})}><option value="">Pilih jadwal</option>{data?.assignments.filter((item)=>item.kind==="work").map((item)=><option key={item.id} value={item.id}>{item.workDate} · {item.start}–{item.end}</option>)}</select></label><label>Jadwal rekan<select required value={form.counterpartAssignmentId} onChange={(e)=>setForm({...form,counterpartAssignmentId:e.target.value})}><option value="">Pilih rekan dan jadwal</option>{data?.counterparts.map((item)=><option key={item.id} value={item.id}>{item.employeeName} · {item.workDate} · {item.start}–{item.end}</option>)}</select></label><label className="roster-span">Alasan<input required maxLength={500} value={form.reason} onChange={(e)=>setForm({...form,reason:e.target.value})}/></label><button className="primary-button roster-span" type="submit">Kirim ke rekan</button></form>
     <div className="roster-card"><h3>Permohonan</h3>{data?.swaps.length?<ul className="roster-list">{data.swaps.map((item)=><li key={item.id}><div><strong>{item.requesterName} ↔ {item.counterpartName}</strong><span>{item.reason} · {SWAP_STATUS[item.status]??item.status}</span></div><div className="roster-actions">{item.status==="pending_counterpart"&&item.counterpartEmployeeId===data.viewerEmployeeId?<><button className="primary-button" type="button" onClick={()=>void act({action:"swap.accept",swapId:item.id})}>Terima</button><button className="ghost-button" type="button" onClick={()=>void act({action:"swap.reject",swapId:item.id})}>Tolak</button></>:null}{(item.status==="pending_counterpart"||item.status==="accepted")&&item.requesterEmployeeId===data.viewerEmployeeId?<button className="ghost-button" type="button" onClick={()=>void act({action:"swap.cancel",swapId:item.id})}>Batalkan</button>:null}</div></li>)}</ul>:<p>Belum ada permohonan pertukaran.</p>}</div>
   </section>;

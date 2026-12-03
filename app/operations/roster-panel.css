@@ -32,12 +32,7 @@
   gap: 12px;
 }
 
-.roster-employee .roster-filters {
-  padding: var(--ui-card-padding, 20px);
-  border: 1px solid var(--line);
-  border-radius: var(--ui-card-radius, 12px);
-  background: var(--panel);
-}
+.roster-employee .roster-filters { grid-template-columns: 1fr; }
 
 .roster-filters label,
 .roster-card label {
@@ -416,6 +411,10 @@
 }
 
 .roster-notices { background: color-mix(in srgb, var(--primary-soft) 30%, var(--panel)); }
+.roster-employee-days { gap: 10px; }
+.roster-employee .roster-schedule { grid-template-columns: 1fr; }
+.roster-employee .roster-schedule li { grid-template-columns: minmax(0, 1fr) auto; gap: 3px 8px; }
+.roster-employee .roster-schedule li > span { grid-column: 1 / -1; }
 
 .roster-schedule { grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); }
 
@@ -465,6 +464,5 @@
   .roster-plan-choice small { white-space: nowrap; }
   .roster-metrics article { display: grid; gap: 7px; padding: 12px; }
   .roster-metrics strong { font-size: 23px; }
-  .roster-employee .roster-schedule { grid-template-columns: 1fr; }
   .roster-panel .button-row > button { width: 100%; }
 }

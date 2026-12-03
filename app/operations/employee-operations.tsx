@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { Activity, useState } from "react";
 import { UiIcon } from "../ui-icon";
 import type { UiIconName } from "../ui-icon";
 import { RosterEmployeePanel } from "./roster-panel";
@@ -28,7 +28,9 @@ export function EmployeeOperations() {
         ))}
       </nav>
       <div className="employee-operations-content">
-        {section === "roster" ? <RosterEmployeePanel /> : section === "requests" ? <RequestsEmployeePanel /> : <PayrollEmployeePanel />}
+        <Activity mode={section === "roster" ? "visible" : "hidden"}><RosterEmployeePanel /></Activity>
+        <Activity mode={section === "requests" ? "visible" : "hidden"}><RequestsEmployeePanel /></Activity>
+        <Activity mode={section === "payroll" ? "visible" : "hidden"}><PayrollEmployeePanel /></Activity>
       </div>
     </section>
   );

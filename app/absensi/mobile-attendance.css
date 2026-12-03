@@ -862,6 +862,59 @@
   max-width: 100%;
 }
 
+.employee-operations-content > :is(.roster-panel, .requests-panel, .payroll-panel) {
+  gap: 12px;
+}
+
+.employee-disclosure {
+  border: 1px solid var(--mobile-line);
+  border-radius: var(--mobile-card-radius);
+  background: var(--mobile-panel);
+}
+
+.employee-disclosure > summary {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 9px 12px;
+  list-style: none;
+  font-size: var(--ui-label-size);
+  cursor: pointer;
+}
+
+.employee-disclosure > summary::-webkit-details-marker { display: none; }
+.employee-disclosure > summary small {
+  display: block;
+  margin-top: 2px;
+  color: var(--mobile-muted);
+  font-size: 0.8125rem;
+}
+.employee-disclosure > summary:focus-visible {
+  outline: 2px solid var(--mobile-primary);
+  outline-offset: -2px;
+  border-radius: inherit;
+}
+.employee-disclosure[open] > summary { border-bottom: 1px solid var(--mobile-line); }
+.employee-disclosure[open] > summary > svg { transform: rotate(180deg); }
+.employee-disclosure > :not(summary) { margin: 12px; }
+.employee-disclosure--action > summary { color: var(--mobile-primary-dark); }
+
+.employee-summary {
+  display: flex;
+  flex-wrap: wrap;
+  margin: 0;
+  padding: 4px 0;
+  border: 1px solid var(--mobile-line);
+  border-radius: var(--mobile-card-radius);
+  background: var(--mobile-panel);
+}
+.employee-summary > div { flex: 1 1 30%; min-width: 0; padding: 6px 9px; }
+.employee-summary > div + div { border-inline-start: 1px solid var(--mobile-line); }
+.employee-summary dt { color: var(--mobile-muted); font-size: 0.8125rem; }
+.employee-summary dd { margin: 2px 0 0; font-weight: 700; font-variant-numeric: tabular-nums; }
+
 .mobile-bottom-dock {
   flex: 0 0 auto;
   background: var(--mobile-panel);

@@ -11,7 +11,6 @@
 .payroll-metrics small { color: var(--muted); font-size: var(--ui-label-size); font-weight: 400; }
 .payroll-metrics strong { color: var(--foreground); font-size: 26px; line-height: 1.1; font-variant-numeric: tabular-nums; }
 .payroll-metrics strong b { color: var(--muted); font-size: 13px; font-weight: 500; }
-.payroll-metrics .payroll-metric-text { overflow-wrap: anywhere; font-size: var(--ui-label-size); line-height: 1.55; }
 .payroll-card { display: grid; align-content: start; gap: 16px; min-width: 0; padding: var(--ui-card-padding); border: 1px solid var(--line); border-radius: var(--ui-card-radius); background: #fff; }
 .payroll-period-create { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; align-items: end; }
 .payroll-period-create > button { min-width: 9rem; }
@@ -28,9 +27,10 @@
 .payroll-panel :is(input, select, textarea):focus-visible { outline: 3px solid color-mix(in srgb, var(--primary) 18%, transparent); border-color: var(--primary); }
 .payroll-panel label.payroll-replace-rate { display: flex; align-items: flex-start; column-gap: 8px; }
 .payroll-replace-rate input[type="checkbox"] { width: 16px; min-height: 16px; flex: 0 0 16px; margin: 2px 0 0; }
-.payroll-two, .payroll-three { display: grid; gap: 12px; min-width: 0; }
+.payroll-two { display: grid; gap: 12px; min-width: 0; }
 .payroll-two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.payroll-three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.payroll-employee-overtime-fields { display: grid; gap: 10px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.payroll-employee-overtime-fields > :first-child { grid-column: 1 / -1; }
 .payroll-help { color: var(--muted); font-size: var(--ui-label-size); line-height: 1.5; }
 .payroll-help summary { cursor: pointer; color: var(--foreground); font-weight: 600; }
 .payroll-help p { margin: 8px 0 0; }
@@ -113,7 +113,7 @@ ul.payroll-list { list-style: none; padding: 0; margin: 0; }
   .payroll-heading .row-actions > *, .payroll-card > .payroll-month, .payroll-heading > .payroll-month { width: 100%; }
   .payroll-metrics { gap: 8px; }
   .payroll-metrics article { padding: 11px; }
-  .payroll-two, .payroll-three { grid-template-columns: 1fr; }
+  .payroll-two { grid-template-columns: 1fr; }
   .payroll-slip-card dl { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .payroll-mobile-row > button { width: 100%; }
   .payroll-slip-list .payroll-line { display: grid; grid-template-columns: minmax(0, 1fr) auto; }

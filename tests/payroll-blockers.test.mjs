@@ -9,7 +9,7 @@ test("payroll reports exact blocking requests across outlets, including concurre
   const h = await createHarness();
   t.after(() => h.db.close());
   const [home, away] = h.outlets;
-  const [traveler, homeCrew, awayCrew] = h.employees;
+  const [traveler, , awayCrew] = h.employees;
   const mobile = await Promise.all(h.employees.map((_, index) => h.mobile(index)));
   const adminPost = (path, body, status = 200) => h.api(path, { cookie: h.adminCookie, body }, status);
   const day = "2020-04-10", later = "2020-04-11";
@@ -20,15 +20,15 @@ test("payroll reports exact blocking requests across outlets, including concurre
     });
   }
   await adminPost(payroll, { action: "create-rate", employeeId: traveler.id, monthlyBaseSalary: 1_800_000, overtimeHourlyRate: 20_000, effectiveFrom: "2020-01-01" }, 201);
-  const requestOvertime = async (index, workDate) => (await h.api("/api/v1/mobile/payroll", {
-    headers: mobile[index], body: { action: "request-overtime", workDate, start: "17:00", end: "19:00", reason: "Unsettled overtime" },
-  }, 201)).overtimeId;
+  const archiveOvertime = (id, employeeId, outletId, workDate) => h.db.prepare(`INSERT INTO overtime_requests
+    (id,employee_id,outlet_id,work_date,requested_start,requested_end,reason)
+    VALUES (?,?,?,?,'17:00','19:00','Archived request')`).run(id, employeeId, outletId, workDate);
   const requestPermission = async (index) => (await h.api("/api/v1/mobile/requests", {
     headers: mobile[index], body: { action: "create", kind: "permission", startDate: day, endDate: day, reason: "Unsettled permission" },
   }, 201)).request.id;
-  const crossOutletOvertime = await requestOvertime(0, day);
-  const otherEmployeeOvertime = await requestOvertime(2, day);
-  const otherDateOvertime = await requestOvertime(0, later);
+  archiveOvertime("legacy-cross", traveler.id, away.id, day);
+  archiveOvertime("legacy-outlet", awayCrew.id, home.id, day);
+  archiveOvertime("legacy-later", traveler.id, away.id, later);
   const crossOutletPermission = await requestPermission(0);
   const homePermission = await requestPermission(1);
   const otherEmployeePermission = await requestPermission(2);
@@ -38,9 +38,9 @@ test("payroll reports exact blocking requests across outlets, including concurre
   const lock = (status) => adminPost(payroll, { action: "lock", periodId }, status);
   const blocked = await lock(409);
   assert.equal(blocked.code, "PAYROLL_PENDING_REQUESTS");
-  assert.deepEqual(blocked.details.overtimeIds, [crossOutletOvertime]);
+  assert.equal("overtimeIds" in blocked.details, false);
   assert.deepEqual(blocked.details.workforceIds.toSorted(), [crossOutletPermission, homePermission].toSorted());
-  assert.equal(blocked.details.pendingOvertime, 1);
+  assert.equal("pendingOvertime" in blocked.details, false);
   assert.equal(blocked.details.pendingWorkforce, 2);
   const query = `${requests}?from=${day}&to=${day}&status=pending&requestIds=${encodeURIComponent(blocked.details.workforceIds.join(","))}`;
   const visible = async (cookie) => (await h.api(query, { cookie })).requests.map(({ id }) => id).toSorted();
@@ -48,8 +48,6 @@ test("payroll reports exact blocking requests across outlets, including concurre
   assert.deepEqual(await visible(h.managerCookies[0]), [homePermission]);
   assert.deepEqual(await visible(h.managerCookies[1]), [crossOutletPermission]);
 
-  const rejectOvertime = (overtimeId) => adminPost(payroll, { action: "decide-overtime", overtimeId, decision: "rejected", reason: "Reviewed before payroll" });
-  await rejectOvertime(crossOutletOvertime);
   for (const requestId of [crossOutletPermission, homePermission]) {
     await adminPost(requests, { action: "decide", requestId, decision: "reject", decisionNote: "Reviewed before payroll" });
   }
@@ -58,24 +56,32 @@ test("payroll reports exact blocking requests across outlets, including concurre
   let concurrentId;
   h.env.DB.batch = async (statements) => {
     if (!concurrentId && statements.some(({ sql }) => sql.startsWith("INSERT INTO payroll_slips"))) {
-      concurrentId = await requestOvertime(0, day);
+      concurrentId = await requestPermission(0);
     }
     return batch(statements);
   };
   try {
     const raced = await lock(409);
     assert.equal(raced.code, "PAYROLL_PENDING_REQUESTS");
-    assert.deepEqual(raced.details.overtimeIds, [concurrentId]);
+    assert.deepEqual(raced.details.workforceIds, [concurrentId]);
   } finally {
     h.env.DB.batch = batch;
   }
-  await rejectOvertime(concurrentId);
+  await adminPost(requests, { action: "decide", requestId: concurrentId, decision: "reject", decisionNote: "Reviewed concurrent request" });
+  // Simulate an existing deployment whose trigger definitions still mention overtime.
+  h.db.exec(`DROP TRIGGER payroll_lock_pending_guard;
+    CREATE TRIGGER payroll_lock_pending_guard BEFORE INSERT ON payroll_employee_lock_days
+    WHEN EXISTS (SELECT 1 FROM overtime_requests WHERE status='pending')
+    BEGIN SELECT RAISE(ABORT, 'PAYROLL_PENDING_REQUESTS'); END;
+    DROP TRIGGER payroll_period_pending_guard;
+    CREATE TRIGGER payroll_period_pending_guard BEFORE UPDATE OF status ON payroll_periods
+    WHEN NEW.status='locked' AND EXISTS (SELECT 1 FROM overtime_requests WHERE status='pending')
+    BEGIN SELECT RAISE(ABORT, 'PAYROLL_PENDING_REQUESTS'); END;`);
   await lock(200);
   const payrollData = await h.api(`${payroll}?from=${day}&to=${later}&periodId=${periodId}`, { cookie: h.adminCookie });
   assert.equal(payrollData.periods.find(({ id }) => id === periodId).status, "locked");
-  for (const id of [otherEmployeeOvertime, otherDateOvertime]) {
-    assert.equal(payrollData.overtime.find((item) => item.id === id).status, "pending");
-  }
+  assert.deepEqual(payrollData.overtime, []);
+  assert.equal(h.db.prepare("SELECT COUNT(*) count FROM overtime_requests WHERE status='pending'").get().count, 3);
   const workforce = await h.api(`${requests}?from=${day}&to=${day}&status=pending`, { cookie: h.adminCookie });
   assert.deepEqual(workforce.requests.map(({ id }) => id), [otherEmployeePermission]);
 });

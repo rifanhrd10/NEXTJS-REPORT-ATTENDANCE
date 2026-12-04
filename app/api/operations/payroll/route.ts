@@ -6,8 +6,6 @@ import {
   changeScheduledPayrollRate,
   createPayrollPreview,
   createPayrollRate,
-  getOvertimeEntryById,
-  decideOvertimeRequest,
   endMonthlyPayrollRate,
   listOvertimeEntries,
   listAttendanceDeductionPolicies,
@@ -23,7 +21,7 @@ import {
 import { deductionRules, type DeductionRates } from "../../../operations/attendance-deductions";
 import { requireAdmin } from "../../_lib/admin-auth";
 import { ApiProblem, apiJson, handleApiError, readJsonBody, requestId, requireSameOrigin } from "../../_lib/http";
-import { booleanField, dateKeyField, enumField, numberField, stringField, timeField } from "../../_lib/validation";
+import { booleanField, dateKeyField, enumField, numberField, stringField } from "../../_lib/validation";
 
 async function scopedOutletIds(admin: AdminPrincipal) {
   if (admin.role !== "Outlet Manager") return undefined;
@@ -100,7 +98,7 @@ export async function POST(request: Request) {
     requireSameOrigin(request);
     const admin = await requireAdmin(request, ["Super Admin", "HR Admin", "Outlet Manager"]);
     const body = await readJsonBody(request, 64 * 1024);
-    const action = enumField(body, "action", ["set-bulk-meal-rate", "create-rate", "edit-scheduled-rate", "cancel-scheduled-rate", "end-monthly-rate", "create-preview", "refresh-preview", "lock", "decide-overtime", "add-adjustment", "save-deduction-policy", "add-earning", "edit-earning", "delete-earning"] as const);
+    const action = enumField(body, "action", ["set-bulk-meal-rate", "create-rate", "edit-scheduled-rate", "cancel-scheduled-rate", "end-monthly-rate", "create-preview", "refresh-preview", "lock", "add-adjustment", "save-deduction-policy", "add-earning", "edit-earning", "delete-earning"] as const);
     if (action === "set-bulk-meal-rate") {
       if (admin.role === "Outlet Manager") throw new ApiProblem(403, "FORBIDDEN", "Manager outlet tidak dapat mengatur tarif payroll.");
       const employeeCount = await setBulkMealRate({
@@ -184,15 +182,6 @@ export async function POST(request: Request) {
       if (!period) throw new ApiProblem(404, "PAYROLL_PERIOD_NOT_FOUND", "Periode payroll tidak ditemukan.");
       await requireOutletScope(admin, period.outletId);
       await lockPayrollPeriod({ periodId, actorAdminId: admin.id, requestId: id });
-      return apiJson({ ok: true }, { requestId: id });
-    }
-    if (action === "decide-overtime") {
-      const overtimeId = stringField(body, "overtimeId", { min: 1, max: 128 });
-      const overtime = await getOvertimeEntryById(overtimeId);
-      if (!overtime) throw new ApiProblem(404, "OVERTIME_NOT_FOUND", "Pengajuan lembur tidak ditemukan.");
-      await requireOutletScope(admin, overtime.outlet_id);
-      const decision = enumField(body, "decision", ["approved", "rejected"] as const);
-      await decideOvertimeRequest({ id: overtimeId, decision, approvedStart: decision === "approved" ? timeField(stringField(body, "approvedStart"), "approvedStart") : undefined, approvedEnd: decision === "approved" ? timeField(stringField(body, "approvedEnd"), "approvedEnd") : undefined, reason: stringField(body, "reason", { min: 3, max: 500 }), actor: { id: admin.id, role: admin.role, type: "admin" }, requestId: id });
       return apiJson({ ok: true }, { requestId: id });
     }
     if (admin.role === "Outlet Manager") throw new ApiProblem(403, "FORBIDDEN", "Manager outlet tidak dapat membuat penyesuaian payroll.");

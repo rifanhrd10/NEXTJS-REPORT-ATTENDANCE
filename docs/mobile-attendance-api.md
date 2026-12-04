@@ -130,7 +130,7 @@ All use the same authenticated mobile session; employee identity cannot be suppl
 
 - `GET /api/v1/mobile/roster`: read-only dated assignments and change history for the signed-in employee. Schedule changes are made manually by admins; mobile roster mutations are not available. See [roster contract](roster-operations.md).
 - `GET/POST /api/v1/mobile/requests`: own requests, balances, correction roster choices, creation, and cancellation. `/requests/{requestId}/attachment` accepts private PDF/JPEG/PNG uploads and authenticated retrieval/deletion. See [request contract](workforce-requests.md).
-- `GET/POST /api/v1/mobile/payroll`: own overtime, breaks, locked slips, overtime submission/cancellation, and break start/end.
+- `GET/POST /api/v1/mobile/payroll`: own automatic attendance-based overtime, breaks, and locked slips. Mutations only start/end breaks; overtime submission and cancellation are removed.
 - `GET /api/v1/mobile/payroll/slips/{slipId}/print`: private printable slip, including immutable original amounts and signed adjustments. See [payroll contract](payroll-operations.md).
 
 Employee login remains **employee code + provisioned PIN**, not birth date. Online and local credentials are separate database records; these changes do not provision a production login.

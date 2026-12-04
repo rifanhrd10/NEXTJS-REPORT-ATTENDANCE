@@ -4,9 +4,6 @@ import { UiIcon } from "../ui-icon";
 import { RupiahInput } from "./rupiah-input";
 import { formatDisplayDate, formatDisplayDateRange, shiftDate } from "./time";
 
-export const overtimeStatus: Record<OvertimeEntry["status"], string> = {
-  pending: "Menunggu", approved: "Disetujui", rejected: "Ditolak", cancelled: "Dibatalkan",
-};
 const hoursFormatter = new Intl.NumberFormat("id-ID", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const rupiahFormatter = new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 });
 export function formatMoney(value: number, currency = "IDR") {
@@ -119,43 +116,20 @@ export function PayrollDialog({ title, context, busy, error, onClose, children }
   </dialog>;
 }
 
-function OvertimeBreakdown({ approvedMinutes, actualMinutes, payableMinutes }: Pick<OvertimeEntry, "approvedMinutes" | "actualMinutes" | "payableMinutes">) {
-  return <dl className="payroll-breakdown">
-    <div><dt>Disetujui</dt><dd>{hours(approvedMinutes)}</dd></div><div><dt>Aktual</dt><dd>{hours(actualMinutes)}</dd></div><div><dt>Dibayar</dt><dd>{hours(payableMinutes)}</dd></div>
-  </dl>;
-}
-
-export function OvertimeDetails({ item, busy, onDecide }: {
-  item: Pick<OvertimeEntry, "requestedStart" | "requestedEnd" | "status" | "reason" | "decisionReason" | "approvedMinutes" | "actualMinutes" | "payableMinutes">;
-  busy: boolean; onDecide: SaveFields;
-}) {
-  const [decision, setDecision] = useState({ approvedStart: item.requestedStart, approvedEnd: item.requestedEnd, reason: "" });
+export function OvertimeDetails({ item }: { item: OvertimeEntry }) {
+  const attendanceTimestamp = new Intl.DateTimeFormat("id-ID", {
+    dateStyle: "medium", timeStyle: "long", timeZone: item.workTimezone,
+  });
   return <>
-    <dl className="payroll-breakdown"><div><dt>Jam diajukan</dt><dd>{item.requestedStart}–{item.requestedEnd}</dd></div>
-      <div><dt>Status</dt><dd>{overtimeStatus[item.status]}</dd></div>
+    <p>{formatDisplayDate(item.workDate)}</p>
+    <dl className="payroll-breakdown">
+      <div><dt>Akhir jadwal</dt><dd><time dateTime={item.scheduledEnd}>{attendanceTimestamp.format(new Date(item.scheduledEnd))}</time></dd></div>
+      <div><dt>Absen masuk</dt><dd><time dateTime={item.checkIn}>{attendanceTimestamp.format(new Date(item.checkIn))}</time></dd></div>
+      <div><dt>Absen pulang</dt><dd><time dateTime={item.checkOut}>{attendanceTimestamp.format(new Date(item.checkOut))}</time></dd></div>
+      <div><dt>Lembur aktual</dt><dd>{hours(item.actualMinutes)}</dd></div>
+      <div><dt>Istirahat selama lembur</dt><dd>{hours(item.breakMinutes)}</dd></div>
+      <div><dt>Lembur dibayar</dt><dd>{hours(item.payableMinutes)}</dd></div>
     </dl>
-    <p>{item.reason}</p>
-    {item.status === "pending" ? <form className="payroll-pane" onSubmit={async (event) => {
-      event.preventDefault();
-      const submitter = (event.nativeEvent as SubmitEvent).submitter;
-      const value = submitter instanceof HTMLButtonElement && submitter.value === "rejected" ? "rejected" : "approved";
-      try { await onDecide({ ...decision, decision: value }); } catch {}
-    }}>
-      <details className="payroll-fold"><summary>Ubah jam yang disetujui</summary>
-        <div className="payroll-two">
-          <label>Mulai disetujui<input type="time" value={decision.approvedStart} onChange={(event) => setDecision({ ...decision, approvedStart: event.target.value })}/></label>
-          <label>Selesai disetujui<input type="time" value={decision.approvedEnd} onChange={(event) => setDecision({ ...decision, approvedEnd: event.target.value })}/></label>
-        </div>
-      </details>
-      <label>Alasan keputusan<textarea required minLength={3} maxLength={500} value={decision.reason} onChange={(event) => setDecision({ ...decision, reason: event.target.value })}/></label>
-      <div className="row-actions">
-        <button className="primary-button" value="approved" disabled={busy || !decision.approvedStart || !decision.approvedEnd || decision.reason.trim().length < 3}>Setujui</button>
-        <button className="secondary-button" value="rejected" disabled={busy || decision.reason.trim().length < 3}>Tolak</button>
-      </div>
-    </form> : <>
-      <OvertimeBreakdown {...item}/>
-      {item.decisionReason && <p><strong>Alasan keputusan:</strong> {item.decisionReason}</p>}
-    </>}
   </>;
 }
 
@@ -236,8 +210,12 @@ export function EmployeeSlipDetails({ slip, busy, openAdditions, onAddition, onO
         <p className="payroll-help">Tarif bulanan: {Array.from(monthlySalaries, (value) => formatMoney(value, currency)).join(" / ")}.</p>
         <p className="payroll-help">Dihitung: {payableDates.length} dari {calendarDays} hari kalender{payableDates.length ? ` · ${formatDateSpans(payableDates)}` : ""}.</p>
       </details>}
-      {(totals.approvedOvertimeMinutes > 0 || totals.actualOvertimeMinutes > 0) && <details className="payroll-fold"><summary>Jam lembur</summary>
-        <OvertimeBreakdown approvedMinutes={totals.approvedOvertimeMinutes} actualMinutes={totals.actualOvertimeMinutes} payableMinutes={totals.payableOvertimeMinutes}/>
+      {((totals.approvedOvertimeMinutes ?? 0) > 0 || totals.actualOvertimeMinutes > 0) && <details className="payroll-fold"><summary>Jam lembur</summary>
+        <dl className="payroll-breakdown">
+          <div><dt>Aktual</dt><dd>{hours(totals.actualOvertimeMinutes)}</dd></div>
+          <div><dt>Dibayar</dt><dd>{hours(totals.payableOvertimeMinutes)}</dd></div>
+          {totals.approvedOvertimeMinutes != null && <div><dt>Persetujuan lembur historis</dt><dd>{hours(totals.approvedOvertimeMinutes)}</dd></div>}
+        </dl>
       </details>}
       {deductions.length > 0 && <details className="payroll-fold"><summary>Rincian potongan</summary>
         <ul className="payroll-item-list">{deductions.map(({ workDate, deductionReason, deductionsAmount }) => <li key={workDate}>{formatDisplayDate(workDate)} · {deductionReason} · {formatMoney(deductionsAmount, currency)}</li>)}</ul>

@@ -8,15 +8,15 @@ Choose **Atur uang makan massal** in **Tarif karyawan** to assign one daily amou
 
 For an individual tariff, leave **Uang makan per hari (Rp)** blank to follow the bulk rate (or zero if none applies). An explicit personal amount, including zero, takes precedence only if its effective date is later than the applicable bulk date. A bulk rate wins on the same date. The draft and locked slip show meal allowance separately from base pay, overtime, and manual additions. All payroll money inputs show `Rp` and dotted thousands; the API still uses whole rupiah.
 
-A preview distinguishes employees with no applicable salary from employees whose configured tariff leaves scheduled work, approved absence, attendance, or approved overtime uncovered. The warning names the uncovered dates when available; those periods cannot be locked.
+A preview distinguishes employees with no applicable salary from employees whose configured tariff leaves scheduled work, approved absence, or attendance uncovered. The warning names the uncovered dates when available; those periods cannot be locked.
 
 - **Penggajian:** choose an outlet and month, then select **Hitung gaji** for a new period or **Buka draf** for a saved one. Once the preview is open, the same button becomes **Hitung ulang**. The default is the full calendar month; **Pilih rentang khusus** keeps custom periods available. Use **Draf tersimpan** to reopen another draft in the selected range. Review each employee's take-home pay before choosing **Kunci periode**. **Batal** leaves the draft unchanged.
-- **Persetujuan lembur:** starts with **Menunggu** for the selected month. Open a request to review and decide it; completed requests and their approved, actual, and payable hours are available under **Riwayat → Rincian**.
+- **Lembur:** shows automatic overtime for the selected month from accepted check-in/checkout evidence, with the scheduled end, recorded attendance, completed breaks, and payable duration. No request or approval is needed.
 - **Riwayat gaji:** shows only locked periods. **Lihat slip** opens the employee list and CSV export. In the selected employee's **Rincian → Koreksi slip**, enter the correction type, amount, and reason in a separate form. Saving or canceling returns to the same slip.
 
 **Gaji pokok periode ini** is the computed base-pay line. If the monthly amount is prorated or the rate changes, **Dasar perhitungan gaji pokok** shows the monthly reference and the calendar days counted separately.
 
-If locking is blocked by a pending request, the confirmation links to the exact overtime and workforce requests that block the draft, including employees assigned to another outlet. The review shows the work outlet separately from the payroll outlet. **Kembali ke penggajian** reopens the same draft.
+If locking is blocked by a pending workforce request, the confirmation links to the exact requests that block the draft, including employees assigned to another outlet. Legacy overtime requests no longer block payroll. **Kembali ke penggajian** reopens the same draft.
 
 In an open preview, HR or Super Admin uses **+ Tambahan gaji** in the employee row (on phones, open **Rincian** first). Save named items with positive whole-rupiah amounts, and edit or remove them before locking. Items belong to that employee and period only and persist across recalculation. They increase take-home pay without changing base salary, overtime, or the basis for attendance deductions. Locked slips and CSV show the item labels and amounts separately from post-lock corrections.
 
@@ -28,9 +28,9 @@ In an open preview, HR or Super Admin uses **+ Tambahan gaji** in the employee r
 - **Monthly salary** accrues a calendar-day share of the employee's configured salary on every effective date, including rest days and days without a roster. A full calendar month at the same rate pays exactly the configured salary before deductions and overtime. For split periods, use the actual calendar dates; cumulative rupiah rounding makes adjacent periods add up to the full amount. An approved unpaid absence excludes that date's share; attendance violations do not forfeit the share.
 - **Payroll outlet** for a monthly rate is the employee's assigned outlet when the rate is saved. Cross-outlet roster, absences, and overtime are still included in that outlet's slip. For a permanent transfer set a new rate with an effective date after updating the employee's outlet. A monthly employee is paid by only one outlet per date.
 - **Meal allowance** adds the configured whole-rupiah amount once per work date with an accepted check-in followed by an accepted checkout for the same outlet and shift. It can follow an overnight shift or a shift worked at a different outlet. A missing, rejected, or deleted punch cannot qualify; approved absence alone does not qualify. The allowance does not change the base for attendance deductions.
-- **Approved overtime** is the approved overtime window.
-- **Actual overtime** is the overlap of recorded attendance and that approved window.
-- **Payable overtime** is actual overtime minus overlapping completed breaks.
+- **Actual overtime** starts at the later of the roster's scheduled end and accepted check-in, and ends at the accepted checkout for the same employee, work date, outlet, and shift. Both punches are required. Rejected or mismatched evidence, unscheduled/off days, and approved absences earn no overtime.
+- **Payable overtime** subtracts completed breaks overlapping that interval. Early arrival does not count. A Full Shift uses its full scheduled end, not an eight-hour threshold. Overnight shifts use the roster work date and outlet timezone.
+- **Overtime amount** uses the employee's date-effective hourly overtime tariff. Payable duration is floored to completed minutes after subtracting breaks; money is rounded to whole rupiah. For example, a scheduled 08:00–16:00 shift with checkout at 18:00 earns two hours before subtracting overtime breaks.
 - Attendance deductions remain explicit line deductions. All monetary amounts are integer minor units (IDR uses whole rupiah).
 
 ## Percentage attendance deductions
@@ -51,13 +51,13 @@ A finished rostered day with one missing punch can be locked. Unfinished shifts,
 
 ## Authorization
 
-All endpoints are private. Admin routes require an active admin cookie and resolve outlet-manager scope by either outlet ID or legacy outlet name. Outlet managers can view scoped payroll, compute previews, export, and decide overtime; only HR/Super Admin can configure rates and deduction policies, manage draft earnings, lock periods, or add signed post-lock monetary adjustments. Mutation routes require same-origin requests. Mobile routes accept an active employee bearer/cookie session, scope every object to that employee, and require same-origin for cookie authentication. The printable slip requires the same employee session and cannot be opened for another employee.
+All endpoints are private. Admin routes require an active admin cookie and resolve outlet-manager scope by either outlet ID or legacy outlet name. Outlet managers can view scoped payroll and automatic overtime, compute previews, and export; only HR/Super Admin can configure rates and deduction policies, manage draft earnings, lock periods, or add signed post-lock monetary adjustments. Mutation routes require same-origin requests. Mobile routes accept an active employee bearer/cookie session, scope every object to that employee, and require same-origin for cookie authentication. The printable slip requires the same employee session and cannot be opened for another employee.
 
 ## Admin API
 
 ### `GET /api/operations/payroll?from=YYYY-MM-DD&to=YYYY-MM-DD&periodId=...`
 
-Returns `{ periods, overtime, rates, slips, employees, outlets, deductionPolicies, bulkMealRates, canEditDeductions, preview? }`. HR and Super Admin can include bulk meal rate history with `includeBulkMeals=1`. Deduction policies are scoped by outlet and sorted by descending effective date. When `periodId` selects an unlocked period, `preview` contains its current recomputation and `slips` remains empty; when it selects a locked period, `slips` contains immutable snapshots. A missing or out-of-scope selected period returns `404`. Overtime rows expose `approvedMinutes`, `actualMinutes`, and `payableMinutes` separately. Period summaries expose regular, overtime, deductions, immutable original net, signed adjustment total, and final net.
+Returns `{ periods, overtime, rates, slips, employees, outlets, deductionPolicies, bulkMealRates, canEditDeductions, preview? }`. HR and Super Admin can include bulk meal rate history with `includeBulkMeals=1`. Deduction policies are scoped by outlet and sorted by descending effective date. When `periodId` selects an unlocked period, `preview` contains its current recomputation and `slips` remains empty; when it selects a locked period, `slips` contains immutable snapshots. A missing or out-of-scope selected period returns `404`. Automatic overtime rows expose `scheduledEnd`, `checkIn`, `checkOut` as ISO timestamps, plus `actualMinutes`, `breakMinutes`, and `payableMinutes`. Period summaries expose regular, overtime, deductions, immutable original net, signed adjustment total, and final net.
 
 ### `POST /api/operations/payroll`
 
@@ -71,8 +71,7 @@ JSON actions:
 - `save-deduction-policy`: `{ action, outletId, effectiveFrom, basisPoints }` → `{ ok: true }`. Upserts the indicated outlet/date. `basisPoints` must specify `late30`, `late60`, `lateOver60`, `early30`, `early60`, `earlyOver60`, `missingPunch`, and `unexcused` as integers 0–10,000 (`75` means 0.75%).
 - `create-preview`: `{ action, outletId, dateFrom, dateTo }` → `{ preview }`. Preview includes slips, `missingRateEmployees`, and `inactiveMonthlyEmployees`. When any monthly salary is missing, the preview totals are incomplete and cannot be used for payment.
 - `refresh-preview`: `{ action, periodId }` → a newly computed preview while the period remains unlocked.
-- `lock`: `{ action, periodId }` → atomically creates immutable slip snapshots and employee/day locks. It rejects missing rates, overlapping locks, and lock races. `PAYROLL_PENDING_REQUESTS` includes `details.overtimeIds`, `details.workforceIds`, and the respective counts: pending requests at the payroll outlet during the period, or pending requests on any employee date being locked. If an employee no longer has a slip, their draft items appear in `preview.unassignedAdditions` and must be removed or made payable before locking.
-- `decide-overtime`: `{ action, overtimeId, decision, approvedStart, approvedEnd, reason }`. Decision must win a guarded pending-row update. Approved hours may be narrowed but may not overlap roster hours.
+- `lock`: `{ action, periodId }` → atomically creates immutable slip snapshots and employee/day locks. It rejects missing rates, overlapping locks, and lock races. `PAYROLL_PENDING_REQUESTS` includes `details.workforceIds` and `details.pendingWorkforce`: pending workforce requests at the payroll outlet during the period, or on any employee date being locked. If an employee no longer has a slip, their draft items appear in `preview.unassignedAdditions` and must be removed or made payable before locking.
 - `add-adjustment`: `{ action, slipId, amount, reason }` → `{ adjustmentId }`. `amount` is signed and non-zero. Adjustments never rewrite the original slip snapshot.
 - `add-earning`: `{ action, periodId, employeeId, label, amount }` → `{ additionId }`. The employee must have a slip in the selected draft. `label` is 1–120 characters and `amount` is a whole rupiah from 1 to 1,000,000,000.
 - `edit-earning`: `{ action, periodId, additionId, label, amount }` → `{ additionId }`. Edits an item within the selected draft without changing its employee.
@@ -82,9 +81,11 @@ Rates are date-versioned. Closing an open rate does not rewrite locked payroll. 
 
 Existing daily rate records and daily or mixed locked slips are retained for history. Unlocked previews must be recalculated using effective monthly rates. Archived daily rates and attendance snapshots never supply a new salary or deduction.
 
+Existing overtime requests are retained only as historical records; they do not determine new overtime or block payroll. New previews use automatic attendance-based overtime when recalculated. Already locked slips keep their original amounts and snapshot fields.
+
 ### `GET /api/operations/payroll/export?periodId=...`
 
-Returns a UTF-8 CSV scoped to the admin. It includes approved/actual/payable hours, original/adjusted/final amounts, and `additions_amount` and `addition_items` columns.
+Returns a UTF-8 CSV scoped to the admin. It includes actual/payable hours, original/adjusted/final amounts, and `additions_amount` and `addition_items` columns.
 
 ## Employee API
 
@@ -94,14 +95,12 @@ Returns `{ slips, overtime, breaks, openBreak }`. Slips contain immutable itemiz
 
 ### `POST /api/v1/mobile/payroll`
 
-- `request-overtime`: `{ action, workDate, start, end, reason }` → `{ overtimeId }`. A work roster is required.
-- `cancel-overtime`: `{ action, overtimeId }`; only a pending own request can be cancelled.
 - `start-break`: `{ action }` → `{ breakId }`; requires an active own check-in. Server time is persisted and only one open break is allowed.
 - `end-break`: `{ action }`; closes the own open break using server time.
 
 ### `GET /api/v1/mobile/payroll/slips/{slipId}/print`
 
-Returns a printable itemized HTML slip for the authenticated employee only. It displays paid/unpaid absence, approved/actual/payable overtime, rates, deductions, custom earnings, immutable original net, signed adjustments, and final net.
+Returns a printable itemized HTML slip for the authenticated employee only. It displays paid/unpaid absence, actual/payable overtime, rates, deductions, custom earnings, immutable original net, signed adjustments, and final net. Historical approved-overtime fields may remain in old locked snapshots; new calculations do not require approval.
 
 ## Tables and exports
 
@@ -119,4 +118,4 @@ Store exports:
 
 ## Audit and immutability
 
-Rate creation and scheduled changes, overtime request/decision/cancellation, break start/end, preview creation, draft earnings mutations, lock, and post-lock adjustment append audit records with actor, request ID, target, and relevant details. A locked snapshot includes employee/outlet identity, effective rate windows, daily roster/absence/attendance/break/overtime calculations, custom earnings, and totals. Post-lock adjustments are append-only records with signed amount, reason, actor and request ID.
+Rate creation and scheduled changes, break start/end, preview creation, draft earnings mutations, lock, and post-lock adjustment append audit records with actor, request ID, target, and relevant details. A locked snapshot includes employee/outlet identity, effective rate windows, daily roster/absence/attendance/break/overtime calculations, custom earnings, and totals. Post-lock adjustments are append-only records with signed amount, reason, actor and request ID.

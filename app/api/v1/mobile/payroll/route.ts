@@ -1,7 +1,4 @@
-import { getRosterAssignment } from "../../../../../db/roster-store";
 import {
-  cancelOvertimeRequest,
-  createOvertimeRequest,
   endEmployeeBreak,
   getEmployeeBreakState,
   listOvertimeEntries,
@@ -10,7 +7,7 @@ import {
 } from "../../../../../db/payroll-store";
 import { apiJson, handleApiError, readJsonBody, requestId, requireSameOrigin } from "../../../_lib/http";
 import { bearerToken, requireMobileSession } from "../../../_lib/mobile-auth";
-import { dateKeyField, enumField, stringField, timeField } from "../../../_lib/validation";
+import { dateKeyField, enumField } from "../../../_lib/validation";
 
 export async function GET(request: Request) {
   const id = requestId(request);
@@ -36,17 +33,7 @@ export async function POST(request: Request) {
     if (!bearerToken(request)) requireSameOrigin(request);
     const principal = await requireMobileSession(request);
     const body = await readJsonBody(request, 32 * 1024);
-    const action = enumField(body, "action", ["request-overtime", "cancel-overtime", "start-break", "end-break"] as const);
-    if (action === "request-overtime") {
-      const workDate = dateKeyField(stringField(body, "workDate"), "workDate");
-      const assignment = await getRosterAssignment(principal.employee.id, workDate);
-      const overtimeId = await createOvertimeRequest({ employeeId: principal.employee.id, outletId: assignment?.outletId ?? principal.employee.outletId, workDate, start: timeField(stringField(body, "start"), "start"), end: timeField(stringField(body, "end"), "end"), reason: stringField(body, "reason", { min: 3, max: 500 }), requestId: id });
-      return apiJson({ ok: true, overtimeId }, { requestId: id, status: 201 });
-    }
-    if (action === "cancel-overtime") {
-      await cancelOvertimeRequest(principal.employee.id, stringField(body, "overtimeId", { min: 1, max: 128 }), id);
-      return apiJson({ ok: true }, { requestId: id });
-    }
+    const action = enumField(body, "action", ["start-break", "end-break"] as const);
     if (action === "start-break") {
       const breakId = await startEmployeeBreak({ employeeId: principal.employee.id, requestId: id });
       return apiJson({ ok: true, breakId }, { requestId: id, status: 201 });

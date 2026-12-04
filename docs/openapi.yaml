@@ -289,7 +289,7 @@ paths:
       responses:
         "200": { description: Scoped periods, overtime, rates, slips, employees, outlets, and attendance deduction policies }
     post:
-      description: create-rate (monthly base salary and hourly overtime), end-monthly-rate, save-deduction-policy (percentages by outlet), create-preview, refresh-preview, add-earning, edit-earning, delete-earning, lock, decide-overtime, or add-adjustment. See payroll-operations.md.
+      description: create-rate (monthly base salary and hourly overtime), end-monthly-rate, save-deduction-policy (percentages by outlet), create-preview, refresh-preview, add-earning, edit-earning, delete-earning, lock, or add-adjustment. Overtime is calculated automatically from attendance after the scheduled shift end. See payroll-operations.md.
       responses:
         "200": { description: Payroll action completed }
         "201": { description: Rate, preview, draft earning, or adjustment created }
@@ -338,10 +338,10 @@ paths:
         "200": { description: Own overtime, breaks, open break and locked slips }
     post:
       security: [{ mobileBearer: [] }, { mobileCookie: [] }]
-      description: request-overtime, cancel-overtime, start-break, or end-break.
+      description: start-break or end-break. Overtime is read-only and calculated automatically from attendance after the scheduled shift end.
       responses:
-        "201": { description: Overtime or break created }
-        "200": { description: Cancellation or break end recorded }
+        "201": { description: Break created }
+        "200": { description: Break end recorded }
         "409": { $ref: "#/components/responses/Error" }
   /api/v1/mobile/payroll/slips/{slipId}/print:
     get:

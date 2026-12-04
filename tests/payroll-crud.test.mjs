@@ -31,7 +31,6 @@ test("payroll supported CRUD, state transitions, immutability, and scopes", asyn
   const adminPost = (body, expected = 200) => h.api("/api/operations/payroll", { cookie: h.adminCookie, body }, expected);
   const mobile0 = await h.mobile(0);
   const mobile1 = await h.mobile(1);
-  const mobile2 = await h.mobile(2);
   const expectCode = async (path, options, status, code) => {
     const payload = await h.api(path, options, status);
     assert.equal(payload.code, code);
@@ -95,68 +94,13 @@ test("payroll supported CRUD, state transitions, immutability, and scopes", asyn
     assert.equal((await h.api("/api/operations/payroll?from=2020-01-01&to=2020-12-31", { cookie: h.adminCookie })).rates.length, 1);
   });
 
-  await t.test("employees create, read, and cancel overtime while scoped admins approve or reject", async () => {
-    await saveRoster(0, "2020-01-10");
-    await saveRoster(0, "2020-01-11");
-    await saveRoster(2, "2020-01-12");
-
-    const cancelled = await h.api("/api/v1/mobile/payroll", { headers: mobile0, body: {
-      action: "request-overtime",
-      workDate: "2020-01-10",
-      start: "17:00",
-      end: "19:00",
-      reason: "Stock reconciliation",
-    } }, 201);
-    await h.api("/api/v1/mobile/payroll", { headers: mobile0, body: { action: "cancel-overtime", overtimeId: cancelled.overtimeId } });
-    const ownAfterCancel = await h.api("/api/v1/mobile/payroll?from=2020-01-01&to=2020-01-31", { headers: mobile0 });
-    assert.equal(ownAfterCancel.overtime.find(item => item.id === cancelled.overtimeId).status, "cancelled");
-    await expectCode("/api/v1/mobile/payroll", { headers: mobile0, body: { action: "cancel-overtime", overtimeId: cancelled.overtimeId } }, 409, "OVERTIME_NOT_CANCELLABLE");
-
-    const approved = await h.api("/api/v1/mobile/payroll", { headers: mobile0, body: {
-      action: "request-overtime",
-      workDate: "2020-01-11",
-      start: "17:00",
-      end: "19:00",
-      reason: "Monthly inventory count",
-    } }, 201);
-    await h.api("/api/operations/payroll", { cookie: h.managerCookies[0], body: {
-      action: "decide-overtime",
-      overtimeId: approved.overtimeId,
-      decision: "approved",
-      approvedStart: "17:30",
-      approvedEnd: "18:30",
-      reason: "One hour approved",
-    } });
-
-    const rejected = await h.api("/api/v1/mobile/payroll", { headers: mobile2, body: {
-      action: "request-overtime",
-      workDate: "2020-01-12",
-      start: "17:00",
-      end: "18:00",
-      reason: "Outlet B inventory",
-    } }, 201);
-    await expectCode("/api/operations/payroll", { cookie: h.managerCookies[0], body: {
-      action: "decide-overtime",
-      overtimeId: rejected.overtimeId,
-      decision: "rejected",
-      reason: "Wrong outlet cannot decide",
-    } }, 403, "FORBIDDEN");
-    await h.api("/api/operations/payroll", { cookie: h.managerCookies[1], body: {
-      action: "decide-overtime",
-      overtimeId: rejected.overtimeId,
-      decision: "rejected",
-      reason: "Coverage is already sufficient",
-    } });
-
-    const adminView = await h.api("/api/operations/payroll?from=2020-01-01&to=2020-01-31", { cookie: h.adminCookie });
-    const approvedRow = adminView.overtime.find(item => item.id === approved.overtimeId);
-    assert.equal(approvedRow.status, "approved");
-    assert.equal(approvedRow.approvedStart, "17:30");
-    assert.equal(approvedRow.approvedEnd, "18:30");
-    assert.equal(approvedRow.approvedMinutes, 60);
-    assert.equal(adminView.overtime.find(item => item.id === rejected.overtimeId).status, "rejected");
-    assert.deepEqual((await h.api("/api/operations/payroll?from=2020-01-01&to=2020-01-31", { cookie: h.managerCookies[0] })).overtime.map(item => item.outletId), [h.outlets[0].id, h.outlets[0].id]);
-    assert.deepEqual((await h.api("/api/v1/mobile/payroll?from=2020-01-01&to=2020-01-31", { headers: mobile1 })).overtime, []);
+  await t.test("overtime approval actions are retired rather than accepting writes", async () => {
+    for (const action of ["request-overtime", "cancel-overtime"]) {
+      await expectCode("/api/v1/mobile/payroll", { headers: mobile0, body: { action } }, 422, "INVALID_FIELD");
+    }
+    await expectCode("/api/operations/payroll", {
+      cookie: h.adminCookie, body: { action: "decide-overtime" },
+    }, 422, "INVALID_FIELD");
   });
 
   await t.test("break start and end use a real mobile attendance session and block checkout while open", async () => {

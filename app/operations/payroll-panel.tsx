@@ -279,7 +279,7 @@ export function PayrollAdminPanel({ today, initialPeriodId = "", onReviewWorkfor
   }
   function updatePeriod(next: typeof periodForm) {
     deepLink.current = "";
-    setPeriodForm(next);
+    setPeriodForm({ ...next, month: next.dateFrom.slice(0, 7) });
     setDraftId("");
     setError("");
   }
@@ -416,11 +416,16 @@ export function PayrollAdminPanel({ today, initialPeriodId = "", onReviewWorkfor
     ? selectedSlips?.find(({ employeeId }) => employeeId === dialog.employeeId) : undefined;
   function showSlip(employeeId: string, kind: "slip" | "addition") { openDialog({ kind, employeeId }); }
   const shownMonth = section === "period" ? periodForm.month : section === "history" ? historyMonth : section === "overtime" ? overtimeMonth : currentMonth;
+  const headingRange = section === "period" && periodForm.custom ? periodForm
+    : section === "overtime" ? overtimeReview
+      : section === "history" ? lockedPeriod : null;
 
   return <section className="payroll-panel" aria-label="Lembur dan penggajian">
     <header className="admin-page-heading payroll-page-heading">
       <h1>Lembur &amp; payroll</h1>
-      <p>{payrollSections.find(([id]) => id === section)?.[1]} · {payrollMonthLabel.format(new Date(`${shownMonth}-01T00:00:00Z`))}</p>
+      <p>{payrollSections.find(([id]) => id === section)?.[1]} · {headingRange
+        ? formatDisplayDateRange(headingRange.dateFrom, headingRange.dateTo)
+        : payrollMonthLabel.format(new Date(`${shownMonth}-01T00:00:00Z`))}</p>
     </header>
       <div className="workflow-switch" role="group" aria-label="Bagian penggajian">
         {payrollSections.filter(([id]) => id !== "settings" || data.canEditDeductions).map(([id, label]) => (
@@ -513,7 +518,7 @@ export function PayrollAdminPanel({ today, initialPeriodId = "", onReviewWorkfor
         : overtimeHistory ? "Belum ada riwayat lembur bulan ini." : "Tidak ada pengajuan menunggu bulan ini."}</p>}
     </section>}
 
-    {section === "settings" && data.canEditDeductions && <>
+    {section === "settings" && ready && data.canEditDeductions && <>
       <section className="payroll-card" aria-label="Tarif karyawan">
         <div className="payroll-heading">
           <h4>Tarif karyawan</h4>
@@ -565,14 +570,14 @@ export function PayrollAdminPanel({ today, initialPeriodId = "", onReviewWorkfor
       {openMonthlyRates.length > 0 && <details className="payroll-card payroll-fold">
         <summary>Akhiri tarif bulanan</summary>
         <form className="payroll-pane" onSubmit={endMonthlyRate}>
-          <div className="payroll-two"><label>Tarif bulanan terbuka<select required value={monthlyEndForm.rateId} onChange={(event) => setMonthlyEndForm({ ...monthlyEndForm, rateId: event.target.value })}>
+          <div className="payroll-two"><label>Tarif bulanan terbuka<select required disabled={pending} value={monthlyEndForm.rateId} onChange={(event) => setMonthlyEndForm({ ...monthlyEndForm, rateId: event.target.value })}>
             <option value="">Pilih tarif</option>
             {openMonthlyRates.map((rate) => { const employee = data.employees.find((entry) => entry.employeeId === rate.employeeId); return <option key={rate.id} value={rate.id}>{employee ? `${employee.code} — ${employee.name}` : rate.employeeId} · mulai {rate.effectiveFrom} · {formatMoney(rate.monthlyBaseSalary)}</option>; })}
-          </select></label><label>Tanggal terakhir dibayar<input required type="date" value={monthlyEndForm.effectiveTo} onChange={(event) => setMonthlyEndForm({ ...monthlyEndForm, effectiveTo: event.target.value })}/></label></div>
-          <button className="primary-button" disabled={busy}>Akhiri tarif</button>
+          </select></label><label>Tanggal terakhir dibayar<input required type="date" disabled={pending} value={monthlyEndForm.effectiveTo} onChange={(event) => setMonthlyEndForm({ ...monthlyEndForm, effectiveTo: event.target.value })}/></label></div>
+          <button className="primary-button" disabled={pending}>Akhiri tarif</button>
         </form>
       </details>}
-      <DeductionPolicyCard outlets={activeOutlets} policies={data.deductionPolicies} today={today} busy={busy} onSave={async (policy) => { await mutate({ action: "save-deduction-policy", ...policy }); await reloadSelection(); }}/>
+      <DeductionPolicyCard outlets={activeOutlets} policies={data.deductionPolicies} today={today} busy={pending} onSave={async (policy) => { await mutate({ action: "save-deduction-policy", ...policy }); await reloadSelection(); }}/>
     </>}
     {dialog?.kind === "bulk-meal" && data.canEditDeductions && <PayrollDialog title="Atur uang makan massal" busy={pending} error={error} onClose={closeDialog}
       context={`${activeEmployees.length} karyawan aktif · semua outlet`}>

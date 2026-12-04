@@ -5,6 +5,7 @@
   min-width: 0;
   color: var(--foreground);
 }
+.requests-panel__balance-fields { margin: 0; padding: 0; border: 0; min-width: 0; }
 
 .requests-panel__icon-button,
 .requests-panel__actions {

@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useCallback, useEffect, useState } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import type { AdminMasterData } from "../../db/attendance-store";
 import type { PayrollApprovalScope } from "./payroll-panel";
@@ -64,6 +64,9 @@ export function RequestsAdminPanel({ initialDate, payrollReview, onBackToPayroll
   const [paid,setPaid]=useState<Record<string,boolean>>({});
   const [delegations,setDelegations]=useState<Delegation[]>([]);
   const [adminBalances,setAdminBalances]=useState<Balance[]>([]);
+  const grantingBalance = useRef(false);
+  const [savingBalance, setSavingBalance] = useState(false);
+  const balanceRequest = useRef(0);
   const [adminFiles,setAdminFiles]=useState<Record<string,File|null>>({});
   const [workflow,setWorkflow]=useState<"approvals"|"balances"|"delegations">("approvals");
   const [compose,setCompose]=useState<"leave"|"permission"|"sick"|"correction"|null>(null);
@@ -118,9 +121,14 @@ export function RequestsAdminPanel({ initialDate, payrollReview, onBackToPayroll
     await mutate({action:"decide",requestId:item.id,decision,decisionNote:decisionNotes[item.id]??"Ditinjau dan diputuskan admin",paid:paid[item.id]??item.paid});
   }
   async function grantBalance(event:FormEvent) {
-    event.preventDefault(); setError(""); setMessage("");
+    event.preventDefault();
+    if (grantingBalance.current) return;
+    grantingBalance.current = true;
+    setSavingBalance(true);
+    setError(""); setMessage("");
     try { await jsonRequest("/api/operations/requests/balances",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({...grant,days:Number(grant.days)})}); await loadAdminBalances(grant.employeeId); setMessage("Saldo bertanggal ditambahkan."); }
     catch(value) { setError(value instanceof Error?value.message:"Gagal menambah saldo."); }
+    finally { grantingBalance.current = false; setSavingBalance(false); }
   }
   async function addDelegation(event:FormEvent) {
     event.preventDefault(); setError(""); setMessage("");
@@ -128,9 +136,16 @@ export function RequestsAdminPanel({ initialDate, payrollReview, onBackToPayroll
     catch(value) { setError(value instanceof Error?value.message:"Gagal menambah pengganti."); }
   }
   async function loadAdminBalances(employeeId:string) {
+    const request = ++balanceRequest.current;
     setGrant(current=>({...current,employeeId}));
-    if(!employeeId){setAdminBalances([]);return;}
-    try{const data=await jsonRequest(`/api/operations/requests/balances?employeeId=${encodeURIComponent(employeeId)}&asOf=${today()}`);setAdminBalances((data.balances as Balance[])??[]);}catch(value){setError(value instanceof Error?value.message:"Gagal memuat saldo.");}
+    setAdminBalances([]);
+    if (!employeeId) return;
+    try {
+      const data = await jsonRequest(`/api/operations/requests/balances?employeeId=${encodeURIComponent(employeeId)}&asOf=${today()}`);
+      if (request === balanceRequest.current) setAdminBalances((data.balances as Balance[]) ?? []);
+    } catch (value) {
+      if (request === balanceRequest.current) setError(value instanceof Error ? value.message : "Gagal memuat saldo.");
+    }
   }
   async function deleteDelegation(delegationId:string) {
     setError(""); setMessage("");
@@ -232,10 +247,10 @@ export function RequestsAdminPanel({ initialDate, payrollReview, onBackToPayroll
       {pending.length>0?<section className="requests-panel__card"><h3>Lampiran permohonan</h3>{pending.filter(item=>!item.hasAttachment).map(item=><div className="requests-panel__actions" key={`admin-upload-${item.id}`}><span>{item.employeeName} · {LABEL[item.kind]} {item.startDate}</span><input accept="application/pdf,image/jpeg,image/png" type="file" aria-label={`Lampiran ${item.employeeName} · ${LABEL[item.kind]} ${item.startDate}`} onChange={event=>setAdminFiles({...adminFiles,[item.id]:event.target.files?.[0]??null})}/><button className="secondary-button" disabled={!adminFiles[item.id]} onClick={()=>void uploadAdminAttachment(item.id)} type="button">Unggah</button></div>)}{pendingWithAttachment.length>0?<RequestList requests={pendingWithAttachment} attachmentBase="/api/operations/requests" onDeleteAttachment={id=>void deleteAdminAttachment(id)}/>:null}</section>:null}
       <section className="requests-panel__card"><h3>Riwayat keputusan</h3><RequestList requests={requests.filter(x=>x.status!=="pending")} attachmentBase="/api/operations/requests" onDeleteAttachment={id=>void deleteAdminAttachment(id)}/></section>
     </>:null}
-    {workflow==="balances"?<section className="requests-panel__card"><h3>Saldo karyawan</h3><form className="requests-panel__form" onSubmit={grantBalance}>
+    {workflow==="balances"?<section className="requests-panel__card"><h3>Saldo karyawan</h3><form onSubmit={grantBalance}><fieldset className="requests-panel__form requests-panel__balance-fields" disabled={savingBalance} aria-label="Tambah saldo karyawan" aria-busy={savingBalance}>
       <label>Karyawan<select required value={grantEmployeeId} onChange={e=>void loadAdminBalances(e.target.value)}><option value="">Pilih karyawan</option>{activeEmployees.map(x=><option key={x.id} value={x.id}>{x.name}</option>)}</select></label>
       <label>Jenis<select value={grant.kind} onChange={e=>setGrant({...grant,kind:e.target.value})}><option value="leave">Cuti</option><option value="permission">Izin</option><option value="sick">Sakit</option></select></label><label>Hari<input type="number" min="1" required value={grant.days} onChange={e=>setGrant({...grant,days:e.target.value})}/></label><label>Berlaku mulai<input type="date" required value={grant.validFrom} onChange={e=>setGrant({...grant,validFrom:e.target.value})}/></label><label>Kedaluwarsa<input type="date" required value={grant.expiresOn} onChange={e=>setGrant({...grant,expiresOn:e.target.value})}/></label><label>Catatan<input required minLength={4} value={grant.note} onChange={e=>setGrant({...grant,note:e.target.value})}/></label>{grantEmployeeId && adminBalances.length?<div className="requests-panel__balance">{adminBalances.map(item=><div key={item.id}><strong>{LABEL[item.kind]} {item.remainingDays}/{item.grantedDays}</strong><small>{item.validFrom} – {item.expiresOn}</small></div>)}</div>:null}<button className="primary-button" type="submit">Tambah saldo</button>
-    </form></section>:null}
+    </fieldset></form></section>:null}
     {workflow==="delegations"?<div className="requests-panel__grid"><section className="requests-panel__card"><h3>Pengganti penyetuju</h3><form className="requests-panel__form" onSubmit={addDelegation}>
       <label>Admin utama<select required value={activeAdmins.some(({id}) => id === delegation.principalAdminId) ? delegation.principalAdminId : ""} onChange={e=>setDelegation({...delegation,principalAdminId:e.target.value})}><option value="">Pilih admin</option>{activeAdmins.map(x=><option key={x.id} value={x.id}>{x.name}</option>)}</select></label>
       <label>Admin pengganti<select required value={activeAdmins.some(({id}) => id === delegation.delegateAdminId) ? delegation.delegateAdminId : ""} onChange={e=>setDelegation({...delegation,delegateAdminId:e.target.value})}><option value="">Pilih admin</option>{activeAdmins.map(x=><option key={x.id} value={x.id}>{x.name}</option>)}</select></label>

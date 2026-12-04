@@ -74,6 +74,7 @@ export function RosterAdminPanel({ today }: { today: string }) {
   const weekEnd = shiftDate(weekStart, 6);
   const [historyFrom, setHistoryFrom] = useState(today);
   const [historyTo, setHistoryTo] = useState(plusDays(today, 13));
+  const historyRangeValid = Boolean(historyFrom && historyTo && historyFrom <= historyTo);
   const [outletFilter, setOutletFilter] = useState("");
   const [selectedEmployeeId, setEmployeeFilter] = useState("");
   const filterId = useId();
@@ -101,6 +102,11 @@ export function RosterAdminPanel({ today }: { today: string }) {
   const data = loaded?.key === query ? loaded.data : null;
   const load = useCallback(async () => {
     const request = ++latestLoad.current;
+    if (section === "history" && !historyRangeValid) {
+      setLoading(false);
+      setError("Pilih rentang tanggal riwayat yang valid.");
+      return;
+    }
     setLoading(true);
     setError("");
     try {
@@ -114,7 +120,7 @@ export function RosterAdminPanel({ today }: { today: string }) {
     } finally {
       if (request === latestLoad.current) setLoading(false);
     }
-  }, [query]);
+  }, [query, section, historyRangeValid]);
   useEffect(() => { void load(); }, [load, refresh]);
   useEffect(()=>{if(!assignmentFormOpen)return;const frame=requestAnimationFrame(()=>{assignmentFormRef.current?.scrollIntoView({behavior:"smooth",block:"start"});assignmentFormRef.current?.querySelector<HTMLElement>("select, input")?.focus({preventScroll:true});});return()=>cancelAnimationFrame(frame);},[assignmentFormOpen,editingAssignment?.id]);
   const master = loaded?.data.options;
@@ -233,7 +239,7 @@ export function RosterAdminPanel({ today }: { today: string }) {
   }
   const chosenOutletName = outletsById.get(outletFilter)?.name ?? "Semua outlet";
   const pagePeriod = section === "history"
-    ? formatDisplayDateRange(historyFrom, historyTo)
+    ? historyRangeValid ? formatDisplayDateRange(historyFrom, historyTo) : "Pilih rentang tanggal"
     : formatDisplayDateRange(weekStart, weekEnd);
   if (loading && !loaded) return <section className="roster-panel roster-loading" aria-busy="true"><UiIcon name="refresh" size={20}/><p>Memuat roster…</p></section>;
   return <section className="roster-panel roster-admin-panel" aria-label="Pengelolaan roster">
@@ -294,11 +300,11 @@ export function RosterAdminPanel({ today }: { today: string }) {
     {section==="schedule"?<>
       {assignmentMessage && <p className="roster-card roster-status-message" role="status">{assignmentMessage}</p>}
       {assignmentFormOpen?<form ref={assignmentFormRef} className="roster-card form-grid roster-edit-form" onSubmit={saveAssignment}><h3 tabIndex={-1}>{editingAssignment?"Ubah jadwal":"Tambah jadwal"}</h3>
-        <label>Karyawan<select required value={assignmentForm.employeeId} onChange={(event)=>setAssignmentForm((current)=>({...current,employeeId:event.target.value}))}><option value="">Pilih karyawan</option>{employees.map((item)=><option key={item.id} value={item.id}>{item.name} · {item.position}</option>)}</select></label>
-        <label>Outlet tugas<select required value={assignmentForm.outletId} onChange={(event)=>setAssignmentForm((current)=>({...current,outletId:event.target.value}))}><option value="">Pilih outlet</option>{outlets.map((item)=><option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
-        {editingAssignment && <label>Status<select value={assignmentForm.kind} onChange={(event)=>setAssignmentForm((current)=>({...current,kind:event.target.value as Assignment["kind"]}))}><option value="work">Masuk kerja</option><option value="off">Libur terjadwal</option></select></label>}
+        <label>Karyawan<select required disabled={saving} value={assignmentForm.employeeId} onChange={(event)=>setAssignmentForm((current)=>({...current,employeeId:event.target.value}))}><option value="">Pilih karyawan</option>{employees.map((item)=><option key={item.id} value={item.id}>{item.name} · {item.position}</option>)}</select></label>
+        <label>Outlet tugas<select required disabled={saving} value={assignmentForm.outletId} onChange={(event)=>setAssignmentForm((current)=>({...current,outletId:event.target.value}))}><option value="">Pilih outlet</option>{outlets.map((item)=><option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
+        {editingAssignment && <label>Status<select disabled={saving} value={assignmentForm.kind} onChange={(event)=>setAssignmentForm((current)=>({...current,kind:event.target.value as Assignment["kind"]}))}><option value="work">Masuk kerja</option><option value="off">Libur terjadwal</option></select></label>}
         {editingAssignment && assignmentForm.kind === "work" && <>
-          <label>Shift<select value={assignmentForm.shiftKey} onChange={(event)=>setAssignmentForm((current)=>({...current,shiftKey:event.target.value as Assignment["shiftKey"]}))}>
+          <label>Shift<select disabled={saving} value={assignmentForm.shiftKey} onChange={(event)=>setAssignmentForm((current)=>({...current,shiftKey:event.target.value as Assignment["shiftKey"]}))}>
             <option value="shift1">{selectedOutlet?.shift_1_name || "Shift 1"}</option>
             <option value="shift2">{selectedOutlet?.shift_2_name || "Shift 2"}</option>
             <option value="shiftFull" disabled={assignmentForm.shiftKey !== "shiftFull" && !rosterHours(selectedOutlet, "shiftFull")}>{shiftLabels.shiftFull}</option>
@@ -307,8 +313,8 @@ export function RosterAdminPanel({ today }: { today: string }) {
           <label>Selesai<input type="time" value={shiftHours?.end ?? ""} disabled /></label>
         </>}
         {editingAssignment
-          ? <label>Tanggal kerja<input required type="date" value={editingWorkDate} onChange={(event)=>setEditingWorkDate(event.target.value)}/></label>
-          : <RosterDatePicker key={createAnchor} today={today} initialDate={createAnchor} days={assignmentDays} onPick={pickAssignmentDay} options={shiftOptions(selectedOutlet)} />}
+          ? <label>Tanggal kerja<input required disabled={saving} type="date" value={editingWorkDate} onChange={(event)=>setEditingWorkDate(event.target.value)}/></label>
+          : <RosterDatePicker key={createAnchor} today={today} initialDate={createAnchor} days={assignmentDays} onPick={pickAssignmentDay} options={shiftOptions(selectedOutlet)} disabled={saving} />}
         {assignmentError && <p className="form-error roster-span" role="alert">{assignmentError}</p>}
         <div className="button-row roster-span"><button className="primary-button" disabled={saving || !canSaveAssignment} type="submit">Simpan jadwal</button><button className="ghost-button" disabled={saving} type="button" onClick={resetAssignment}>Batal</button></div>
       </form>:null}
@@ -360,7 +366,7 @@ export function RosterAdminPanel({ today }: { today: string }) {
             {swapActions(item)}
           </li>)}
         </ul>
-      </> : <p className="empty-state">Belum ada permintaan pertukaran.</p>}
+      </> : !data ? !error && <p role="status">Memuat pertukaran…</p> : <p className="empty-state">Belum ada permintaan pertukaran.</p>}
     </section>}
     {section === "history" && <section className="roster-card roster-secondary-card">
       <h3>Riwayat perubahan</h3>
@@ -371,7 +377,7 @@ export function RosterAdminPanel({ today }: { today: string }) {
           {item.reason && item.reason !== HISTORY_ACTION[item.action ?? ""] && <p>{item.reason}</p>}
           <small>{ACTOR_LABEL[item.actor_type ?? ""] ?? item.actor_type}{item.created_at && <> · <RosterAuditTime value={item.created_at} /></>}</small>
         </li>)}
-      </ul> : <p className="empty-state">Belum ada perubahan pada periode ini.</p>}
+      </ul> : !data ? !error && <p role="status">Memuat riwayat…</p> : <p className="empty-state">Belum ada perubahan pada periode ini.</p>}
     </section>}
   </section>;
 }
@@ -385,9 +391,34 @@ function EmployeeScheduleList({ assignments }: { assignments: Assignment[] }) {
 }
 
 export function RosterEmployeePanel(){
-  const [from,setFrom]=useState(today);const [to,setTo]=useState(plusDays(today,30));const [data,setData]=useState<EmployeeData|null>(null);const [loading,setLoading]=useState(true);const [error,setError]=useState("");const [form,setForm]=useState({assignmentId:"",counterpartAssignmentId:"",reason:""});
-  const load=useCallback(()=>mobileFetch(`/api/v1/mobile/roster?${new URLSearchParams({from,to})}`).then((payload)=>{setData(payload);setError("");}).catch((reason)=>setError(reason instanceof Error?reason.message:"Jadwal gagal dimuat.")).finally(()=>setLoading(false)),[from,to]);
-  useEffect(()=>{void load();const timer=window.setInterval(()=>{if(document.visibilityState==="visible")void load();},30_000);const visible=()=>{if(document.visibilityState==="visible")void load();};document.addEventListener("visibilitychange",visible);return()=>{window.clearInterval(timer);document.removeEventListener("visibilitychange",visible);};},[load]);
+  const [from,setFrom]=useState(today);const [to,setTo]=useState(plusDays(today,30));
+  const [loaded,setLoaded]=useState<{key:string;data:EmployeeData}|null>(null);
+  const [loading,setLoading]=useState(true);const [error,setError]=useState("");const [form,setForm]=useState({assignmentId:"",counterpartAssignmentId:"",reason:""});
+  const latestLoad = useRef(0);
+  const query = new URLSearchParams({from,to}).toString();
+  const data = loaded?.key === query ? loaded.data : null;
+  const rangeValid = Boolean(from && to && from <= to);
+  const load = useCallback(async () => {
+    const request = ++latestLoad.current;
+    if (!rangeValid) {
+      setLoading(false);
+      setError("Pilih rentang tanggal jadwal yang valid.");
+      return;
+    }
+    setLoading(true);
+    try {
+      const payload: EmployeeData = await mobileFetch(`/api/v1/mobile/roster?${query}`);
+      if (request === latestLoad.current) {
+        setLoaded({key:query,data:payload});
+        setError("");
+      }
+    } catch (reason) {
+      if (request === latestLoad.current) setError(reason instanceof Error ? reason.message : "Jadwal gagal dimuat.");
+    } finally {
+      if (request === latestLoad.current) setLoading(false);
+    }
+  }, [query,rangeValid]);
+  useEffect(()=>{void load();const timer=window.setInterval(()=>{if(document.visibilityState==="visible")void load();},30_000);const visible=()=>{if(document.visibilityState==="visible")void load();};document.addEventListener("visibilitychange",visible);return()=>{++latestLoad.current;window.clearInterval(timer);document.removeEventListener("visibilitychange",visible);};},[load]);
   async function act(payload:Record<string,unknown>){setError("");try{await mobileFetch("/api/v1/mobile/roster",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)});setForm({assignmentId:"",counterpartAssignmentId:"",reason:""});await load();}catch(reason){setError(reason instanceof Error?reason.message:"Permintaan gagal.");}}
   const counterpart=data?.counterparts.find((item)=>item.id===form.counterpartAssignmentId);
   const assignments = data?.assignments ?? [];
@@ -403,7 +434,7 @@ export function RosterEmployeePanel(){
     </details>
     <div className="roster-card roster-employee-days">
       <h3>{from === today ? "Jadwal terdekat" : "Jadwal pada periode ini"}</h3>
-      {loading && !data ? <p role="status">Memuat jadwal…</p> : assignments.length === 0 ? <p>Belum ada jadwal pada periode ini.</p> : <>
+      {!data ? !error && <p role="status">Memuat jadwal…</p> : assignments.length === 0 ? <p>Belum ada jadwal pada periode ini.</p> : <>
         <EmployeeScheduleList assignments={assignments.slice(0, visibleDays)} />
         {assignments.length > visibleDays && <details className="employee-disclosure">
           <summary><strong>{assignments.length - visibleDays} jadwal lainnya</strong><UiIcon name="chevron-down" size={16}/></summary>

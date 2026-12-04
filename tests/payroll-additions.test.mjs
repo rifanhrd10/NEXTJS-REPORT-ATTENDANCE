@@ -35,6 +35,11 @@ test("custom earnings stay with the selected employee and period through refresh
   assert.equal(getSlip(preview.slips, second.id).originalNetAmount, 1_800_000);
   assert.equal((await post({ action: "refresh-preview", periodId: other.period.id })).preview.period.finalNetAmount, 3_600_000);
 
+  // The admin panel reloads GET after saving additions rather than posting refresh-preview.
+  const reloaded = await h.api(`${payroll}?periodId=${periodId}&from=2020-01-01&to=2020-01-31`, { cookie: h.adminCookie });
+  assert.deepEqual(getSlip(reloaded.preview.slips, first.id).snapshot.additions, expected);
+  assert.equal(reloaded.preview.period.finalNetAmount, 3_825_000);
+
   // Simulate an edit arriving after the lock calculation, before the atomic DB batch.
   const batch = h.env.DB.batch;
   h.env.DB.batch = async (statements) => {

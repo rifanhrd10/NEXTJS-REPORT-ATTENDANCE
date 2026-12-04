@@ -170,6 +170,27 @@ test("roster assignment and shift swap CRUD", async (t) => {
     assert.deepEqual(mobileView.assignments.map(({ id }) => id), [attended.id, untouched.id]);
   });
 
+  await t.test("a batch with a concurrently deleted date rejects every remaining change", async () => {
+    const path = "/api/operations/roster";
+    const first = await createAssignment({ workDate: "2040-12-10" });
+    const removed = await createAssignment({ workDate: "2040-12-11" });
+    const target = { employeeId: first.employeeId, outletId: first.outletId };
+    await api(path, { cookie: adminCookie, body: { action: "assignment.delete", id: removed.id } });
+
+    await expectProblem(path, {
+      cookie: adminCookie,
+      body: { action: "assignment.update-many", ...target, updates: [first, removed].map(({ id, version }) => ({ id, version, slot: "off" })) },
+    }, 409, "ROSTER_STALE");
+    await expectProblem(path, {
+      cookie: adminCookie,
+      body: { action: "assignment.delete-many", ...target, selection: [first, removed].map(({ id, version }) => ({ id, version })) },
+    }, 409, "ROSTER_STALE");
+
+    const after = await api(`${path}?from=2040-12-10&to=2040-12-11`, { cookie: adminCookie });
+    assert.deepEqual(after.assignments.map(({ id, kind, version }) => [id, kind, version]), [[first.id, "work", first.version]]);
+    assert.deepEqual(after.history.filter(({ assignment_id }) => assignment_id === first.id).map(({ action }) => action), ["created"]);
+  });
+
   await t.test("editing without hour overrides preserves the old snapshot until the shift changes", async () => {
     const old = await createAssignment({ workDate: "2040-02-16", start: "08:30", end: "16:30" });
     const path = "/api/operations/roster";

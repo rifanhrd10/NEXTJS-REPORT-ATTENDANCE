@@ -79,7 +79,7 @@ export function PreviewResults({ preview, busy, canEdit, onSettings, onOpenSlip,
       {inactiveMonthlyEmployees.length > 0 && <div><strong>Tanggal terakhir dibayar belum diisi</strong>
         <p>{inactiveMonthlyEmployees.map(({ code, name }) => `${code} ${name}`).join(", ")}</p>
       </div>}
-      {canEdit && <button type="button" className="secondary-button" onClick={onSettings}>Buka pengaturan gaji</button>}
+      {canEdit && <button type="button" className="secondary-button" disabled={busy} onClick={onSettings}>Buka pengaturan gaji</button>}
     </div>}
     {unassignedAdditions.length > 0 && <section className="payroll-list" aria-label="Tambahan gaji tanpa slip">
       <p className="payroll-warning">Perbaiki data gaji atau hapus tambahan untuk karyawan yang tidak lagi memiliki slip.</p>

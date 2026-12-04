@@ -912,13 +912,12 @@ export function AttendanceApp({
 
   async function saveOutlet(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const nextOutlets = editingOutlet
-      ? outlets.map((item) =>
-          item.id === editingOutlet ? { ...outletDraft, id: editingOutlet } : item,
-        )
-      : [{ ...outletDraft, id: nextId("outlet") }, ...outlets];
+    const changedOutlet = { ...outletDraft, id: editingOutlet ?? nextId("outlet") };
     try {
-      await pushAdminMasterToApi({ outlets: nextOutlets });
+      await pushAdminMasterToApi({ outlets: [changedOutlet] });
+      const nextOutlets = editingOutlet
+        ? outlets.map((item) => item.id === editingOutlet ? changedOutlet : item)
+        : [changedOutlet, ...outlets];
       setOutlets(nextOutlets);
       setEditingOutlet(null);
       setOutletDraft(emptyOutlet);
@@ -936,16 +935,13 @@ export function AttendanceApp({
       code: regionDraft.code.trim() || nextRegionCode(regions),
       name: regionDraft.name.trim(),
     };
+    const changedRegion = { ...normalizedRegionDraft, id: editingRegion ?? nextId("region") };
     const nextRegions = editingRegion
-      ? regions.map((item) =>
-          item.id === editingRegion
-            ? { ...normalizedRegionDraft, id: editingRegion }
-            : item,
-        )
-      : [{ ...normalizedRegionDraft, id: nextId("region") }, ...regions];
+      ? regions.map((item) => item.id === editingRegion ? changedRegion : item)
+      : [changedRegion, ...regions];
 
     try {
-      await pushAdminMasterToApi({ regions: nextRegions });
+      await pushAdminMasterToApi({ regions: [changedRegion] });
       setRegions(nextRegions);
       setEditingRegion(null);
       setRegionDraft(emptyRegion);
@@ -1267,18 +1263,18 @@ export function AttendanceApp({
         setEmployees((items) => items.map((item) => item.id === updated.id ? updated : item));
       }
       if (crudModal.entity === "outlet") {
-        const nextOutlets = outlets.map((item) =>
-          item.id === crudModal.id ? { ...item, status: "Nonaktif" as const } : item,
-        );
-        await pushAdminMasterToApi({ outlets: nextOutlets });
-        setOutlets(nextOutlets);
+        const outlet = outlets.find((item) => item.id === crudModal.id);
+        if (!outlet) return;
+        const updated = { ...outlet, status: "Nonaktif" as const };
+        await pushAdminMasterToApi({ outlets: [updated] });
+        setOutlets((items) => items.map((item) => item.id === updated.id ? updated : item));
       }
       if (crudModal.entity === "region") {
-        const nextRegions = regions.map((item) =>
-          item.id === crudModal.id ? { ...item, status: "Nonaktif" as const } : item,
-        );
-        await pushAdminMasterToApi({ regions: nextRegions });
-        setRegions(nextRegions);
+        const region = regions.find((item) => item.id === crudModal.id);
+        if (!region) return;
+        const updated = { ...region, status: "Nonaktif" as const };
+        await pushAdminMasterToApi({ regions: [updated] });
+        setRegions((items) => items.map((item) => item.id === updated.id ? updated : item));
       }
       if (crudModal.entity === "position") {
         const position = positions.find((item) => item.id === crudModal.id);
@@ -1288,11 +1284,11 @@ export function AttendanceApp({
         setPositions((items) => items.map((item) => item.id === updated.id ? updated : item));
       }
       if (crudModal.entity === "admin") {
-        const nextAdmins = admins.map((item) =>
-          item.id === crudModal.id ? { ...item, status: "Nonaktif" as const } : item,
-        );
-        await pushAdminMasterToApi({ admins: nextAdmins });
-        setAdmins(nextAdmins);
+        const admin = admins.find((item) => item.id === crudModal.id);
+        if (!admin) return;
+        const updated = { ...admin, status: "Nonaktif" as const };
+        await pushAdminMasterToApi({ admins: [updated] });
+        setAdmins((items) => items.map((item) => item.id === updated.id ? updated : item));
       }
       setCrudModal(null);
       setUiError("");

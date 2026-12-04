@@ -235,11 +235,11 @@ paths:
         "422": { $ref: "#/components/responses/Error" }
   /api/operations/roster:
     get:
-      description: Dated assignments, shift swaps, history, and scoped options.
+      description: Dated assignments, history, and scoped options.
       responses:
         "200": { description: Roster data }
     post:
-      description: Assignment create, update, or delete (including bulk actions) and swap approve or reject; see roster-operations.md.
+      description: Manual assignment create, update, or delete (including bulk actions); see roster-operations.md.
       responses:
         "200": { description: Mutation saved }
         "409": { $ref: "#/components/responses/Error" }
@@ -304,13 +304,7 @@ paths:
     get:
       security: [{ mobileBearer: [] }, { mobileCookie: [] }]
       responses:
-        "200": { description: Own roster, safe counterparts, swaps and changes }
-    post:
-      security: [{ mobileBearer: [] }, { mobileCookie: [] }]
-      description: swap.create, swap.accept, swap.reject, or swap.cancel.
-      responses:
-        "201": { description: Swap requested }
-        "200": { description: Swap response recorded }
+        "200": { description: Own read-only roster and change history }
   /api/v1/mobile/requests:
     get:
       security: [{ mobileBearer: [] }, { mobileCookie: [] }]

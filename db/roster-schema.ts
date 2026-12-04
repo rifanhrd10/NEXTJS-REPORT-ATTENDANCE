@@ -37,6 +37,7 @@ export const staffingRequirements = sqliteTable("staffing_requirements", {
   uniqueIndex("staffing_requirement_scope_uidx").on(table.outletId, table.shiftKey, table.position),
 ]);
 
+// Archived records only. Keep the schema export so generated migrations preserve this table.
 export const shiftSwapRequests = sqliteTable("shift_swap_requests", {
   id: text("id").primaryKey(),
   requesterEmployeeId: text("requester_employee_id").notNull().references(() => employees.id),

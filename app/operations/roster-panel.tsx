@@ -12,11 +12,10 @@ import { formatDisplayDate, formatDisplayDateRange, shiftDate } from "./time";
 import "./roster-panel.css";
 
 type Outlet = { id:string;name:string;timezone:string;shift_1_name:string;shift_1_start:string;shift_1_end:string;shift_2_name:string;shift_2_start:string;shift_2_end:string };
-type Swap = { id:string;requesterEmployeeId:string;requesterName?:string;counterpartEmployeeId:string;counterpartName?:string;status:string;reason:string;createdAt:string };
 type History = { id:string;employee_name?:string;work_date?:string;action?:string;reason?:string;actor_type?:string;created_at?:string };
-type AdminData = { assignments:Assignment[];swaps:Swap[];pendingSwapCount:number;history:History[];options:{employees:Employee[];outlets:Outlet[]} };
+type AdminData = { assignments:Assignment[];history:History[];options:{employees:Employee[];outlets:Outlet[]} };
 type RosterChange = {id:string;workDate:string;action:string;reason:string;createdAt:string};
-type EmployeeData = { viewerEmployeeId:string;assignments:Assignment[];swaps:Swap[];counterparts:Assignment[];changes:RosterChange[] };
+type EmployeeData = { assignments:Assignment[];changes:RosterChange[] };
 
 const today = new Date().toISOString().slice(0,10);
 function plusDays(value:string,days:number){const date=new Date(`${value}T00:00:00Z`);date.setUTCDate(date.getUTCDate()+days);return date.toISOString().slice(0,10);}
@@ -26,8 +25,7 @@ async function loadSavedDays(from: string, to: string, employeeId: string, outle
   const params = new URLSearchParams({ from, to, employeeId, outletId });
   return (await responseJson(await fetch(`/api/operations/roster?${params}`, { signal, credentials: "same-origin" }))).days;
 }
-async function mobileFetch(url:string,init?:RequestInit){const request=()=>fetch(url,{...init,credentials:"include"});let response=await request();if(response.status===401){const refreshed=await fetch("/api/v1/mobile/auth/refresh",{method:"POST",credentials:"include",headers:{"Content-Type":"application/json"},body:"{}"});if(refreshed.ok)response=await request();}return responseJson(response);}
-const SWAP_STATUS:Record<string,string>={pending_counterpart:"Menunggu rekan",accepted:"Diterima rekan",approved:"Disetujui",rejected:"Ditolak",cancelled:"Dibatalkan"};
+async function mobileFetch(url:string){const request=()=>fetch(url,{credentials:"include"});let response=await request();if(response.status===401){const refreshed=await fetch("/api/v1/mobile/auth/refresh",{method:"POST",credentials:"include",headers:{"Content-Type":"application/json"},body:"{}"});if(refreshed.ok)response=await request();}return responseJson(response);}
 const HISTORY_ACTION:Record<string,string>={created:"Jadwal dibuat",updated:"Jadwal diubah",deleted:"Jadwal dihapus",swap:"Pertukaran disetujui"};
 const ACTOR_LABEL:Record<string,string>={admin:"Admin",employee:"Karyawan",system:"Sistem"};
 const rosterAuditClock = new Intl.DateTimeFormat("id-ID", {
@@ -44,7 +42,7 @@ function RosterAuditTime({ value }: { value: string }) {
 }
 
 
-type AdminSection = "schedule" | "swaps" | "history";
+type AdminSection = "schedule" | "history";
 
 function emptyAssignment() {
   return { employeeId: "", outletId: "", shiftKey: "shift1" as ShiftKey, kind: "work" as Assignment["kind"] };
@@ -224,19 +222,6 @@ export function RosterAdminPanel({ today }: { today: string }) {
   function deleteAssignment(item: Assignment) {
     if (window.confirm(`Hapus jadwal ${formatDisplayDate(item.workDate)}?`)) void submit({action: "assignment.delete", id: item.id});
   }
-  function swapActions(item: Swap) {
-    if (item.status !== "accepted") return null;
-    return <div className="roster-actions">
-      <button className="primary-button" type="button" disabled={saving} onClick={() => {
-        const reason = window.prompt("Catatan persetujuan:", "Pertukaran sesuai kebutuhan operasional.");
-        if (reason !== null) void submit({action:"swap.approve", swapId:item.id, reason});
-      }}>Setujui</button>
-      <button className="ghost-button" type="button" disabled={saving} onClick={() => {
-        const reason = window.prompt("Alasan penolakan:");
-        if (reason) void submit({action:"swap.reject", swapId:item.id, reason});
-      }}>Tolak</button>
-    </div>;
-  }
   const chosenOutletName = outletsById.get(outletFilter)?.name ?? "Semua outlet";
   const pagePeriod = section === "history"
     ? historyRangeValid ? formatDisplayDateRange(historyFrom, historyTo) : "Pilih rentang tanggal"
@@ -265,10 +250,9 @@ export function RosterAdminPanel({ today }: { today: string }) {
     <div className="roster-view-controls">
     <nav className="workflow-switch roster-tabs" aria-label="Bagian pengelolaan roster">
       <button type="button" aria-pressed={section==="schedule"} onClick={()=>setSection("schedule")}>Jadwal</button>
-      <button type="button" aria-pressed={section==="swaps"} onClick={()=>setSection("swaps")}>Pertukaran{data?.pendingSwapCount?` (${data.pendingSwapCount})`:""}</button>
       <button type="button" aria-pressed={section==="history"} onClick={()=>setSection("history")}>Riwayat</button>
     </nav>
-    <div className="roster-filter-bar" data-outlet-only={section === "swaps" || undefined}>
+    <div className="roster-filter-bar">
       <div className="roster-mobile-filter-copy">
         <span>{chosenOutletName}</span>
         {section === "schedule" && selectedEmployee && <span>{selectedEmployee[1]}</span>}
@@ -279,7 +263,7 @@ export function RosterAdminPanel({ today }: { today: string }) {
     </div>
     </div>
     {error && <p className="form-error" role="alert">{error}</p>}
-    <div className="roster-filters roster-admin-filters" id={filterId} role="group" aria-label="Filter jadwal" data-expanded={showFilters} data-outlet-only={section === "swaps" || undefined}>
+    <div className="roster-filters roster-admin-filters" id={filterId} role="group" aria-label="Filter jadwal" data-expanded={showFilters}>
       {section === "schedule" && <>
         <label>Minggu berisi tanggal<input type="date" value={weekStart} onChange={(event) => { if (event.target.value) setWeekStart(rosterWeekStart(event.target.value)); }} /></label>
         <label>Karyawan<select value={employeeFilter} onChange={(event) => setEmployeeFilter(event.target.value)}><option value="">Semua karyawan</option>
@@ -340,34 +324,6 @@ export function RosterAdminPanel({ today }: { today: string }) {
         </footer>
       </section>
     </>:null}
-    {section === "swaps" && <section className="roster-card roster-secondary-card">
-      <h3>Pertukaran ({data?.pendingSwapCount ?? 0} menunggu)</h3>
-      {data?.swaps.length ? <>
-        <div className="table-wrap roster-desktop-table" role="region" aria-label="Daftar pertukaran shift" tabIndex={0}>
-          <table>
-            <thead><tr><th>Pemohon</th><th>Rekan</th><th>Status</th><th>Alasan</th><th className="table-action">Aksi</th></tr></thead>
-            <tbody>{data.swaps.map((item) => <tr key={item.id}>
-              <td>{item.requesterName ?? item.requesterEmployeeId}</td>
-              <td>{item.counterpartName ?? item.counterpartEmployeeId}</td>
-              <td>{SWAP_STATUS[item.status] ?? item.status}</td>
-              <td>{item.reason}</td>
-              <td className="table-action">{swapActions(item) ?? "—"}</td>
-            </tr>)}</tbody>
-          </table>
-        </div>
-        <ul className="roster-mobile-list" aria-label="Daftar pertukaran shift">
-          {data.swaps.map((item) => <li className="roster-mobile-card" key={item.id}>
-            <span className="badge roster-swap-status" data-status={item.status}>{SWAP_STATUS[item.status] ?? item.status}</span>
-            <dl className="roster-swap-people">
-              <div><dt>Pemohon</dt><dd>{item.requesterName ?? item.requesterEmployeeId}</dd></div>
-              <div><dt>Rekan</dt><dd>{item.counterpartName ?? item.counterpartEmployeeId}</dd></div>
-            </dl>
-            <p className="roster-mobile-meta"><strong>Alasan:</strong> {item.reason}</p>
-            {swapActions(item)}
-          </li>)}
-        </ul>
-      </> : !data ? !error && <p role="status">Memuat pertukaran…</p> : <p className="empty-state">Belum ada permintaan pertukaran.</p>}
-    </section>}
     {section === "history" && <section className="roster-card roster-secondary-card">
       <h3>Riwayat perubahan</h3>
       {data?.history.length ? <ul className="roster-list roster-history">
@@ -393,7 +349,7 @@ function EmployeeScheduleList({ assignments }: { assignments: Assignment[] }) {
 export function RosterEmployeePanel(){
   const [from,setFrom]=useState(today);const [to,setTo]=useState(plusDays(today,30));
   const [loaded,setLoaded]=useState<{key:string;data:EmployeeData}|null>(null);
-  const [loading,setLoading]=useState(true);const [error,setError]=useState("");const [form,setForm]=useState({assignmentId:"",counterpartAssignmentId:"",reason:""});
+  const [loading,setLoading]=useState(true);const [error,setError]=useState("");
   const latestLoad = useRef(0);
   const query = new URLSearchParams({from,to}).toString();
   const data = loaded?.key === query ? loaded.data : null;
@@ -419,8 +375,6 @@ export function RosterEmployeePanel(){
     }
   }, [query,rangeValid]);
   useEffect(()=>{void load();const timer=window.setInterval(()=>{if(document.visibilityState==="visible")void load();},30_000);const visible=()=>{if(document.visibilityState==="visible")void load();};document.addEventListener("visibilitychange",visible);return()=>{++latestLoad.current;window.clearInterval(timer);document.removeEventListener("visibilitychange",visible);};},[load]);
-  async function act(payload:Record<string,unknown>){setError("");try{await mobileFetch("/api/v1/mobile/roster",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)});setForm({assignmentId:"",counterpartAssignmentId:"",reason:""});await load();}catch(reason){setError(reason instanceof Error?reason.message:"Permintaan gagal.");}}
-  const counterpart=data?.counterparts.find((item)=>item.id===form.counterpartAssignmentId);
   const assignments = data?.assignments ?? [];
   const changes = data?.changes ?? [];
   const visibleDays = 3;
@@ -450,7 +404,5 @@ export function RosterEmployeePanel(){
         </div>
       </li>)}</ul>
     </details>}
-    <form className="roster-card form-grid" onSubmit={(event)=>{event.preventDefault();if(counterpart)void act({action:"swap.create",assignmentId:form.assignmentId,counterpartAssignmentId:counterpart.id,counterpartEmployeeId:counterpart.employeeId,reason:form.reason});}}><h3>Ajukan pertukaran</h3><label>Jadwal saya<select required value={form.assignmentId} onChange={(e)=>setForm({...form,assignmentId:e.target.value})}><option value="">Pilih jadwal</option>{data?.assignments.filter((item)=>item.kind==="work").map((item)=><option key={item.id} value={item.id}>{item.workDate} · {item.start}–{item.end}</option>)}</select></label><label>Jadwal rekan<select required value={form.counterpartAssignmentId} onChange={(e)=>setForm({...form,counterpartAssignmentId:e.target.value})}><option value="">Pilih rekan dan jadwal</option>{data?.counterparts.map((item)=><option key={item.id} value={item.id}>{item.employeeName} · {item.workDate} · {item.start}–{item.end}</option>)}</select></label><label className="roster-span">Alasan<input required maxLength={500} value={form.reason} onChange={(e)=>setForm({...form,reason:e.target.value})}/></label><button className="primary-button roster-span" type="submit">Kirim ke rekan</button></form>
-    <div className="roster-card"><h3>Permohonan</h3>{data?.swaps.length?<ul className="roster-list">{data.swaps.map((item)=><li key={item.id}><div><strong>{item.requesterName} ↔ {item.counterpartName}</strong><span>{item.reason} · {SWAP_STATUS[item.status]??item.status}</span></div><div className="roster-actions">{item.status==="pending_counterpart"&&item.counterpartEmployeeId===data.viewerEmployeeId?<><button className="primary-button" type="button" onClick={()=>void act({action:"swap.accept",swapId:item.id})}>Terima</button><button className="ghost-button" type="button" onClick={()=>void act({action:"swap.reject",swapId:item.id})}>Tolak</button></>:null}{(item.status==="pending_counterpart"||item.status==="accepted")&&item.requesterEmployeeId===data.viewerEmployeeId?<button className="ghost-button" type="button" onClick={()=>void act({action:"swap.cancel",swapId:item.id})}>Batalkan</button>:null}</div></li>)}</ul>:<p>Belum ada permohonan pertukaran.</p>}</div>
   </section>;
 }

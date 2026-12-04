@@ -128,7 +128,7 @@ The web outbox sends optional `employeeId` as a guard against stale captures aft
 
 All use the same authenticated mobile session; employee identity cannot be supplied to impersonate another employee.
 
-- `GET/POST /api/v1/mobile/roster`: dated assignments, safe counterpart choices, change notifications, and swap creation/acceptance/rejection/cancellation. See [roster contract](roster-operations.md).
+- `GET /api/v1/mobile/roster`: read-only dated assignments and change history for the signed-in employee. Schedule changes are made manually by admins; mobile roster mutations are not available. See [roster contract](roster-operations.md).
 - `GET/POST /api/v1/mobile/requests`: own requests, balances, correction roster choices, creation, and cancellation. `/requests/{requestId}/attachment` accepts private PDF/JPEG/PNG uploads and authenticated retrieval/deletion. See [request contract](workforce-requests.md).
 - `GET/POST /api/v1/mobile/payroll`: own overtime, breaks, locked slips, overtime submission/cancellation, and break start/end.
 - `GET /api/v1/mobile/payroll/slips/{slipId}/print`: private printable slip, including immutable original amounts and signed adjustments. See [payroll contract](payroll-operations.md).

@@ -4,14 +4,12 @@ import { isRosterSlot, MAX_ROSTER_PLAN_DAYS } from "../../../operations/roster-p
 import { shiftKeys } from "../../../operations/shifts";
 import {
   createRosterAssignments,
-  decideShiftSwap,
   deleteRosterAssignment,
   deleteRosterAssignments,
   listRosterAssignmentDetails,
   listRosterHistory,
   listRosterOptions,
   listSavedRosterDays,
-  listShiftSwaps,
   saveRosterAssignment,
   updateRosterAssignments,
 } from "../../../../db/roster-store";
@@ -59,14 +57,12 @@ export async function GET(request: Request) {
       return apiJson({ ok: true, days }, { requestId: id });
     }
     const outletId = admin.role === "Outlet Manager" ? admin.outletScope : requestedOutlet;
-    const [assignments, swaps, history, options] = await Promise.all([
+    const [assignments, history, options] = await Promise.all([
       listRosterAssignmentDetails(from, to, outletId),
-      listShiftSwaps({ outletId }),
       listRosterHistory(from, to, outletId),
       listRosterOptions(admin.role === "Outlet Manager" ? admin.outletScope : undefined),
     ]);
-    const pendingSwapCount = swaps.filter((item) => item.status === "accepted").length;
-    return apiJson({ ok: true, assignments, swaps, pendingSwapCount, history, options }, { requestId: id });
+    return apiJson({ ok: true, assignments, history, options }, { requestId: id });
   } catch (error) {
     return handleApiError(error, id);
   }
@@ -135,10 +131,6 @@ export async function POST(request: Request) {
     }
     if (action === "assignment.delete") {
       await deleteRosterAssignment(admin, text(body, "id"), text(body, "reason", false) || "Jadwal dihapus");
-      return apiJson({ ok: true }, { requestId: id });
-    }
-    if (action === "swap.approve" || action === "swap.reject") {
-      await decideShiftSwap(admin, text(body, "swapId"), action === "swap.approve", text(body, "reason", false));
       return apiJson({ ok: true }, { requestId: id });
     }
     throw new ApiProblem(422, "INVALID_ACTION", "Aksi roster tidak dikenal.");

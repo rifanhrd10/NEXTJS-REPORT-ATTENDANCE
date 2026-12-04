@@ -26,33 +26,11 @@ export type RosterAssignmentDetail = RosterAssignment & {
   position?: string;
 };
 
-export type ShiftSwapRequest = {
-  id: string;
-  requesterEmployeeId: string;
-  requesterName?: string;
-  counterpartEmployeeId: string;
-  counterpartName?: string;
-  requesterAssignmentId: string;
-  counterpartAssignmentId: string;
-  requesterAssignmentVersion: number;
-  counterpartAssignmentVersion: number;
-  status: "pending_counterpart" | "accepted" | "approved" | "rejected" | "cancelled";
-  reason: string;
-  adminNote: string | null;
-  createdAt: string;
-};
-
 type AssignmentRow = {
   id: string; employee_id: string; outlet_id: string; work_date: string;
   shift_key: RosterAssignment["shiftKey"]; kind: RosterAssignment["kind"];
   start: string; end: string; start_at: number; end_at: number; reason: string; actor_admin_id: string; version: number;
   employee_name?: string; employee_status?: string; outlet_name?: string; position?: string;
-};
-type SwapRow = {
-  id: string; requester_employee_id: string; requester_name?: string; counterpart_employee_id: string;
-  counterpart_name?: string; requester_assignment_id: string; counterpart_assignment_id: string;
-  requester_assignment_version: number; counterpart_assignment_version: number; status: ShiftSwapRequest["status"];
-  reason: string; admin_note: string | null; created_at: string;
 };
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -70,13 +48,6 @@ function assignment(row: AssignmentRow): RosterAssignmentDetail {
     actorAdminId: row.actor_admin_id, version: row.version, employeeName: row.employee_name,
     employeeStatus: row.employee_status,
     outletName: row.outlet_name, position: row.position };
-}
-function swap(row: SwapRow): ShiftSwapRequest {
-  return { id: row.id, requesterEmployeeId: row.requester_employee_id, requesterName: row.requester_name,
-    counterpartEmployeeId: row.counterpart_employee_id, counterpartName: row.counterpart_name,
-    requesterAssignmentId: row.requester_assignment_id, counterpartAssignmentId: row.counterpart_assignment_id,
-    requesterAssignmentVersion: row.requester_assignment_version, counterpartAssignmentVersion: row.counterpart_assignment_version,
-    status: row.status, reason: row.reason, adminNote: row.admin_note, createdAt: row.created_at };
 }
 function validDate(value: string, field = "tanggal") {
   const instant = Date.parse(`${value}T00:00:00Z`);
@@ -111,7 +82,6 @@ async function rosterMutationBatch(db: D1DatabaseLike, statements: D1PreparedSta
     if (message.includes("PAYROLL_LOCKED")) throw new ApiProblem(409, "PAYROLL_LOCKED", "Payroll tanggal ini telah dikunci.");
     if (message.includes("APPROVED_ABSENCE")) throw new ApiProblem(409, "APPROVED_ABSENCE", "Karyawan memiliki ketidakhadiran yang telah disetujui.");
     if (message.includes("ATTENDANCE_EXISTS")) throw new ApiProblem(409, "ATTENDANCE_EXISTS", "Absensi mobile sudah tercatat; gunakan alur koreksi.");
-    if (message.includes("SWAP_PENDING")) throw new ApiProblem(409, "SWAP_PENDING", "Jadwal memiliki permintaan pertukaran aktif.");
     if (message.includes("SHIFT_OVERLAP")) throw new ApiProblem(409, "SHIFT_OVERLAP", "Jadwal bertumpang tindih dengan shift lain.");
     if (message.includes("roster_employee_date_uidx") || message.includes("roster_assignments.employee_id")) {
       throw new ApiProblem(409, "ROSTER_CONFLICT", "Karyawan sudah memiliki jadwal pada tanggal tersebut.");
@@ -180,15 +150,6 @@ async function ensureAttendanceRosterGuards(db: D1DatabaseLike) {
           AND r.kind='work' AND r.outlet_id=NEW.outlet_id AND r.shift_key=NEW.shift_key
           AND r.start=NEW.shift_start AND r.end=NEW.shift_end)
       BEGIN SELECT RAISE(ABORT,'ROSTER_CHANGED'); END`),
-    db.prepare(`CREATE TRIGGER IF NOT EXISTS roster_active_swap_insert BEFORE INSERT ON shift_swap_requests
-      WHEN EXISTS(SELECT 1 FROM shift_swap_requests s WHERE s.status IN ('pending_counterpart','accepted')
-        AND (s.requester_assignment_id IN (NEW.requester_assignment_id,NEW.counterpart_assignment_id)
-          OR s.counterpart_assignment_id IN (NEW.requester_assignment_id,NEW.counterpart_assignment_id)))
-      BEGIN SELECT RAISE(ABORT,'SWAP_PENDING'); END`),
-    db.prepare(`CREATE TRIGGER IF NOT EXISTS roster_active_swap_delete BEFORE DELETE ON roster_assignments
-      WHEN EXISTS(SELECT 1 FROM shift_swap_requests s WHERE s.status IN ('pending_counterpart','accepted')
-        AND (s.requester_assignment_id=OLD.id OR s.counterpart_assignment_id=OLD.id))
-      BEGIN SELECT RAISE(ABORT,'SWAP_PENDING'); END`),
   ]);
 }
 async function ensureRosterIntegrityGuards(db: D1DatabaseLike) {
@@ -232,18 +193,9 @@ export function ensureRosterSchema(): Promise<void> {
         FOREIGN KEY(employee_id) REFERENCES employees(id), FOREIGN KEY(outlet_id) REFERENCES outlets(id), FOREIGN KEY(actor_admin_id) REFERENCES admins(id))`),
       db.prepare("CREATE UNIQUE INDEX IF NOT EXISTS roster_employee_date_uidx ON roster_assignments(employee_id,work_date)"),
       db.prepare("CREATE INDEX IF NOT EXISTS roster_outlet_date_idx ON roster_assignments(outlet_id,work_date,shift_key)"),
-      db.prepare(`CREATE TABLE IF NOT EXISTS shift_swap_requests (
-        id TEXT PRIMARY KEY NOT NULL, requester_employee_id TEXT NOT NULL, counterpart_employee_id TEXT NOT NULL,
-        requester_assignment_id TEXT NOT NULL, counterpart_assignment_id TEXT NOT NULL,
-        requester_assignment_version INTEGER NOT NULL, counterpart_assignment_version INTEGER NOT NULL,
-        status TEXT NOT NULL CHECK(status IN ('pending_counterpart','accepted','approved','rejected','cancelled')), reason TEXT NOT NULL,
-        decided_by_admin_id TEXT, admin_note TEXT, counterpart_responded_at TEXT, decided_at TEXT,
-        created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-        FOREIGN KEY(requester_employee_id) REFERENCES employees(id), FOREIGN KEY(counterpart_employee_id) REFERENCES employees(id),
-        FOREIGN KEY(decided_by_admin_id) REFERENCES admins(id), CHECK(requester_employee_id <> counterpart_employee_id),
-        CHECK(requester_assignment_id <> counterpart_assignment_id))`),
-      db.prepare("CREATE INDEX IF NOT EXISTS swap_requester_status_idx ON shift_swap_requests(requester_employee_id,status,created_at)"),
-      db.prepare("CREATE INDEX IF NOT EXISTS swap_counterpart_status_idx ON shift_swap_requests(counterpart_employee_id,status,created_at)"),
+      // Preserve archived requests without allowing them to block manual roster changes.
+      db.prepare("DROP TRIGGER IF EXISTS roster_active_swap_insert"),
+      db.prepare("DROP TRIGGER IF EXISTS roster_active_swap_delete"),
       db.prepare(`CREATE TABLE IF NOT EXISTS roster_change_history (
         id TEXT PRIMARY KEY NOT NULL, assignment_id TEXT, employee_id TEXT NOT NULL, work_date TEXT NOT NULL,
         action TEXT NOT NULL CHECK(action IN ('created','updated','deleted','swap')), before_json TEXT, after_json TEXT,
@@ -282,35 +234,28 @@ export async function getRosterAssignment(employeeId: string, workDate: string):
     FROM roster_assignments WHERE employee_id=? AND work_date=?`).bind(employeeId, workDate).first<AssignmentRow>();
   return row ? publicAssignment(row) : null;
 }
-export async function listRosterAssignmentDetails(from: string, to: string, outletId?: string) {
+export async function listRosterAssignmentDetails(from: string, to: string, outletId?: string, employeeId?: string) {
   validRange(from, to); await ensureRosterSchema(); const db = await getD1();
   const query = `SELECT r.*,e.name employee_name,e.status employee_status,e.position,o.name outlet_name FROM roster_assignments r
     JOIN employees e ON e.id=r.employee_id JOIN outlets o ON o.id=r.outlet_id
-    WHERE r.work_date BETWEEN ? AND ? ${outletId ? "AND r.outlet_id=?" : ""} ORDER BY r.work_date,r.start,e.name`;
-  const statement = db.prepare(query).bind(from, to, ...(outletId ? [outletId] : []));
+    WHERE r.work_date BETWEEN ? AND ? ${outletId ? "AND r.outlet_id=?" : ""} ${employeeId ? "AND r.employee_id=?" : ""} ORDER BY r.work_date,r.start,e.name`;
+  const statement = db.prepare(query).bind(from, to, ...(outletId ? [outletId] : []), ...(employeeId ? [employeeId] : []));
   const { results = [] } = await statement.all<AssignmentRow>(); return results.map(assignment);
 }
 
 const rosterEditBlockMessages = {
   PAYROLL_LOCKED: "Payroll terkunci",
   ATTENDANCE_EXISTS: "Absensi sudah tercatat",
-  SWAP_PENDING: "Pertukaran shift sedang diproses",
 };
 type RosterEditBlock = keyof typeof rosterEditBlockMessages;
 type EditableAssignmentRow = AssignmentRow & { blocked: RosterEditBlock | null };
-
-function activeRosterSwap(row: string) {
-  return `EXISTS(SELECT 1 FROM shift_swap_requests s WHERE s.status IN ('pending_counterpart','accepted')
-    AND (s.requester_assignment_id=${row}.id OR s.counterpart_assignment_id=${row}.id))`;
-}
 
 async function rosterEditBlock(db: D1DatabaseLike) {
   const payroll = await tableExists(db, "payroll_employee_lock_days")
     ? `WHEN EXISTS(SELECT 1 FROM payroll_employee_lock_days l WHERE l.employee_id=r.employee_id AND l.work_date=r.work_date) THEN 'PAYROLL_LOCKED'`
     : "";
   return `CASE ${payroll}
-    WHEN EXISTS(SELECT 1 FROM attendance_records a WHERE a.employee_id=r.employee_id AND a.work_date=r.work_date AND a.source='mobile' AND a.deleted=0) THEN 'ATTENDANCE_EXISTS'
-    WHEN ${activeRosterSwap("r")} THEN 'SWAP_PENDING' END`;
+    WHEN EXISTS(SELECT 1 FROM attendance_records a WHERE a.employee_id=r.employee_id AND a.work_date=r.work_date AND a.source='mobile' AND a.deleted=0) THEN 'ATTENDANCE_EXISTS' END`;
 }
 
 function assignmentSlot(row: AssignmentRow): RosterSlot {
@@ -460,14 +405,14 @@ export async function updateRosterAssignments(admin: AdminPrincipal, input: Assi
     };
   }));
   const count = rows.length;
-  // Clear old work intervals only if every version still matches and none acquired an active swap.
+  // Clear old work intervals only if every version still matches.
   // Final intervals are then checked against each other and untouched rows by the existing overlap trigger.
   const [staged] = await rosterMutationBatch(db, [
     db.prepare(`WITH plan AS (SELECT value->>'$.id' AS id, value->>'$.version' AS version FROM json_each(?))
       UPDATE roster_assignments SET kind='off' WHERE id IN (SELECT id FROM plan)
       AND NOT EXISTS(
         SELECT 1 FROM plan p LEFT JOIN roster_assignments r ON r.id=p.id AND r.version=p.version
-        WHERE r.id IS NULL OR ${activeRosterSwap("r")}
+        WHERE r.id IS NULL
       )`).bind(plan),
     db.prepare(`UPDATE roster_assignments AS r SET
       shift_key=p.value->>'$.after.shiftKey', kind=p.value->>'$.after.kind',
@@ -489,11 +434,6 @@ export async function saveRosterAssignment(admin: AdminPrincipal, input: Assignm
   const previous = input.id ? await db.prepare("SELECT * FROM roster_assignments WHERE id=?").bind(input.id).first<AssignmentRow>() : null;
   if (input.id && !previous) throw new ApiProblem(404, "ROSTER_NOT_FOUND", "Jadwal tidak ditemukan.");
   if (previous && !canAccess(admin, previous.outlet_id)) throw new ApiProblem(403, "OUTLET_FORBIDDEN", "Jadwal di luar cakupan admin.");
-  if (previous) {
-    const activeSwap = await db.prepare(`SELECT id FROM shift_swap_requests WHERE status IN ('pending_counterpart','accepted')
-      AND (requester_assignment_id=? OR counterpart_assignment_id=?) LIMIT 1`).bind(previous.id,previous.id).first();
-    if (activeSwap) throw new ApiProblem(409,"SWAP_PENDING","Jadwal memiliki permintaan pertukaran aktif.");
-  }
   // Edits to other fields keep the original schedule snapshot unless the outlet, shift, or kind changes.
   const originalHours = previous && previous.outlet_id === input.outletId && previous.shift_key === input.shiftKey && previous.kind === input.kind
     ? { start: previous.start, end: previous.end }
@@ -570,49 +510,6 @@ export async function deleteRosterAssignments(admin: AdminPrincipal, input: Assi
   ]);
   if (changed(deleted) !== count) throw staleRosterPlan();
   return count;
-}
-
-export async function listShiftSwaps(options:{employeeId?:string;outletId?:string}={}) { await ensureRosterSchema(); const db=await getD1();
-  const clauses:string[]=[]; const binds:string[]=[]; if(options.employeeId){clauses.push("(s.requester_employee_id=? OR s.counterpart_employee_id=?)");binds.push(options.employeeId,options.employeeId);} if(options.outletId){clauses.push("(ra.outlet_id=? OR ca.outlet_id=?)");binds.push(options.outletId,options.outletId);}
-  const {results=[]}=await db.prepare(`SELECT s.*,re.name requester_name,ce.name counterpart_name FROM shift_swap_requests s JOIN employees re ON re.id=s.requester_employee_id JOIN employees ce ON ce.id=s.counterpart_employee_id JOIN roster_assignments ra ON ra.id=s.requester_assignment_id JOIN roster_assignments ca ON ca.id=s.counterpart_assignment_id ${clauses.length?`WHERE ${clauses.join(" AND ")}`:""} ORDER BY s.created_at DESC`).bind(...binds).all<SwapRow>(); return results.map(swap);
-}
-export async function createShiftSwap(employeeId:string,input:{assignmentId:string;counterpartEmployeeId:string;counterpartAssignmentId:string;reason:string}) { if(employeeId===input.counterpartEmployeeId) throw new ApiProblem(422,"INVALID_COUNTERPART","Tidak dapat bertukar dengan diri sendiri."); if(!input.reason.trim()) throw new ApiProblem(422,"REASON_REQUIRED","Alasan pertukaran wajib diisi."); await ensureRosterSchema(); const db=await getD1();
-  const first=await db.prepare("SELECT * FROM roster_assignments WHERE id=? AND employee_id=? AND kind='work'").bind(input.assignmentId,employeeId).first<AssignmentRow>(); const second=await db.prepare("SELECT * FROM roster_assignments WHERE id=? AND employee_id=? AND kind='work'").bind(input.counterpartAssignmentId,input.counterpartEmployeeId).first<AssignmentRow>(); if(!first||!second) throw new ApiProblem(422,"ASSIGNMENT_INVALID","Kedua jadwal kerja aktif wajib dipilih.");
-  await assertPayrollUnlocked(employeeId,first.work_date); await assertPayrollUnlocked(employeeId,second.work_date); await assertPayrollUnlocked(input.counterpartEmployeeId,first.work_date); await assertPayrollUnlocked(input.counterpartEmployeeId,second.work_date);
-  const pending=await db.prepare("SELECT id FROM shift_swap_requests WHERE status IN ('pending_counterpart','accepted') AND (requester_assignment_id IN (?,?) OR counterpart_assignment_id IN (?,?)) LIMIT 1").bind(first.id,second.id,first.id,second.id).first(); if(pending) throw new ApiProblem(409,"SWAP_PENDING","Salah satu jadwal sudah memiliki permintaan pertukaran aktif.");
-  const id=crypto.randomUUID();
-  try {
-    await db.prepare(`INSERT INTO shift_swap_requests(id,requester_employee_id,counterpart_employee_id,requester_assignment_id,counterpart_assignment_id,requester_assignment_version,counterpart_assignment_version,status,reason) VALUES(?,?,?,?,?,?,?,'pending_counterpart',?)`).bind(id,employeeId,input.counterpartEmployeeId,first.id,second.id,first.version,second.version,input.reason.trim()).run();
-  } catch (error) {
-    if ((error instanceof Error ? error.message : String(error)).includes("SWAP_PENDING")) throw new ApiProblem(409,"SWAP_PENDING","Salah satu jadwal sudah memiliki permintaan pertukaran aktif.");
-    throw error;
-  }
-  return id;
-}
-export async function respondShiftSwap(employeeId:string,swapId:string,action:"accept"|"reject"|"cancel") { await ensureRosterSchema(); const db=await getD1(); let statement;
-  if(action==="cancel") statement=db.prepare("UPDATE shift_swap_requests SET status='cancelled',updated_at=CURRENT_TIMESTAMP WHERE id=? AND requester_employee_id=? AND status IN ('pending_counterpart','accepted')").bind(swapId,employeeId);
-  else statement=db.prepare(`UPDATE shift_swap_requests SET status=?,counterpart_responded_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=? AND counterpart_employee_id=? AND status='pending_counterpart'`).bind(action==="accept"?"accepted":"rejected",swapId,employeeId);
-  const result=await statement.run(); if(!changed(result)) throw new ApiProblem(409,"SWAP_STALE","Permintaan tidak tersedia atau telah diproses.");
-}
-async function swapRows(db:D1DatabaseLike,swapId:string){ const request=await db.prepare("SELECT * FROM shift_swap_requests WHERE id=?").bind(swapId).first<SwapRow>(); if(!request) throw new ApiProblem(404,"SWAP_NOT_FOUND","Permintaan pertukaran tidak ditemukan."); const first=await db.prepare("SELECT * FROM roster_assignments WHERE id=?").bind(request.requester_assignment_id).first<AssignmentRow>(); const second=await db.prepare("SELECT * FROM roster_assignments WHERE id=?").bind(request.counterpart_assignment_id).first<AssignmentRow>(); return {request,first,second}; }
-export async function decideShiftSwap(admin:AdminPrincipal,swapId:string,approve:boolean,note:string) { await ensureRosterSchema(); const db=await getD1(); const {request,first,second}=await swapRows(db,swapId); if(request.status!=="accepted") throw new ApiProblem(409,"SWAP_NOT_ACCEPTED","Karyawan tujuan belum menerima atau permintaan telah diproses."); if(!first||!second||first.version!==request.requester_assignment_version||second.version!==request.counterpart_assignment_version) throw new ApiProblem(409,"SWAP_STALE","Jadwal berubah sejak pertukaran diajukan."); if(!canAccess(admin,first.outlet_id)||!canAccess(admin,second.outlet_id)) throw new ApiProblem(403,"OUTLET_FORBIDDEN","Pertukaran melibatkan outlet di luar cakupan admin.");
-  if(!approve){const result=await db.prepare("UPDATE shift_swap_requests SET status='rejected',decided_by_admin_id=?,admin_note=?,decided_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='accepted'").bind(admin.id,note.trim()||null,swapId).run();if(!changed(result))throw new ApiProblem(409,"SWAP_STALE","Permintaan telah diproses.");return;}
-  await assertPayrollUnlocked(first.employee_id,first.work_date);await assertPayrollUnlocked(first.employee_id,second.work_date);await assertPayrollUnlocked(second.employee_id,first.work_date);await assertPayrollUnlocked(second.employee_id,second.work_date);
-  await ensureRosterPayrollGuards(db);
-  await ensureRosterIntegrityGuards(db);
-  await assertNoAbsence(db,first.employee_id,second.work_date,"work");await assertNoAbsence(db,second.employee_id,first.work_date,"work");
-  const nextFirst={...publicAssignment(first),outletId:second.outlet_id,workDate:second.work_date,shiftKey:second.shift_key,start:second.start,end:second.end}; const nextSecond={...publicAssignment(second),outletId:first.outlet_id,workDate:first.work_date,shiftKey:first.shift_key,start:first.start,end:first.end};
-  await assertNoOverlap(db,first.employee_id,second.start_at,second.end_at,first.id);
-  await assertNoOverlap(db,second.employee_id,first.start_at,first.end_at,second.id);
-  const common=`EXISTS(SELECT 1 FROM shift_swap_requests s WHERE s.id=? AND s.status='accepted' AND s.requester_assignment_version=? AND s.counterpart_assignment_version=?) AND EXISTS(SELECT 1 FROM roster_assignments x WHERE x.id=? AND x.version=?) AND EXISTS(SELECT 1 FROM roster_assignments y WHERE y.id=? AND y.version=?)`;
-  const results=await rosterMutationBatch(db, [
-    db.prepare(`UPDATE roster_assignments SET outlet_id=?,work_date=?,shift_key=?,start=?,end=?,start_at=?,end_at=?,reason=?,actor_admin_id=?,version=version+1,updated_at=CURRENT_TIMESTAMP WHERE id=? AND version=? AND ${common}`).bind(second.outlet_id,second.work_date,second.shift_key,second.start,second.end,second.start_at,second.end_at,`Pertukaran: ${request.reason}`,admin.id,first.id,first.version,swapId,first.version,second.version,first.id,first.version,second.id,second.version),
-    db.prepare(`UPDATE roster_assignments SET outlet_id=?,work_date=?,shift_key=?,start=?,end=?,start_at=?,end_at=?,reason=?,actor_admin_id=?,version=version+1,updated_at=CURRENT_TIMESTAMP WHERE id=? AND version=? AND ${common}`).bind(first.outlet_id,first.work_date,first.shift_key,first.start,first.end,first.start_at,first.end_at,`Pertukaran: ${request.reason}`,admin.id,second.id,second.version,swapId,first.version,second.version,first.id,first.version+1,second.id,second.version),
-    db.prepare("UPDATE shift_swap_requests SET status='approved',decided_by_admin_id=?,admin_note=?,decided_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='accepted' AND requester_assignment_version=? AND counterpart_assignment_version=? AND changes()=1").bind(admin.id,note.trim()||null,swapId,first.version,second.version),
-    db.prepare(`INSERT INTO roster_change_history(id,assignment_id,employee_id,work_date,action,before_json,after_json,reason,actor_type,actor_id) SELECT ?,?,?,?,?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM shift_swap_requests WHERE id=? AND status='approved')`).bind(crypto.randomUUID(),first.id,first.employee_id,second.work_date,"swap",JSON.stringify(publicAssignment(first)),JSON.stringify(nextFirst),request.reason,"admin",admin.id,swapId),
-    db.prepare(`INSERT INTO roster_change_history(id,assignment_id,employee_id,work_date,action,before_json,after_json,reason,actor_type,actor_id) SELECT ?,?,?,?,?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM shift_swap_requests WHERE id=? AND status='approved')`).bind(crypto.randomUUID(),second.id,second.employee_id,first.work_date,"swap",JSON.stringify(publicAssignment(second)),JSON.stringify(nextSecond),request.reason,"admin",admin.id,swapId),
-  ]);
-  if(!changed(results[0])||!changed(results[1])||!changed(results[2])) throw new ApiProblem(409,"SWAP_STALE","Jadwal berubah saat persetujuan. Muat ulang data.");
 }
 
 export async function listRosterHistory(from:string,to:string,outletId?:string){

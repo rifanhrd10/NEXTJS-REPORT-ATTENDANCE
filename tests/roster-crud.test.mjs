@@ -1,10 +1,47 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import { createHarness, seedLegacyStaffingRule } from "./crud-harness.mjs";
 
 const harness = await createHarness();
 const { api, adminCookie, employees, managerCookies, mobile, outlets } = harness;
 const [employeeAHeaders, employeeBHeaders, employeeCHeaders] = await Promise.all([mobile(0), mobile(1), mobile(2)]);
+
+const legacyStatements = readFileSync(new URL("../drizzle/0006_retail_roster.sql", import.meta.url), "utf8")
+  .split("--> statement-breakpoint").map(statement => statement.trim());
+const legacySwapTriggers = legacyStatements.filter(statement => /^CREATE TRIGGER `roster_active_swap_/.test(statement));
+// Install the old schema and requests before the first roster access, exercising runtime upgrades.
+harness.db.exec(legacyStatements.filter(statement =>
+  /^CREATE TABLE `(roster_assignments|shift_swap_requests|roster_change_history)`/.test(statement)
+  || /^CREATE (?:UNIQUE )?INDEX `(?:roster_|swap_)/.test(statement)
+  || legacySwapTriggers.includes(statement)
+).join("\n"));
+const legacyAdminId = harness.db.prepare("SELECT id FROM admins WHERE role='Super Admin'").get().id;
+const legacyPairs = ["pending_counterpart", "accepted"].map((status, statusIndex) => {
+  const pairs = [0, 1].map(index => {
+    const workDate = `2041-0${statusIndex + 1}-${10 + index}`;
+    const rows = employees.slice(0, 2).map(employee => {
+      const id = `legacy-${status}-${index}-${employee.id}`;
+      harness.db.prepare(`INSERT INTO roster_assignments
+        (id,employee_id,outlet_id,work_date,shift_key,kind,start,end,start_at,end_at,reason,actor_admin_id)
+        VALUES (?,?,?,?,'shift1','work','08:00','16:00',0,0,'Jadwal lama',?)`)
+        .run(id, employee.id, outlets[0].id, workDate, legacyAdminId);
+      return { id, employeeId: employee.id, outletId: outlets[0].id, workDate, version: 1 };
+    });
+    const pair = { first: rows[0], second: rows[1] };
+    seedArchivedSwap(pair, status);
+    return pair;
+  });
+  return { status, pairs };
+});
+harness.db.prepare(`INSERT INTO roster_change_history
+  (id,assignment_id,employee_id,work_date,action,before_json,after_json,reason,actor_type,actor_id)
+  VALUES ('legacy-swap-audit',?,?,?,'swap',NULL,?,'Pertukaran historis','admin',?)`)
+  .run(legacyPairs[0].pairs[0].first.id, employees[0].id, "2041-01-10",
+    JSON.stringify(legacyPairs[0].pairs[0].first), legacyAdminId);
+const archivedRequests = () => harness.db.prepare("SELECT * FROM shift_swap_requests ORDER BY id").all();
+const originalRequests = archivedRequests();
+const originalAudit = harness.db.prepare("SELECT * FROM roster_change_history WHERE id='legacy-swap-audit'").get();
 
 function assignmentPayload(overrides = {}) {
   return {
@@ -46,20 +83,18 @@ async function createPair(firstDate, secondDate) {
   return { first, second };
 }
 
-async function createSwap(pair, reason) {
-  return api("/api/v1/mobile/roster", {
-    headers: employeeAHeaders,
-    body: {
-      action: "swap.create",
-      assignmentId: pair.first.id,
-      counterpartAssignmentId: pair.second.id,
-      counterpartEmployeeId: employees[1].id,
-      reason,
-    },
-  }, 201);
+function seedArchivedSwap(pair, status) {
+  const id = `archived-${pair.first.id}`;
+  harness.db.prepare(`INSERT INTO shift_swap_requests
+    (id,requester_employee_id,counterpart_employee_id,requester_assignment_id,counterpart_assignment_id,
+     requester_assignment_version,counterpart_assignment_version,status,reason)
+    VALUES (?,?,?,?,?,?,?,?,?)`)
+    .run(id, pair.first.employeeId, pair.second.employeeId, pair.first.id, pair.second.id,
+      pair.first.version, pair.second.version, status, "Permintaan historis");
+  return id;
 }
 
-test("roster assignment and shift swap CRUD", async (t) => {
+test("manual roster CRUD and retired shift swaps", async (t) => {
   await t.test("mixed shifts and off days use outlet hours and save without partial writes", async () => {
     const path = "/api/operations/roster";
     const range = `${path}?from=2040-02-01&to=2040-02-12`;
@@ -214,7 +249,7 @@ test("roster assignment and shift swap CRUD", async (t) => {
     assert.equal(adminRead.assignments[0].id, created.id);
 
     const mobileRead = await api("/api/v1/mobile/roster?from=2040-01-10&to=2040-01-10", { headers: employeeAHeaders });
-    assert.equal(mobileRead.viewerEmployeeId, employees[0].id);
+    assert.deepEqual(Object.keys(mobileRead).sort(), ["assignments", "changes", "ok"]);
     assert.deepEqual(mobileRead.assignments.map(item => item.id), [created.id]);
 
     const updatedBody = await api("/api/operations/roster", {
@@ -273,111 +308,84 @@ test("roster assignment and shift swap CRUD", async (t) => {
     });
   });
 
-  await t.test("active swaps are unique and keep both assignments immutable", async () => {
-    const pair = await createPair("2041-01-10", "2041-01-11");
-    await expectProblem("/api/v1/mobile/roster", {
-      headers: employeeCHeaders,
-      body: { action: "swap.create", assignmentId: pair.first.id, counterpartAssignmentId: pair.second.id, counterpartEmployeeId: employees[1].id, reason: "Mencoba jadwal karyawan lain" },
-    }, 422, "ASSIGNMENT_INVALID");
-    const { swapId } = await createSwap(pair, "Tukar untuk urusan keluarga");
-
-    await expectProblem("/api/v1/mobile/roster", {
-      headers: employeeBHeaders,
-      body: { action: "swap.create", assignmentId: pair.second.id, counterpartAssignmentId: pair.first.id, counterpartEmployeeId: employees[0].id, reason: "Permintaan duplikat" },
-    }, 409, "SWAP_PENDING");
-    await expectProblem("/api/operations/roster", {
-      cookie: adminCookie,
-      body: assignmentPayload({ id: pair.first.id, workDate: "2041-01-10", reason: "Tidak boleh berubah saat swap" }),
-    }, 409, "SWAP_PENDING");
-    const { id, version, workDate, employeeId, outletId } = pair.first;
-    const { days } = await api(`/api/operations/roster?from=${workDate}&to=${workDate}&employeeId=${employeeId}&outletId=${outletId}`, { cookie: adminCookie });
-    assert.match(days[0].blockedReason, /Pertukaran shift/);
-    await expectProblem("/api/operations/roster", {
-      cookie: adminCookie,
-      body: { action: "assignment.update-many", employeeId, outletId, updates: [{ id, version, slot: "off" }], reason: "Uji perlindungan edit massal" },
-    }, 409, "SWAP_PENDING");
-    await expectProblem("/api/operations/roster", {
-      cookie: adminCookie,
-      body: { action: "assignment.delete-many", employeeId, outletId, selection: [{ id, version }], reason: "Uji perlindungan hapus massal" },
-    }, 409, "SWAP_PENDING");
-    await expectProblem("/api/operations/roster", {
-      cookie: adminCookie,
-      body: { action: "assignment.delete", id: pair.second.id, reason: "Tidak boleh dihapus saat swap" },
-    }, 409, "SWAP_PENDING");
-
-    await api("/api/v1/mobile/roster", { headers: employeeAHeaders, body: { action: "swap.cancel", swapId } });
-    const cancelled = await api("/api/v1/mobile/roster?from=2041-01-10&to=2041-01-11", { headers: employeeAHeaders });
-    assert.equal(cancelled.swaps.find(item => item.id === swapId).status, "cancelled");
-    await expectProblem("/api/v1/mobile/roster", { headers: employeeBHeaders, body: { action: "swap.accept", swapId } }, 409, "SWAP_STALE");
-  });
-
-  await t.test("counterpart accepts and outlet manager approves a swap despite a legacy minimum", async () => {
+  await t.test("runtime upgrade leaves pending and accepted requests inert for single and bulk changes", async () => {
     seedLegacyStaffingRule(harness);
-    const pair = await createPair("2041-02-10", "2041-02-11");
-    const offered = await api("/api/v1/mobile/roster?from=2041-02-10&to=2041-02-11", { headers: employeeAHeaders });
-    assert.ok(offered.counterparts.some(item => item.id === pair.second.id && item.employeeId === employees[1].id));
-
-    const { swapId } = await createSwap(pair, "Tukar shift disepakati");
-    const requesterRead = await api("/api/v1/mobile/roster?from=2041-02-10&to=2041-02-11", { headers: employeeAHeaders });
-    const counterpartRead = await api("/api/v1/mobile/roster?from=2041-02-10&to=2041-02-11", { headers: employeeBHeaders });
-    const unrelatedRead = await api("/api/v1/mobile/roster?from=2041-02-10&to=2041-02-11", { headers: employeeCHeaders });
-    assert.equal(requesterRead.swaps.find(item => item.id === swapId).status, "pending_counterpart");
-    assert.equal(counterpartRead.swaps.find(item => item.id === swapId).status, "pending_counterpart");
-    assert.equal(unrelatedRead.swaps.some(item => item.id === swapId), false);
-    await expectProblem("/api/v1/mobile/roster", { headers: employeeCHeaders, body: { action: "swap.accept", swapId } }, 409, "SWAP_STALE");
-
-    await api("/api/v1/mobile/roster", { headers: employeeBHeaders, body: { action: "swap.accept", swapId } });
-    const awaitingAdmin = await api("/api/operations/roster?from=2041-02-10&to=2041-02-11", { cookie: managerCookies[0] });
-    assert.equal(awaitingAdmin.swaps.find(item => item.id === swapId).status, "accepted");
-    assert.equal(awaitingAdmin.pendingSwapCount, 1);
-    const outsideManagerRead = await api("/api/operations/roster?from=2041-02-10&to=2041-02-11", { cookie: managerCookies[1] });
-    assert.equal(outsideManagerRead.swaps.some(item => item.id === swapId), false);
-    await expectProblem("/api/operations/roster", {
-      cookie: managerCookies[1],
-      body: { action: "swap.approve", swapId, reason: "Di luar scope" },
-    }, 403, "OUTLET_FORBIDDEN");
-
-    await api("/api/operations/roster", {
-      cookie: managerCookies[0],
-      body: { action: "swap.approve", swapId, reason: "Sesuai kebutuhan operasional" },
-    });
-    const approved = await api("/api/operations/roster?from=2041-02-10&to=2041-02-11", { cookie: managerCookies[0] });
-    assert.equal(approved.swaps.find(item => item.id === swapId).status, "approved");
-    assert.equal(approved.pendingSwapCount, 0);
-    const firstAfter = approved.assignments.find(item => item.id === pair.first.id);
-    const secondAfter = approved.assignments.find(item => item.id === pair.second.id);
-    assert.deepEqual({ employeeId: firstAfter.employeeId, workDate: firstAfter.workDate, shiftKey: firstAfter.shiftKey }, { employeeId: employees[0].id, workDate: "2041-02-11", shiftKey: "shift2" });
-    assert.deepEqual({ employeeId: secondAfter.employeeId, workDate: secondAfter.workDate, shiftKey: secondAfter.shiftKey }, { employeeId: employees[1].id, workDate: "2041-02-10", shiftKey: "shift1" });
-    await expectProblem("/api/v1/mobile/roster", { headers: employeeAHeaders, body: { action: "swap.cancel", swapId } }, 409, "SWAP_STALE");
-    await expectProblem("/api/operations/roster", { cookie: adminCookie, body: { action: "swap.approve", swapId, reason: "Tidak boleh dua kali" } }, 409, "SWAP_NOT_ACCEPTED");
+    assert.deepEqual(harness.db.prepare("SELECT name FROM sqlite_master WHERE type='trigger' AND name LIKE 'roster_active_swap_%'").all(), []);
+    for (const { pairs } of legacyPairs) {
+      const [firstPair, secondPair] = pairs;
+      const { employeeId, outletId, workDate } = firstPair.first;
+      const path = "/api/operations/roster";
+      const calendar = await api(`${path}?from=${workDate}&to=${secondPair.first.workDate}&employeeId=${employeeId}&outletId=${outletId}`, { cookie: managerCookies[0] });
+      assert.equal(calendar.days.length, 2);
+      assert.ok(calendar.days.every(day => day.blockedReason === null));
+      const edited = await createAssignment({
+        ...firstPair.first, shiftKey: "shift2", start: "16:00", end: "23:00", reason: "Koreksi admin",
+      }, managerCookies[0]);
+      assert.equal(edited.version, 2);
+      assert.equal((await api(path, { cookie: managerCookies[0], body: {
+        action: "assignment.update-many", employeeId, outletId,
+        updates: [edited, secondPair.first].map(({ id, version }) => ({ id, version, slot: "off" })),
+      } })).updated, 2);
+      await api(path, { cookie: managerCookies[0], body: { action: "assignment.delete", id: firstPair.second.id } });
+      assert.equal((await api(path, { cookie: managerCookies[0], body: {
+        action: "assignment.delete-many", employeeId, outletId,
+        selection: [{ id: edited.id, version: 3 }, { id: secondPair.first.id, version: 2 }],
+      } })).deleted, 2);
+      const after = await api(`${path}?from=${workDate}&to=${secondPair.first.workDate}`, { cookie: adminCookie });
+      assert.deepEqual(after.assignments.map(({ id }) => id), [secondPair.second.id]);
+      assert.equal(after.history.filter(row => row.action === "updated").length, 3);
+      assert.equal(after.history.filter(row => row.action === "deleted").length, 3);
+    }
+    assert.deepEqual(archivedRequests(), originalRequests);
+    assert.deepEqual(harness.db.prepare("SELECT * FROM roster_change_history WHERE id='legacy-swap-audit'").get(), originalAudit);
   });
 
-  await t.test("counterpart rejection, requester cancellation, and admin rejection are terminal", async () => {
-    const rejectedPair = await createPair("2041-03-10", "2041-03-11");
-    const rejectedSwap = await createSwap(rejectedPair, "Permintaan untuk ditolak");
-    await api("/api/v1/mobile/roster", { headers: employeeBHeaders, body: { action: "swap.reject", swapId: rejectedSwap.swapId } });
-    const rejectedRead = await api("/api/v1/mobile/roster?from=2041-03-10&to=2041-03-11", { headers: employeeAHeaders });
-    assert.equal(rejectedRead.swaps.find(item => item.id === rejectedSwap.swapId).status, "rejected");
-    await expectProblem("/api/operations/roster", { cookie: adminCookie, body: { action: "swap.approve", swapId: rejectedSwap.swapId, reason: "Tidak boleh" } }, 409, "SWAP_NOT_ACCEPTED");
+  await t.test("all old swap mutations are unavailable and reads expose no swap or counterpart data", async () => {
+    const range = "from=2041-01-10&to=2041-02-11";
+    const adminRead = await api(`/api/operations/roster?${range}`, { cookie: adminCookie });
+    assert.deepEqual(Object.keys(adminRead).sort(), ["assignments", "history", "ok", "options"]);
+    assert.ok(adminRead.history.some(row => row.id === originalAudit.id && row.action === "swap"));
+    for (const [index, headers] of [employeeAHeaders, employeeBHeaders, employeeCHeaders].entries()) {
+      const mobileRead = await api(`/api/v1/mobile/roster?${range}`, { headers });
+      assert.deepEqual(Object.keys(mobileRead).sort(), ["assignments", "changes", "ok"]);
+      assert.ok(mobileRead.assignments.every(row => row.employeeId === employees[index].id));
+      if (index === 0) assert.ok(mobileRead.changes.some(row => row.id === originalAudit.id && row.action === "swap"));
+      if (index === 2) assert.deepEqual(mobileRead.assignments, []);
+    }
+    const pair = legacyPairs[0].pairs[0];
+    for (const action of ["swap.create", "swap.accept", "swap.reject", "swap.cancel", "swap.approve"]) {
+      const body = {
+        action, swapId: originalRequests[0].id, assignmentId: pair.first.id,
+        counterpartAssignmentId: pair.second.id, counterpartEmployeeId: pair.second.employeeId, reason: "Alur dihapus",
+      };
+      for (const headers of [employeeAHeaders, employeeBHeaders]) {
+        const response = await harness.request("/api/v1/mobile/roster", { headers, body });
+        assert.equal(response.status, 405, `${action}: ${await response.text()}`);
+      }
+      await expectProblem("/api/operations/roster", { cookie: adminCookie, body }, 422, "INVALID_ACTION");
+    }
+    assert.deepEqual(archivedRequests(), originalRequests);
+  });
 
-    const cancelledPair = await createPair("2041-04-10", "2041-04-11");
-    const cancelledSwap = await createSwap(cancelledPair, "Permintaan untuk dibatalkan");
-    await api("/api/v1/mobile/roster", { headers: employeeAHeaders, body: { action: "swap.cancel", swapId: cancelledSwap.swapId } });
-    await expectProblem("/api/v1/mobile/roster", { headers: employeeBHeaders, body: { action: "swap.accept", swapId: cancelledSwap.swapId } }, 409, "SWAP_STALE");
-
-    const adminRejectedPair = await createPair("2041-05-10", "2041-05-11");
-    const adminRejectedSwap = await createSwap(adminRejectedPair, "Permintaan ditinjau admin");
-    await api("/api/v1/mobile/roster", { headers: employeeBHeaders, body: { action: "swap.accept", swapId: adminRejectedSwap.swapId } });
-    await api("/api/operations/roster", { cookie: managerCookies[0], body: { action: "swap.reject", swapId: adminRejectedSwap.swapId, reason: "Kebutuhan staf tidak memungkinkan" } });
-    const adminRejectedRead = await api("/api/operations/roster?from=2041-05-10&to=2041-05-11", { cookie: managerCookies[0] });
-    const terminal = adminRejectedRead.swaps.find(item => item.id === adminRejectedSwap.swapId);
-    assert.equal(terminal.status, "rejected");
-    assert.equal(terminal.adminNote, "Kebutuhan staf tidak memungkinkan");
-    await expectProblem("/api/v1/mobile/roster", { headers: employeeAHeaders, body: { action: "swap.cancel", swapId: adminRejectedSwap.swapId } }, 409, "SWAP_STALE");
+  await t.test("migration removes legacy triggers idempotently without deleting archived requests or history", async () => {
+    const pair = await createPair("2041-03-10", "2041-03-11");
+    seedArchivedSwap(pair, "accepted");
+    harness.db.exec(legacySwapTriggers.join("\n"));
+    assert.throws(() => harness.db.prepare("DELETE FROM roster_assignments WHERE id=?").run(pair.first.id), /SWAP_PENDING/);
+    const requests = archivedRequests();
+    const history = harness.db.prepare("SELECT * FROM roster_change_history ORDER BY id").all();
+    const migration = readFileSync(new URL("../drizzle/0018_retire_shift_swaps.sql", import.meta.url), "utf8");
+    harness.db.exec(migration);
+    harness.db.exec(migration);
+    assert.deepEqual(harness.db.prepare("SELECT name FROM sqlite_master WHERE type='trigger' AND name LIKE 'roster_active_swap_%'").all(), []);
+    assert.deepEqual(archivedRequests(), requests);
+    assert.deepEqual(harness.db.prepare("SELECT * FROM roster_change_history ORDER BY id").all(), history);
+    await api("/api/operations/roster", { cookie: adminCookie, body: { action: "assignment.delete", id: pair.first.id } });
+    assert.deepEqual(archivedRequests(), requests);
   });
 });
 
-test("an inactive colleague’s roster stays in admin history but cannot be picked for a new swap", async () => {
+test("an inactive colleague’s roster stays in admin history without being exposed to other employees", async () => {
   const [viewer, colleague] = employees;
   const workDate = "2042-01-10";
   const range = `from=${workDate}&to=${workDate}`;
@@ -387,11 +395,11 @@ test("an inactive colleague’s roster stays in admin history but cannot be pick
     body: assignmentPayload({ employeeId: colleague.id, workDate }),
   });
   const mobileRoster = () => api(`/api/v1/mobile/roster?${range}`, { headers });
-  assert.ok((await mobileRoster()).counterparts.some(({ id }) => id === assignment.id));
+  assert.deepEqual((await mobileRoster()).assignments, []);
 
   await api("/api/master", { cookie: adminCookie, body: { employees: [{ ...colleague, status: "Nonaktif" }] } });
 
-  assert.ok(!(await mobileRoster()).counterparts.some(({ id }) => id === assignment.id));
+  assert.deepEqual((await mobileRoster()).assignments, []);
   const roster = await api(`/api/operations/roster?${range}`, { cookie: adminCookie });
   assert.equal(roster.assignments.find(({ id }) => id === assignment.id)?.employeeName, colleague.name);
   assert.deepEqual(roster.options.employees.map(({ id }) => id).filter((id) => [viewer.id, colleague.id].includes(id)), [viewer.id]);

@@ -58,6 +58,7 @@ No default password or signing secret exists. Create each employee PIN through t
 - **Kalender Kehadiran** opens in **Minggu** on phones and **Bulan** on desktop. Select a date to see scheduled shifts, punches, and status; on wide screens its detail sits beside the calendar. Both views fit all seven columns on phones, with an amber count for days needing attention. **Rekap** can show **Per outlet** or **Per karyawan** on phones. Only active outlets and employees appear as filter choices; historical records remain visible with **Semua** selected. Visible pages refresh every 30 seconds.
 - **Jadwal Kerja** shows a Monday–Sunday roster matrix on desktop and weekly cards on phones. Pick Shift 1, Shift 2, Shift Full, or a day off on each date and save them together. Shift Full runs from the start of Shift 1 to the end of Shift 2 configured in **Outlet & Shift**. Use **Aksi jadwal** for bulk changes; deletion confirms the affected dates. History is recorded automatically without a reason field. Filters offer active choices only; saved schedules for inactive employees and outlets remain visible with **Semua** selected.
 - Invalid or empty roster-history date ranges show validation instead of breaking the page. Schedule inputs freeze during saves, and employee schedule responses cannot overwrite a newer period selection.
+- Shift exchange requests and approvals are removed. Admins change schedules manually using single-date or bulk edits; employees have a read-only schedule. Existing exchange/audit records are retained, and old pending exchanges no longer block manual edits.
 - **Cuti & Persetujuan** opens the approval queue. Choose **Tinjau** to read the reason and attachment and record a decision. Leave, permission, sick leave, and correction entry forms remain separate from **Saldo** and **Pengganti penyetuju**. Requesters cannot approve their own requests; paid entitlement usage excludes roster off days.
 - Balance grants disable their form until the save and refresh finish, preventing duplicate grants from repeated clicks. Switching employees clears the previous balances and ignores late responses for an earlier selection.
 - **Lembur & Payroll** opens **Penggajian** for previews and adjustments. **Persetujuan lembur**, **Riwayat gaji**, and **Pengaturan gaji** separate overtime review, locked slips, and payroll configuration.
@@ -73,7 +74,7 @@ Detailed contracts: [roster](docs/roster-operations.md), [requests and approvals
 
 ### Rollout requirements
 
-Apply all pending migrations through `0014_full_roster_shift.sql` before deploying. Provision dated rosters before reopening employee attendance: check-in no longer guesses the nearest outlet/shift and rejects employees without a working assignment. Existing attendance evidence and locked payroll slips are retained.
+Apply all pending migrations through `0018_retire_shift_swaps.sql` before deploying. The latest migration removes legacy swap triggers without deleting historical requests or audit rows. Provision dated rosters before reopening employee attendance: check-in no longer guesses the nearest outlet/shift and rejects employees without a working assignment. Existing attendance evidence and locked payroll slips are retained.
 
 Grant real leave entitlements; no automatic annual entitlement is invented. In **Lembur & Payroll**, set the monthly base salary and hourly overtime rate for each employee, then review the outlet's attendance deduction percentages. Lock only finished periods with configured salaries and resolved requests.
 
@@ -156,7 +157,7 @@ npm audit
 ```
 
 `npm test` builds the Worker and runs isolated API integration tests with
-in-memory D1/R2. CRUD coverage includes master data, dated rosters, shift swaps,
+in-memory D1/R2. CRUD coverage includes master data, dated rosters, manual roster edits,
 leave approvals, private attachments, overtime, and locked payroll workflows.
 Master-data deletion is deactivation: historical references are preserved.
 Changes to multiple master tables are committed in one D1 batch, so a duplicate

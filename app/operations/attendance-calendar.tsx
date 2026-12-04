@@ -161,16 +161,20 @@ export function AttendanceCalendar({ initialDate, initialOutletId = "", initialA
     {showAlerts && (loading ? <p role="status">Memuat absensi…</p> : data ? renderRows(visibleAlerts) : null)}
   </section>;
   return <section className="attendance-calendar" aria-label="Kalender monitoring absensi">
-    <AdminOverview title="Status kehadiran"
+    <header className="admin-page-heading calendar-page-heading">
+      <div><h1>Kalender kehadiran</h1><p>{view === "month" ? "Bulan" : view === "week" ? "Minggu" : "Rekap"} · {calendarMonth.format(new Date(`${anchor}T00:00:00Z`))}</p></div>
+      <div className="calendar-view-switch" role="group" aria-label="Tampilan kalender">
+        {([["month", "Bulan"], ["week", "Minggu"], ["report", "Rekap"]] as const).map(([key, label]) =>
+          <button type="button" key={key} aria-pressed={view === key} onClick={() => {setAnchor(selectedDate); setViewChoice(key);}}>{label}</button>)}
+      </div>
+    </header>
+    <AdminOverview title="Filter kalender"
       meta={error ? "Pembaruan gagal" : loading ? "Memperbarui…" : data ? <>
         <span className="calendar-desktop-date">{dateLabel(today)} · </span>Diperbarui {calendarClock(data.generatedAt, "Asia/Jakarta")} WIB
       </> : null}
       actions={<AdminRefreshButton label="Perbarui kalender" loading={loading} onClick={() => setRefresh((value) => value + 1)} />}
     >
       {error && <p className="form-error" role="alert">{error}</p>}
-      <div className="admin-summary-grid admin-summary-grid--compact">
-        {metrics.map(([label, count, icon], index) => <AdminMetric key={label} label={label} value={count} icon={icon} tone={index === 3 && count > 0 ? "warn" : index === 1 ? "good" : "blue"} />)}
-      </div>
       <div className="calendar-filter-bar">
         <span className="calendar-filter-summary">{filterSummary}</span>
         <button className="secondary-button calendar-filter-toggle" type="button" aria-controls={filterId} aria-expanded={showFilters} onClick={() => setShowFilters(!showFilters)}>
@@ -191,15 +195,10 @@ export function AttendanceCalendar({ initialDate, initialOutletId = "", initialA
         <h3 aria-live="polite">{view === "week" ? formatDisplayDateRange(range.from, range.to) : calendarMonth.format(new Date(`${range.from}T00:00:00Z`))}</h3>
         <button className="secondary-button calendar-nav-button" type="button" aria-label="Periode berikutnya" onClick={() => move(1)}><span>Berikutnya</span><UiIcon name="arrow-right" size={16}/></button>
       </div>
-      <div className="calendar-view-controls">
-        <button className="ghost-button" type="button" onClick={() => {const date = todayKey(); setAnchor(date); setSelectedDate(date);}}>Hari ini</button>
-        <div className="calendar-view-switch" role="group" aria-label="Tampilan kalender">
-          {([["month", "Bulan"], ["week", "Minggu"], ["report", "Rekap"]] as const).map(([key, label]) =>
-            <button type="button" key={key} aria-pressed={view === key} onClick={() => {setAnchor(selectedDate); setViewChoice(key);}}>{label}</button>)}
-        </div>
-      </div>
+      <button className="ghost-button" type="button" onClick={() => {const date = todayKey(); setAnchor(date); setSelectedDate(date);}}>Hari ini</button>
     </div>
     {loading && <p role="status">Memuat kalender…</p>}
+    <div className={`calendar-body${view === "report" ? "" : " calendar-body--split"}`}>
     {phoneRecap ? <section className="calendar-detail calendar-mobile-recap" aria-label="Rekap bulanan">
       <div className="calendar-heading"><h3>Rekap bulanan</h3>{exportButton(rows)}</div>
       <div className="calendar-view-switch calendar-recap-switch" role="group" aria-label="Rincian rekap">
@@ -239,14 +238,23 @@ export function AttendanceCalendar({ initialDate, initialOutletId = "", initialA
     {!phoneRecap && <>
       <section className="calendar-detail calendar-inspector">
         <div className="calendar-heading"><h3>{dateLabel(selectedDate)}</h3>{exportButton(view === "report" ? rows : dayRows)}</div>
-        {renderRows(dayRows)}
+        {loading ? <p role="status">Memuat absensi…</p> : <CalendarAttendanceRows rows={dayRows} phone={compact || view !== "report"} />}
       </section>
+    </>}
+    </div>
+    {!phoneRecap && <>
       {!initialAlertFocus && alertsPanel}
       <section className="calendar-detail calendar-report">
         <div className="calendar-heading"><h3>Rekap per outlet</h3><button className="ghost-button calendar-disclosure" type="button" aria-expanded={report} onClick={() => setReport(!report)}>{report ? "Tutup" : "Lihat rekap"}<UiIcon name="chevron-down" size={16}/></button></div>
         {report && data && <CalendarOutletRecap rows={rows} phone={compact} />}
       </section>
     </>}
+    <details className="calendar-metrics calendar-help">
+      <summary>Ringkasan status</summary>
+      <div className="admin-summary-grid admin-summary-grid--compact">
+        {metrics.map(([label, count, icon], index) => <AdminMetric key={label} label={label} value={count} icon={icon} tone={index === 3 && count > 0 ? "warn" : index === 1 ? "good" : "blue"} />)}
+      </div>
+    </details>
     <details className="calendar-help"><summary>Dasar perhitungan</summary><p>Waktu mengikuti zona outlet. Tidak hadir dihitung setelah shift berakhir. Keterlambatan ditandai setelah 10 menit; menit aktual tetap ditampilkan.</p></details>
   </section>;
 }

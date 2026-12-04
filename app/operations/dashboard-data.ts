@@ -63,6 +63,7 @@ export type DashboardData = {
     id: string;
     time: string;
     employeeName: string;
+    outletId: string;
     outletName: string;
     timezone: string;
     type: string;

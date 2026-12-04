@@ -282,6 +282,7 @@ export async function GET(request: Request) {
         return {
           employeeName: employees.get(record.employeeId) ?? "Karyawan tidak dikenal",
           id: record.id,
+          outletId: outlet.id,
           outletName: outlet.name,
           status: record.status,
           time: record.time,

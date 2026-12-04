@@ -1,13 +1,13 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { Fragment, useCallback, useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import type { AdminMasterData } from "../../db/attendance-store";
 import type { PayrollApprovalScope } from "./payroll-panel";
 import { outletShift, shiftKeys, shiftLabels, type ShiftKey } from "./shifts";
 import { formatDisplayDate, formatDisplayDateRange, shiftDate, zonedInstant } from "./time";
 import { UiIcon } from "../ui-icon";
-import { AdminMetric, AdminOverview } from "./admin-overview";
+import { AdminMetric } from "./admin-overview";
 import "./requests-panel.css";
 
 type RequestItem = {
@@ -67,6 +67,7 @@ export function RequestsAdminPanel({ initialDate, payrollReview, onBackToPayroll
   const [adminFiles,setAdminFiles]=useState<Record<string,File|null>>({});
   const [workflow,setWorkflow]=useState<"approvals"|"balances"|"delegations">("approvals");
   const [compose,setCompose]=useState<"leave"|"permission"|"sick"|"correction"|null>(null);
+  const [reviewId, setReviewId] = useState<string | null>(null);
   const [create,setCreate]=useState({employeeId:"",kind:"leave",startDate:initialDate,endDate:initialDate,reason:"",paid:false});
   const [correction,setCorrection]=useState({employeeId:"",outletId:"",shiftKey:"shift1" as ShiftKey,workDate:initialDate,checkIn:"",checkOut:"",reason:""});
   const [grant,setGrant]=useState({employeeId:"",kind:"leave",days:"",validFrom:initialDate,expiresOn:shiftDate(initialDate,365),note:""});
@@ -152,14 +153,14 @@ export function RequestsAdminPanel({ initialDate, payrollReview, onBackToPayroll
   const pending=requests.filter(item=>item.status==="pending");
   const pendingWithAttachment=pending.filter(item=>item.hasAttachment);
   return <section className="requests-panel" aria-label="Permohonan karyawan">
-    <AdminOverview title="Permohonan karyawan" actions={onBackToPayroll && (
-      <button type="button" className="secondary-button" onClick={onBackToPayroll}>Kembali ke penggajian</button>
-    )}>
+    <div className="requests-panel__toolbar">
       <div className="workflow-switch" role="group" aria-label="Bagian pengelolaan permohonan">
         <button type="button" aria-pressed={workflow==="approvals"} onClick={()=>setWorkflow("approvals")}>Persetujuan</button>
         <button type="button" aria-pressed={workflow==="balances"} onClick={()=>setWorkflow("balances")}>Saldo</button>
         <button type="button" aria-pressed={workflow==="delegations"} onClick={()=>setWorkflow("delegations")}>Pengganti penyetuju</button>
       </div>
+      {onBackToPayroll && <button type="button" className="secondary-button" onClick={onBackToPayroll}>Kembali ke penggajian</button>}
+    </div>
       {error?<p className="requests-panel__error" role="alert">{error}</p>:null}{message?<p className="requests-panel__success" role="status">{message}</p>:null}
       {workflow==="approvals" && <>
         {payrollReview ? <div className="report-period" aria-label="Periode payroll">
@@ -177,7 +178,7 @@ export function RequestsAdminPanel({ initialDate, payrollReview, onBackToPayroll
           </div>
         </>}
       </>}
-    </AdminOverview>
+
     {workflow==="approvals"?<>
       {!compose?<div className="requests-panel__actions requests-panel__create-actions" role="group" aria-label="Pengajuan untuk karyawan"><span>Ajukan untuk karyawan</span>{(["leave","permission","sick"] as const).map(kind=><button className="secondary-button" type="button" key={kind} onClick={()=>openRequest(kind)}>Ajukan {LABEL[kind].toLowerCase()}</button>)}<button className="secondary-button" type="button" onClick={()=>openRequest("correction")}>Koreksi absensi</button></div>:null}
       {compose?<section className="requests-panel__card"><h3>{compose==="correction"?"Ajukan koreksi absensi":`Ajukan ${LABEL[compose].toLowerCase()}`}</h3>
@@ -195,10 +196,23 @@ export function RequestsAdminPanel({ initialDate, payrollReview, onBackToPayroll
       <section className="requests-panel__card">
         <h3>Menunggu keputusan</h3>
         {loading ? <p role="status">Memuat…</p> : pending.length === 0 ? <p className="empty-state">Tidak ada permohonan yang perlu diputuskan.</p> :
-          <div className="requests-panel__list">{pending.map((item) => <article className="requests-panel__item" key={item.id}>
-            <header><strong>{item.employeeName} · {LABEL[item.kind]}</strong><span className="requests-panel__badge requests-panel__badge--pending">Menunggu</span></header>
-            <p>{formatDisplayDateRange(item.startDate, item.endDate)} · {master.outlets.find(outlet => outlet.id === item.outletId)?.name ?? item.outletId}</p>
-            <p>{item.reason}</p>
+          <div className="table-wrap" role="region" aria-label="Antrean keputusan" tabIndex={0}>
+            <table className="request-queue">
+              <thead><tr><th>Pemohon</th><th>Jenis</th><th>Periode</th><th>Status</th><th className="table-action">Aksi</th></tr></thead>
+              <tbody>{pending.map((item) => {
+                const isOpen = reviewId === item.id;
+                const period = formatDisplayDateRange(item.startDate, item.endDate);
+                const outletName = master.outlets.find(outlet => outlet.id === item.outletId)?.name ?? item.outletId;
+                return <Fragment key={item.id}>
+                  <tr>
+                    <td><div className="employee-identity"><span className="employee-initials">{item.employeeName.trim().split(/\s+/).slice(0, 2).map(part => part[0]).join("")}</span><div><strong>{item.employeeName}</strong><small>{outletName}</small><small className="request-queue__mobile">{LABEL[item.kind]} · {period}</small></div></div></td>
+                    <td>{LABEL[item.kind]}</td>
+                    <td>{period}</td>
+                    <td><span className="requests-panel__badge requests-panel__badge--pending">Menunggu</span></td>
+                    <td className="table-action"><button className="secondary-button" type="button" aria-expanded={isOpen} aria-label={`${isOpen ? "Tutup tinjauan" : "Tinjau"} ${item.employeeName}`} onClick={() => setReviewId(isOpen ? null : item.id)}>{isOpen ? "Tutup" : "Tinjau"}<UiIcon name={isOpen ? "chevron-down" : "chevron-right"} size={16} /></button></td>
+                  </tr>
+                  {isOpen && <tr className="request-queue__review"><td colSpan={5}><article className="requests-panel__item">
+            <p><strong>Alasan</strong>{item.reason}</p>
             {item.hasAttachment && <a href={`/api/operations/requests/${item.id}/attachment`}>Unduh {item.attachmentName ?? "lampiran"}</a>}
             <div className="requests-panel__form">
               <label>Catatan keputusan<textarea value={decisionNotes[item.id] ?? ""} onChange={e => setDecisionNotes({...decisionNotes, [item.id]: e.target.value})} placeholder="Minimal 4 karakter" /></label>
@@ -209,10 +223,14 @@ export function RequestsAdminPanel({ initialDate, payrollReview, onBackToPayroll
               <button className="mini-button danger" onClick={() => void decide(item, "reject")} type="button">Tolak</button>
               <button className="ghost-button" onClick={() => void mutate({action:"cancel", requestId:item.id})} type="button">Batalkan</button>
             </div>
-          </article>)}</div>}
+                  </article></td></tr>}
+                </Fragment>;
+              })}</tbody>
+            </table>
+          </div>}
       </section>
       {pending.length>0?<section className="requests-panel__card"><h3>Lampiran permohonan</h3>{pending.filter(item=>!item.hasAttachment).map(item=><div className="requests-panel__actions" key={`admin-upload-${item.id}`}><span>{item.employeeName} · {LABEL[item.kind]} {item.startDate}</span><input accept="application/pdf,image/jpeg,image/png" type="file" aria-label={`Lampiran ${item.employeeName} · ${LABEL[item.kind]} ${item.startDate}`} onChange={event=>setAdminFiles({...adminFiles,[item.id]:event.target.files?.[0]??null})}/><button className="secondary-button" disabled={!adminFiles[item.id]} onClick={()=>void uploadAdminAttachment(item.id)} type="button">Unggah</button></div>)}{pendingWithAttachment.length>0?<RequestList requests={pendingWithAttachment} attachmentBase="/api/operations/requests" onDeleteAttachment={id=>void deleteAdminAttachment(id)}/>:null}</section>:null}
-      <section className="requests-panel__card"><h3>Riwayat</h3><RequestList requests={requests.filter(x=>x.status!=="pending")} attachmentBase="/api/operations/requests" onDeleteAttachment={id=>void deleteAdminAttachment(id)}/></section>
+      <section className="requests-panel__card"><h3>Riwayat keputusan</h3><RequestList requests={requests.filter(x=>x.status!=="pending")} attachmentBase="/api/operations/requests" onDeleteAttachment={id=>void deleteAdminAttachment(id)}/></section>
     </>:null}
     {workflow==="balances"?<section className="requests-panel__card"><h3>Saldo karyawan</h3><form className="requests-panel__form" onSubmit={grantBalance}>
       <label>Karyawan<select required value={grantEmployeeId} onChange={e=>void loadAdminBalances(e.target.value)}><option value="">Pilih karyawan</option>{activeEmployees.map(x=><option key={x.id} value={x.id}>{x.name}</option>)}</select></label>

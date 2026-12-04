@@ -62,6 +62,10 @@ export function RosterBatchEditor({ today, target, options, mode, loadDays, onSa
 
   async function save() {
     if (saving || !changes.length) return;
+    if (deleting) {
+      const dates = changes.map(({ workDate }) => formatDisplayDate(workDate)).join("\n");
+      if (!window.confirm(`Hapus ${changes.length} jadwal berikut?\n\n${dates}`)) return;
+    }
     setSaving(true);
     setError("");
     try {

@@ -21,7 +21,7 @@ export default async function Home() {
   const token = cookieStore.get(ADMIN_SESSION_COOKIE)?.value;
   const admin = token ? await findAdminSession(token) : null;
   const storedTab = cookieStore.get(ADMIN_ACTIVE_TAB_STORAGE_KEY)?.value ?? null;
-  const initialActiveTab = isAdminTabId(storedTab) ? storedTab : "kalender";
+  const initialActiveTab = isAdminTabId(storedTab) ? storedTab : "dashboard";
   const initialReportState = parseAdminReportState(
     cookieStore.get(ADMIN_REPORT_STATE_STORAGE_KEY)?.value ?? null,
   );

@@ -1,4 +1,5 @@
 .requests-panel {
+  container-type: inline-size;
   display: grid;
   gap: var(--ui-section-gap);
   min-width: 0;
@@ -44,7 +45,15 @@
 .requests-panel__metric strong { color: var(--foreground); font-size: 26px; line-height: 1.1; font-variant-numeric: tabular-nums; }
 .requests-panel__metric--pending > span { color: var(--warning); }
 
-.requests-panel > .admin-overview .report-period { margin: 0; }
+.requests-panel__toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+.requests-panel .report-period { margin: 0; justify-self: start; }
+.request-queue .request-queue__mobile { display: none; }
+.request-queue__review .requests-panel__item { border: 0; }
+@media (max-width: 720px) {
+  .request-queue tr:not(.request-queue__review) > :is(td, th):nth-child(n+2):nth-child(-n+4) { display: none; }
+  .request-queue .request-queue__mobile { display: block; }
+  .request-queue .employee-initials { display: none; }
+}
 .requests-panel__grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; min-width: 0; }
 
 .requests-panel__card {

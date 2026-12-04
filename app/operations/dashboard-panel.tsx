@@ -1,9 +1,10 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { UiIcon } from "../ui-icon";
-import { AdminMetric, AdminOverview, AdminRefreshButton } from "./admin-overview";
-import type { DashboardData } from "./dashboard-data";
+import { AdminRefreshButton } from "./admin-overview";
+import type { DashboardAttendance, DashboardData } from "./dashboard-data";
 import type { PayrollApprovalScope } from "./payroll-panel";
 import "./dashboard-panel.css";
 
@@ -14,19 +15,28 @@ export type DashboardDestination =
   | { tab: "laporan" };
 
 type DashboardPanelProps = {
+  headerTools: HTMLDivElement | null;
   onNavigate: (destination: DashboardDestination) => void;
 };
 
 const dateFormatter = new Intl.DateTimeFormat("id-ID", {
+  weekday: "long",
   day: "numeric",
   month: "long",
   year: "numeric",
   timeZone: "UTC",
 });
 
+const rateFormatter = new Intl.NumberFormat("id-ID", {
+  maximumFractionDigits: 1,
+  minimumFractionDigits: 0,
+});
+
 function formatDate(value: string) {
   const parsed = new Date(`${value}T00:00:00Z`);
-  return Number.isNaN(parsed.getTime()) ? value : dateFormatter.format(parsed);
+  if (Number.isNaN(parsed.getTime())) return value;
+  const formatted = dateFormatter.format(parsed);
+  return formatted.charAt(0).toUpperCase() + formatted.slice(1);
 }
 
 function formatUpdatedAt(value: string) {
@@ -44,16 +54,12 @@ function formatActivityTime(value: string, timezone: string) {
   if (Number.isNaN(parsed.getTime())) return value;
   try {
     return new Intl.DateTimeFormat("id-ID", {
-      day: "2-digit",
-      month: "short",
       hour: "2-digit",
       minute: "2-digit",
       timeZone: timezone,
     }).format(parsed);
   } catch {
     return new Intl.DateTimeFormat("id-ID", {
-      day: "2-digit",
-      month: "short",
       hour: "2-digit",
       minute: "2-digit",
       timeZone: "Asia/Jakarta",
@@ -68,11 +74,28 @@ function statusTone(value: string) {
   return "neutral";
 }
 
-export function DashboardPanel({ onNavigate }: DashboardPanelProps) {
+function attendanceRate(attendance: DashboardAttendance) {
+  return attendance.scheduled > 0
+    ? Math.min(100, attendance.checkedIn / attendance.scheduled * 100)
+    : 0;
+}
+
+function initials(name: string) {
+  return name
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part.charAt(0))
+    .join("")
+    .toUpperCase();
+}
+
+export function DashboardPanel({ headerTools, onNavigate }: DashboardPanelProps) {
   const [data, setData] = useState<DashboardData | null>(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
   const [refreshKey, setRefreshKey] = useState(0);
+  const [outletId, setOutletId] = useState("");
 
   useEffect(() => {
     const controller = new AbortController();
@@ -108,105 +131,189 @@ export function DashboardPanel({ onNavigate }: DashboardPanelProps) {
   }, [refreshKey]);
 
   const retry = () => setRefreshKey((key) => key + 1);
+  const selectedOutlet = data?.outlets.find((outlet) => outlet.id === outletId);
+  const scopedAttendance = selectedOutlet ?? data?.attendance;
+  const scopedOutlets = selectedOutlet ? [selectedOutlet] : data?.outlets ?? [];
+  const scopedActivity = selectedOutlet
+    ? data?.activity.filter((item) => item.outletId === selectedOutlet.id) ?? []
+    : data?.activity ?? [];
+  const displayDate = selectedOutlet?.date ?? data?.date;
+  const rate = scopedAttendance ? attendanceRate(scopedAttendance) : 0;
+
+  const openIncomplete = () => {
+    if (!data) return;
+    onNavigate(selectedOutlet
+      ? { tab: "kalender", outletId: selectedOutlet.id, date: selectedOutlet.date, alerts: "incomplete" }
+      : {
+          tab: "kalender",
+          date: data.date,
+          alerts: "incomplete",
+          outletDates: Object.fromEntries(data.outlets.map(({ id, date }) => [id, date])),
+        });
+  };
 
   return (
     <section className="dashboard-panel" aria-busy={loading}>
-      <AdminOverview title="Perlu tindakan"
-        meta={data && <>{formatDate(data.date)} · {formatUpdatedAt(data.generatedAt)}</>}
-        actions={<AdminRefreshButton label="Perbarui dashboard" loading={loading} onClick={retry} />}
-      >
+      {headerTools && createPortal(<div className="dashboard-panel__header-status">
+        {data && <span className="dashboard-panel__updated">{formatUpdatedAt(data.generatedAt)}</span>}
+        <AdminRefreshButton label="Perbarui dashboard" loading={loading} onClick={retry} />
+      </div>, headerTools)}
+      <header className="admin-page-heading dashboard-panel__page-header">
+        <div>
+          <h1>Ringkasan operasional</h1>
+          <p>{displayDate ? formatDate(displayDate) : "Tanggal operasional"}</p>
+        </div>
+          <label className="dashboard-panel__outlet-filter">
+            <UiIcon name="store" size={17} />
+            <span className="sr-only">Filter outlet</span>
+            <select value={selectedOutlet?.id ?? ""} onChange={(event) => setOutletId(event.target.value)} disabled={!data || data.outlets.length === 0}>
+              <option value="">Semua outlet</option>
+              {data?.outlets.map((outlet) => <option key={outlet.id} value={outlet.id}>{outlet.name}</option>)}
+            </select>
+            <UiIcon name="chevron-down" size={16} />
+          </label>
+      </header>
 
-        {loading && !data ? (
-          <div className="dashboard-panel__loading" role="status">
-            <UiIcon name="refresh" size={20} />
-            <div><strong>Memuat dashboard…</strong></div>
-          </div>
-        ) : null}
+      {loading && !data ? (
+        <div className="dashboard-panel__loading" role="status">
+          <UiIcon name="refresh" size={20} />
+          <div><strong>Memuat dashboard…</strong><span>Menyiapkan ringkasan operasional terbaru.</span></div>
+        </div>
+      ) : null}
 
-        {error ? (
-          <div className="dashboard-panel__error" role="alert">
-            <UiIcon name="shield" size={18} />
-            <div><strong>Pembaruan gagal</strong><span>{error}{data ? " Data sebelumnya tetap ditampilkan." : ""}</span></div>
-            <button className="secondary-button" type="button" onClick={retry} disabled={loading}>Coba lagi</button>
-          </div>
-        ) : null}
+      {error ? (
+        <div className="dashboard-panel__error" role="alert">
+          <UiIcon name="shield" size={18} />
+          <div><strong>Pembaruan gagal</strong><span>{error}{data ? " Data sebelumnya tetap ditampilkan." : ""}</span></div>
+          <button className="secondary-button" type="button" onClick={retry} disabled={loading}>Coba lagi</button>
+        </div>
+      ) : null}
 
-        {data ? (
-          <div className="admin-summary-grid">
-            <AdminMetric label="Absensi belum lengkap" description="Shift selesai, absen masuk atau pulang belum ada"
-              value={data.attendance.incomplete} icon="bell" tone="danger" onClick={() => onNavigate({
-                tab: "kalender", date: data.date, alerts: "incomplete",
-                outletDates: Object.fromEntries(data.outlets.map(({ id, date }) => [id, date])),
-              })} />
-            <AdminMetric label="Cuti, izin, dan sakit" description="Menunggu keputusan"
-              value={data.pendingRequests} icon="file" tone="warn" onClick={() => onNavigate({ tab: "pengajuan" })} />
-            <AdminMetric label="Pratinjau payroll" description={data.payrollReview.count === 0 ? "Tidak ada periode yang perlu ditinjau" : "Periode berakhir, belum dikunci"}
-              value={data.payrollReview.count} icon="wallet" onClick={() => onNavigate({ tab: "payroll", ...(data.payrollReview.periodId ? { periodId: data.payrollReview.periodId } : {}) })} />
-          </div>
-        ) : null}
-      </AdminOverview>
-
-      {data ? (
+      {data && scopedAttendance ? (
         <>
-          <section className="dashboard-panel__attendance" aria-labelledby="dashboard-attendance-title">
-            <div className="dashboard-panel__attendance-main">
-              <h2 id="dashboard-attendance-title">Kehadiran hari ini</h2>
-              <div className="dashboard-panel__attendance-total">
-                {data.attendance.scheduled > 0 ? <><strong>{data.attendance.checkedIn}<span> / {data.attendance.scheduled}</span></strong><p>karyawan terjadwal sudah masuk</p></>
-                  : <p>Belum ada jadwal kerja hari ini.</p>}
+          <div className="dashboard-panel__row dashboard-panel__row--top">
+            <section className="dashboard-panel__hero" aria-labelledby="dashboard-attendance-title">
+              <div className="dashboard-panel__hero-summary">
+                <h2 id="dashboard-attendance-title">Kehadiran hari ini</h2>
+                {scopedAttendance.scheduled > 0 ? (
+                  <>
+                    <div className="dashboard-panel__attendance-total"><strong>{scopedAttendance.checkedIn} <span>/ {scopedAttendance.scheduled}</span></strong><p>karyawan terjadwal sudah masuk</p></div>
+                    <div className="dashboard-panel__rate"><span>Tingkat kehadiran</span><b>{rateFormatter.format(rate)}%</b></div>
+                  </>
+                ) : (
+                  <div className="dashboard-panel__no-schedule"><UiIcon name="calendar" size={20} /><p>Belum ada jadwal kerja hari ini.</p></div>
+                )}
               </div>
-              <button className="secondary-button" type="button" onClick={() => onNavigate({ tab: "kalender", date: data.date })}>Lihat kalender <UiIcon name="arrow-right" size={16} /></button>
-            </div>
-            <div className="dashboard-panel__attendance-states" aria-label="Rincian status kehadiran">
-              <article className="dashboard-panel__state dashboard-panel__state--upcoming"><span><UiIcon name="clock" size={17} />Belum waktunya</span><strong>{data.attendance.notStarted}</strong><small>shift belum mulai</small></article>
-              <article className="dashboard-panel__state dashboard-panel__state--waiting"><span><UiIcon name="bell" size={17} />Belum masuk</span><strong>{data.attendance.waiting}</strong><small>jadwal sudah dimulai</small></article>
-              <article className="dashboard-panel__state dashboard-panel__state--absent"><span><UiIcon name="close" size={17} />Tanpa absensi</span><strong>{data.attendance.absent}</strong><small>shift telah berakhir</small></article>
-              <article className="dashboard-panel__state dashboard-panel__state--excused"><span><UiIcon name="check" size={17} />Cuti / izin / sakit</span><strong>{data.attendance.excused}</strong><small>pengajuan disetujui</small></article>
-            </div>
-          </section>
 
-          <section className="dashboard-panel__outlets" aria-labelledby="dashboard-outlets-title">
-            <header className="dashboard-panel__section-heading">
-              <div><h2 id="dashboard-outlets-title">Kondisi outlet</h2></div>
-              <span>{data.outlets.length} outlet</span>
-            </header>
-            {data.outlets.length === 0 ? (
-              <div className="empty-state"><UiIcon name="store" size={21} /><p><strong>Belum ada outlet</strong><span>Tidak ada outlet dalam cakupan akses Anda.</span></p></div>
-            ) : (
-              <div className="dashboard-panel__outlet-list">
-                <div className="dashboard-panel__outlet-labels" aria-hidden="true"><span>#</span><span>Outlet dan kehadiran</span><span>Perlu perhatian</span><span /></div>
-                {data.outlets.map((outlet, index) => (
-                  <button key={outlet.id} type="button" onClick={() => onNavigate({ tab: "kalender", outletId: outlet.id, date: outlet.date, alerts: outlet.attention > 0 ? "attention" : undefined })}>
-                    <span className="dashboard-panel__rank">{index + 1}</span>
-                    <span className="dashboard-panel__outlet-name"><strong>{outlet.name}</strong><small>{outlet.scheduled > 0 ? `${outlet.checkedIn} dari ${outlet.scheduled} sudah masuk` : "Belum ada jadwal kerja"}</small></span>
-                    <span className={`dashboard-panel__attention${outlet.attention > 0 ? " dashboard-panel__attention--issue" : ""}`}>{outlet.attention > 0 ? `${outlet.attention} isu` : "—"}</span>
-                    <UiIcon name="chevron-right" size={17} />
-                  </button>
-                ))}
+              <div className="dashboard-panel__matrix">
+                <b>Distribusi per outlet</b>
+                {scopedOutlets.length === 0 ? (
+                  <small>Tidak ada outlet dalam cakupan akses Anda.</small>
+                ) : scopedOutlets.map((outlet) => {
+                  const outletRate = attendanceRate(outlet);
+                  return (
+                    <button key={outlet.id} type="button" className="dashboard-panel__matrix-row" onClick={() => onNavigate({ tab: "kalender", outletId: outlet.id, date: outlet.date })}>
+                      <small title={outlet.name}>{outlet.name}</small>
+                      {outlet.scheduled === 0 ? (
+                        <span className="dashboard-panel__matrix-empty">Belum ada jadwal</span>
+                      ) : outlet.scheduled <= 32 ? (
+                        <span className="dashboard-panel__matrix-cells" style={{ gridTemplateColumns: `repeat(${outlet.scheduled}, minmax(2px, 1fr))` }}>
+                          {Array.from({ length: outlet.scheduled }, (_, index) => <i key={index} className={index < outlet.checkedIn ? "is-present" : undefined} />)}
+                        </span>
+                      ) : (
+                        <span className="dashboard-panel__matrix-bar"><i style={{ width: `${outletRate}%` }} /></span>
+                      )}
+                      <b>{outlet.checkedIn}/{outlet.scheduled}</b>
+                    </button>
+                  );
+                })}
+                <div className="dashboard-panel__legend" aria-label="1 kotak mewakili 1 karyawan terjadwal">
+                  <span>Sudah masuk</span><span>Belum tercatat masuk</span>
+                </div>
               </div>
-            )}
-          </section>
 
-          <section className="dashboard-panel__activity" aria-labelledby="dashboard-activity-title">
-            <header className="dashboard-panel__section-heading">
-              <div><h2 id="dashboard-activity-title">Aktivitas hari ini</h2></div>
-              <button className="secondary-button" type="button" aria-label="Buka laporan" onClick={() => onNavigate({ tab: "laporan" })}><span>Buka laporan</span><UiIcon name="arrow-right" size={16} /></button>
-            </header>
-            {data.activity.length === 0 ? (
-              <div className="empty-state"><UiIcon name="clock" size={21} /><p><strong>Belum ada aktivitas hari ini</strong></p></div>
-            ) : (
-              <div className="dashboard-panel__activity-list">
-                {data.activity.map((item) => (
-                  <article key={item.id}>
-                    <span className="dashboard-panel__activity-icon"><UiIcon name={item.type === "Pulang" ? "logout" : "check"} size={17} /></span>
-                    <div className="dashboard-panel__activity-person"><strong>{item.employeeName}</strong><span>{item.outletName}</span></div>
-                    <div className="dashboard-panel__activity-detail"><strong>{item.type}</strong><span className={`dashboard-panel__activity-status dashboard-panel__activity-status--${statusTone(item.status)}`}>{item.status}</span></div>
-                    <time dateTime={item.time}>{formatActivityTime(item.time, item.timezone)}</time>
-                  </article>
-                ))}
-              </div>
-            )}
-          </section>
+              <details className="dashboard-panel__breakdown">
+                <summary>Rincian status kehadiran</summary>
+                <div className="dashboard-panel__states">
+                <article><span><UiIcon name="clock" size={15} />Belum waktunya</span><strong>{scopedAttendance.notStarted}</strong></article>
+                <article><span><UiIcon name="bell" size={15} />Belum masuk</span><strong>{scopedAttendance.waiting}</strong></article>
+                <article><span><UiIcon name="close" size={15} />Tanpa absensi</span><strong>{scopedAttendance.absent}</strong></article>
+                <article><span><UiIcon name="check" size={15} />Cuti / izin / sakit</span><strong>{scopedAttendance.excused}</strong></article>
+                </div>
+              </details>
+            </section>
+
+            <section className="dashboard-panel__card dashboard-panel__actions" aria-labelledby="dashboard-actions-title">
+              <h2 id="dashboard-actions-title">Perlu tindakan</h2>
+              <button type="button" onClick={openIncomplete}>
+                <span className="dashboard-panel__count dashboard-panel__count--danger">{scopedAttendance.incomplete}</span>
+                <span><b>Absensi belum lengkap</b><small>Shift selesai, catatan perlu diperiksa</small></span>
+                <UiIcon name="chevron-right" size={18} />
+              </button>
+              <button type="button" onClick={() => onNavigate({ tab: "pengajuan" })}>
+                <span className="dashboard-panel__count dashboard-panel__count--warning">{data.pendingRequests}</span>
+                <span><b>Pengajuan menunggu</b><small>Cuti, izin, dan sakit</small></span>
+                <UiIcon name="chevron-right" size={18} />
+              </button>
+              <button type="button" onClick={() => onNavigate({ tab: "payroll", ...(data.payrollReview.periodId ? { periodId: data.payrollReview.periodId } : {}) })}>
+                <span className="dashboard-panel__count dashboard-panel__count--blue">{data.payrollReview.count}</span>
+                <span><b>Tinjauan payroll</b><small>{data.payrollReview.count === 0 ? "Tidak ada periode yang perlu ditinjau" : "Periode berakhir dan belum dikunci"}</small></span>
+                <UiIcon name="chevron-right" size={18} />
+              </button>
+            </section>
+          </div>
+
+          <div className="dashboard-panel__row dashboard-panel__row--bottom">
+            <section className="dashboard-panel__card dashboard-panel__outlets" aria-labelledby="dashboard-outlets-title">
+              <header className="dashboard-panel__section-heading">
+                <h2 id="dashboard-outlets-title">Kondisi outlet</h2>
+                <span>{scopedOutlets.length} outlet</span>
+              </header>
+              {scopedOutlets.length === 0 ? (
+                <div className="empty-state"><UiIcon name="store" size={21} /><p><strong>Belum ada outlet</strong><span>Tidak ada outlet dalam cakupan akses Anda.</span></p></div>
+              ) : (
+                <div className="dashboard-panel__table-wrap">
+                  <table>
+                    <thead><tr><th>Outlet</th><th>Sudah masuk</th><th>Perlu perhatian</th><th><span className="sr-only">Aksi</span></th></tr></thead>
+                    <tbody>
+                      {scopedOutlets.map((outlet) => {
+                        const outletRate = attendanceRate(outlet);
+                        return (
+                          <tr key={outlet.id}>
+                            <td><span className="dashboard-panel__outlet"><span className="dashboard-panel__avatar">{initials(outlet.name)}</span><strong>{outlet.name}</strong></span></td>
+                            <td><strong>{outlet.checkedIn} / {outlet.scheduled}</strong><span className="dashboard-panel__progress"><i style={{ width: `${outletRate}%` }} /></span></td>
+                            <td><span className={`dashboard-panel__attention${outlet.attention > 0 ? " dashboard-panel__attention--issue" : ""}`}>{outlet.attention > 0 ? `${outlet.attention} catatan` : "Lengkap"}</span></td>
+                            <td><button type="button" className="dashboard-panel__text-link" onClick={() => onNavigate({ tab: "kalender", outletId: outlet.id, date: outlet.date, alerts: outlet.attention > 0 ? "attention" : undefined })}>Lihat <UiIcon name="chevron-right" size={14} /></button></td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </section>
+
+            <section className="dashboard-panel__card dashboard-panel__activity" aria-labelledby="dashboard-activity-title">
+              <header className="dashboard-panel__section-heading">
+                <h2 id="dashboard-activity-title">Aktivitas terbaru</h2>
+              </header>
+              {scopedActivity.length === 0 ? (
+                <div className="empty-state"><UiIcon name="clock" size={21} /><p><strong>Belum ada aktivitas hari ini</strong></p></div>
+              ) : (
+                <div className="dashboard-panel__activity-list">
+                  {scopedActivity.map((item) => (
+                    <article key={item.id}>
+                      <time dateTime={item.time}>{formatActivityTime(item.time, item.timezone)}</time>
+                      <span className="dashboard-panel__avatar">{initials(item.employeeName)}</span>
+                      <div><strong>{item.employeeName}</strong><small>{item.outletName}</small></div>
+                      <span className={`dashboard-panel__activity-status dashboard-panel__activity-status--${statusTone(item.status)}`}><b>{item.type}</b><small>{item.status}</small></span>
+                    </article>
+                  ))}
+                </div>
+              )}
+              <button className="dashboard-panel__report-link" type="button" onClick={() => onNavigate({ tab: "laporan" })}>Lihat laporan absensi <UiIcon name="arrow-right" size={15} /></button>
+            </section>
+          </div>
         </>
       ) : null}
     </section>

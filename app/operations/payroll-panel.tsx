@@ -22,6 +22,7 @@ type EmployeeData = { slips: Slip[]; overtime: Overtime[]; breaks: Array<{ id: s
 
 const today = new Date().toISOString().slice(0, 10);
 const monthStart = `${today.slice(0, 7)}-01`;
+const payrollMonthLabel = new Intl.DateTimeFormat("id-ID", { month: "long", year: "numeric", timeZone: "UTC" });
 const emptyAdmin: AdminData = { employees: [], outlets: [], rates: [], bulkMealRates: [], overtime: [], periods: [], slips: [], deductionPolicies: [], canEditDeductions: false };
 const payrollSections = [
   ["period", "Penggajian"], ["overtime", "Persetujuan lembur"], ["history", "Riwayat gaji"], ["settings", "Pengaturan gaji"],
@@ -414,9 +415,13 @@ export function PayrollAdminPanel({ today, initialPeriodId = "", onReviewWorkfor
   const selectedSlip = dialog?.kind === "slip" || dialog?.kind === "addition" || dialog?.kind === "correction"
     ? selectedSlips?.find(({ employeeId }) => employeeId === dialog.employeeId) : undefined;
   function showSlip(employeeId: string, kind: "slip" | "addition") { openDialog({ kind, employeeId }); }
+  const shownMonth = section === "period" ? periodForm.month : section === "history" ? historyMonth : section === "overtime" ? overtimeMonth : currentMonth;
 
   return <section className="payroll-panel" aria-label="Lembur dan penggajian">
-    <AdminOverview eyebrow="Lembur & Payroll" title={payrollSections.find(([id]) => id === section)?.[1] ?? "Penggajian"}>
+    <header className="admin-page-heading payroll-page-heading">
+      <h1>Lembur &amp; payroll</h1>
+      <p>{payrollSections.find(([id]) => id === section)?.[1]} · {payrollMonthLabel.format(new Date(`${shownMonth}-01T00:00:00Z`))}</p>
+    </header>
       <div className="workflow-switch" role="group" aria-label="Bagian penggajian">
         {payrollSections.filter(([id]) => id !== "settings" || data.canEditDeductions).map(([id, label]) => (
           <button key={id} type="button" aria-pressed={section === id} disabled={busy} onClick={() => changeSection(id)}>{label}</button>
@@ -424,7 +429,7 @@ export function PayrollAdminPanel({ today, initialPeriodId = "", onReviewWorkfor
       </div>
       {error && !dialog && <p className="form-error" role="alert">{error}</p>}
       {loading && !ready && <p className="payroll-state" role="status">Memuat penggajian…</p>}
-      {section === "period" && <form className="payroll-period-create" onSubmit={submitPreview}>
+      {section === "period" && <AdminOverview title={periodForm.custom ? "Rentang perhitungan" : "Hitung periode"}><form className="payroll-period-create" onSubmit={submitPreview}>
         <label>Outlet<select required value={periodForm.outletId} disabled={busy} onChange={(event) => updatePeriod({ ...periodForm, outletId: event.target.value })}>
           <option value="">Pilih outlet</option>
           {activeOutlets.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
@@ -444,8 +449,7 @@ export function PayrollAdminPanel({ today, initialPeriodId = "", onReviewWorkfor
             else updatePeriod({ ...periodForm, custom: true });
           }}>{periodForm.custom ? "Gunakan sebulan penuh" : "Pilih rentang khusus"}</button>
         </div>
-      </form>}
-    </AdminOverview>
+      </form></AdminOverview>}
 
     {section === "period" && <>
       {preview && <PreviewResults preview={preview} busy={pending} canEdit={data.canEditDeductions}

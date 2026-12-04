@@ -3,7 +3,6 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { UiIcon } from "../ui-icon";
-import { AdminMetric, AdminOverview, AdminRefreshButton } from "./admin-overview";
 import { RosterBatchEditor } from "./roster-batch-editor";
 import { RosterDatePicker, type RosterShiftOptions } from "./roster-date-picker";
 import type { RosterDayUpdate, RosterPlanDay, RosterSlot, SavedRosterDay } from "./roster-plan";
@@ -232,70 +231,74 @@ export function RosterAdminPanel({ today }: { today: string }) {
       }}>Tolak</button>
     </div>;
   }
+  const chosenOutletName = outletsById.get(outletFilter)?.name ?? "Semua outlet";
+  const pagePeriod = section === "history"
+    ? formatDisplayDateRange(historyFrom, historyTo)
+    : formatDisplayDateRange(weekStart, weekEnd);
   if (loading && !loaded) return <section className="roster-panel roster-loading" aria-busy="true"><UiIcon name="refresh" size={20}/><p>Memuat roster…</p></section>;
-  return <section className="roster-panel" aria-label="Pengelolaan roster">
-    <AdminOverview title="Jadwal dan pertukaran"
-      actions={<AdminRefreshButton label="Perbarui jadwal" loading={loading} onClick={() => void load()} />}
-    >
-      <div className="workflow-switch" role="group" aria-label="Bagian pengelolaan roster">
-        <button type="button" aria-pressed={section==="schedule"} onClick={()=>setSection("schedule")}>Jadwal</button>
-        <button type="button" aria-pressed={section==="swaps"} onClick={()=>setSection("swaps")}>Pertukaran{data?.pendingSwapCount?` (${data.pendingSwapCount})`:""}</button>
-        <button type="button" aria-pressed={section==="history"} onClick={()=>setSection("history")}>Riwayat</button>
+  return <section className="roster-panel roster-admin-panel" aria-label="Pengelolaan roster">
+    <header className="roster-page-header">
+      <div>
+        <h1>Jadwal kerja</h1>
+        <p>{pagePeriod} · {chosenOutletName}</p>
       </div>
-      {section === "schedule" && (
-        <div className="section-toolbar roster-section-heading">
-          <h3>Jadwal mingguan</h3>
-          {!assignmentFormOpen && !batchAssignment && <button className="primary-button" type="button" onClick={() => openNewAssignment()}>Tambah jadwal</button>}
-        </div>
-      )}
-      {error?<p className="form-error" role="alert">{error}</p>:null}
-      <div className="roster-mobile-filter">
-        <div className="roster-mobile-filter-copy">
-          <span>{outletsById.get(outletFilter)?.name ?? "Semua outlet"}</span>
-          {section === "schedule" && selectedEmployee && <span>{selectedEmployee[1]}</span>}
-        </div>
-        <button className="secondary-button" type="button" aria-controls={filterId} aria-expanded={showFilters} onClick={() => setShowFilters(!showFilters)}>
-          Filter <UiIcon name="chevron-down" size={16} />
+      <div className="roster-page-actions">
+        <label className="roster-outlet-picker">
+          <UiIcon name="store" size={17} />
+          <span>Outlet</span>
+          <select value={outletFilter} onChange={(event) => setOutletFilter(event.target.value)}>
+            <option value="">Semua outlet</option>
+            {outlets.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+          </select>
+        </label>
+        <button className="secondary-button roster-refresh-button" type="button" aria-label="Perbarui jadwal" title="Perbarui jadwal" disabled={loading} onClick={() => void load()}>
+          <UiIcon name="refresh" size={17} />
         </button>
       </div>
-      <div className="roster-filters roster-admin-filters" id={filterId} role="group" aria-label="Filter jadwal" data-expanded={showFilters}>
-        {section === "schedule" && <>
-          <label>Minggu berisi tanggal<input type="date" value={weekStart} onChange={(e) => { if (e.target.value) setWeekStart(rosterWeekStart(e.target.value)); }} /></label>
-          <label>Karyawan<select value={employeeFilter} onChange={(e) => setEmployeeFilter(e.target.value)}><option value="">Semua karyawan</option>
-            {employeeChoices.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
-          </select></label>
-        </>}
-        {section === "history" && <>
-          <label>Dari<input type="date" value={historyFrom} onChange={(e)=>setHistoryFrom(e.target.value)}/></label>
-          <label>Sampai<input type="date" value={historyTo} onChange={(e)=>setHistoryTo(e.target.value)}/></label>
-        </>}
-        <label>Outlet<select value={outletFilter} onChange={(e)=>setOutletFilter(e.target.value)}><option value="">Semua outlet dalam cakupan</option>{outlets.map((item)=><option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
+    </header>
+    <div className="roster-view-controls">
+    <nav className="workflow-switch roster-tabs" aria-label="Bagian pengelolaan roster">
+      <button type="button" aria-pressed={section==="schedule"} onClick={()=>setSection("schedule")}>Jadwal</button>
+      <button type="button" aria-pressed={section==="swaps"} onClick={()=>setSection("swaps")}>Pertukaran{data?.pendingSwapCount?` (${data.pendingSwapCount})`:""}</button>
+      <button type="button" aria-pressed={section==="history"} onClick={()=>setSection("history")}>Riwayat</button>
+    </nav>
+    <div className="roster-filter-bar" data-outlet-only={section === "swaps" || undefined}>
+      <div className="roster-mobile-filter-copy">
+        <span>{chosenOutletName}</span>
+        {section === "schedule" && selectedEmployee && <span>{selectedEmployee[1]}</span>}
       </div>
-      <div className="admin-summary-grid roster-admin-summary" aria-label="Ringkasan jadwal">
-        <AdminMetric label="Jadwal dalam pilihan" value={data?.assignments.filter((item) =>
-          section !== "schedule" || ((!outletFilter || item.outletId === outletFilter) && (!employeeFilter || item.employeeId === employeeFilter))).length ?? 0} icon="calendar" />
-        <AdminMetric label="Pertukaran menunggu" value={data?.pendingSwapCount ?? 0} icon="refresh" />
-      </div>
-    </AdminOverview>
+      <button className="secondary-button" type="button" aria-controls={filterId} aria-expanded={showFilters} onClick={() => setShowFilters(!showFilters)}>
+        Filter <UiIcon name="chevron-down" size={16} />
+      </button>
+    </div>
+    </div>
+    {error && <p className="form-error" role="alert">{error}</p>}
+    <div className="roster-filters roster-admin-filters" id={filterId} role="group" aria-label="Filter jadwal" data-expanded={showFilters} data-outlet-only={section === "swaps" || undefined}>
+      {section === "schedule" && <>
+        <label>Minggu berisi tanggal<input type="date" value={weekStart} onChange={(event) => { if (event.target.value) setWeekStart(rosterWeekStart(event.target.value)); }} /></label>
+        <label>Karyawan<select value={employeeFilter} onChange={(event) => setEmployeeFilter(event.target.value)}><option value="">Semua karyawan</option>
+          {employeeChoices.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+        </select></label>
+      </>}
+      {section === "history" && <>
+        <label>Dari<input type="date" value={historyFrom} onChange={(event)=>setHistoryFrom(event.target.value)}/></label>
+        <label>Sampai<input type="date" value={historyTo} onChange={(event)=>setHistoryTo(event.target.value)}/></label>
+      </>}
+      <label className="roster-filter-outlet">Outlet<select value={outletFilter} onChange={(event)=>setOutletFilter(event.target.value)}><option value="">Semua outlet dalam cakupan</option>{outlets.map((item)=><option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
+    </div>
     {batchAssignment && <div hidden={section !== "schedule"}>
       <RosterBatchEditor key={`${batchAssignment.target.id}-${batchAssignment.mode}`} today={today} target={batchAssignment.target} mode={batchAssignment.mode}
         options={shiftOptions(outlets.find((outlet) => outlet.id === batchAssignment.target.outletId))}
         loadDays={loadSavedDays} onSave={saveBatchAssignment} onCancel={() => setBatchAssignment(null)} />
     </div>}
     {section==="schedule"?<>
-      <div className="roster-week-navigation" aria-label="Navigasi minggu jadwal">
-        <button className="secondary-button" type="button" aria-label="Minggu sebelumnya" onClick={() => setWeekStart(shiftDate(weekStart, -7))}><UiIcon name="arrow-left" size={16} /></button>
-        <strong aria-live="polite">{formatDisplayDateRange(weekStart, weekEnd)}</strong>
-        <button className="secondary-button" type="button" aria-label="Minggu berikutnya" onClick={() => setWeekStart(shiftDate(weekStart, 7))}><UiIcon name="arrow-right" size={16} /></button>
-        {weekStart !== currentWeek && <button className="ghost-button roster-week-reset" type="button" onClick={() => setWeekStart(currentWeek)}>Minggu ini</button>}
-      </div>
-      {assignmentMessage && <p className="roster-card" role="status">{assignmentMessage}</p>}
+      {assignmentMessage && <p className="roster-card roster-status-message" role="status">{assignmentMessage}</p>}
       {assignmentFormOpen?<form ref={assignmentFormRef} className="roster-card form-grid roster-edit-form" onSubmit={saveAssignment}><h3 tabIndex={-1}>{editingAssignment?"Ubah jadwal":"Tambah jadwal"}</h3>
-        <label>Karyawan<select required value={assignmentForm.employeeId} onChange={(e)=>setAssignmentForm((current)=>({...current,employeeId:e.target.value}))}><option value="">Pilih karyawan</option>{employees.map((item)=><option key={item.id} value={item.id}>{item.name} · {item.position}</option>)}</select></label>
-        <label>Outlet tugas<select required value={assignmentForm.outletId} onChange={(e)=>setAssignmentForm((current)=>({...current,outletId:e.target.value}))}><option value="">Pilih outlet</option>{outlets.map((item)=><option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
-        {editingAssignment && <label>Status<select value={assignmentForm.kind} onChange={(e)=>setAssignmentForm((current)=>({...current,kind:e.target.value as Assignment["kind"]}))}><option value="work">Masuk kerja</option><option value="off">Libur terjadwal</option></select></label>}
+        <label>Karyawan<select required value={assignmentForm.employeeId} onChange={(event)=>setAssignmentForm((current)=>({...current,employeeId:event.target.value}))}><option value="">Pilih karyawan</option>{employees.map((item)=><option key={item.id} value={item.id}>{item.name} · {item.position}</option>)}</select></label>
+        <label>Outlet tugas<select required value={assignmentForm.outletId} onChange={(event)=>setAssignmentForm((current)=>({...current,outletId:event.target.value}))}><option value="">Pilih outlet</option>{outlets.map((item)=><option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
+        {editingAssignment && <label>Status<select value={assignmentForm.kind} onChange={(event)=>setAssignmentForm((current)=>({...current,kind:event.target.value as Assignment["kind"]}))}><option value="work">Masuk kerja</option><option value="off">Libur terjadwal</option></select></label>}
         {editingAssignment && assignmentForm.kind === "work" && <>
-          <label>Shift<select value={assignmentForm.shiftKey} onChange={(e)=>setAssignmentForm((current)=>({...current,shiftKey:e.target.value as Assignment["shiftKey"]}))}>
+          <label>Shift<select value={assignmentForm.shiftKey} onChange={(event)=>setAssignmentForm((current)=>({...current,shiftKey:event.target.value as Assignment["shiftKey"]}))}>
             <option value="shift1">{selectedOutlet?.shift_1_name || "Shift 1"}</option>
             <option value="shift2">{selectedOutlet?.shift_2_name || "Shift 2"}</option>
             <option value="shiftFull" disabled={assignmentForm.shiftKey !== "shiftFull" && !rosterHours(selectedOutlet, "shiftFull")}>{shiftLabels.shiftFull}</option>
@@ -304,17 +307,34 @@ export function RosterAdminPanel({ today }: { today: string }) {
           <label>Selesai<input type="time" value={shiftHours?.end ?? ""} disabled /></label>
         </>}
         {editingAssignment
-          ? <label>Tanggal kerja<input required type="date" value={editingWorkDate} onChange={(e)=>setEditingWorkDate(e.target.value)}/></label>
+          ? <label>Tanggal kerja<input required type="date" value={editingWorkDate} onChange={(event)=>setEditingWorkDate(event.target.value)}/></label>
           : <RosterDatePicker key={createAnchor} today={today} initialDate={createAnchor} days={assignmentDays} onPick={pickAssignmentDay} options={shiftOptions(selectedOutlet)} />}
         {assignmentError && <p className="form-error roster-span" role="alert">{assignmentError}</p>}
         <div className="button-row roster-span"><button className="primary-button" disabled={saving || !canSaveAssignment} type="submit">Simpan jadwal</button><button className="ghost-button" disabled={saving} type="button" onClick={resetAssignment}>Batal</button></div>
       </form>:null}
-      {data ? <RosterWeek key={weekStart} start={weekStart} today={today} employees={employees} assignments={data.assignments}
-        outletId={outletFilter} employeeId={employeeFilter} outletName={(id) => outletsById.get(id)?.name} shiftName={shiftName}
-        disabled={saving || Boolean(batchAssignment)} onAdd={openNewAssignment} onEdit={editAssignment} onDelete={deleteAssignment} onBatch={openBatchAssignment} />
-        : !error && <p role="status">Memuat jadwal…</p>}
+      <section className="roster-card roster-week-shell" aria-labelledby="roster-week-title">
+        <header className="roster-week-shell-header">
+          <div>
+            <h2 id="roster-week-title">Roster mingguan</h2>
+            <p>{chosenOutletName === "Semua outlet" ? "Seluruh outlet dalam cakupan" : `Outlet ${chosenOutletName}`}</p>
+          </div>
+          {!assignmentFormOpen && !batchAssignment && <button className="primary-button" type="button" onClick={() => openNewAssignment()}>
+            <UiIcon name="plus" size={17} /> Tambah jadwal
+          </button>}
+        </header>
+        {data ? <RosterWeek key={`${weekStart}-${outletFilter}-${employeeFilter}`} start={weekStart} today={today} employees={employees} assignments={data.assignments}
+          outletId={outletFilter} employeeId={employeeFilter} outletName={(id) => outletsById.get(id)?.name} shiftName={shiftName}
+          disabled={saving || Boolean(batchAssignment)} onAdd={openNewAssignment} onEdit={editAssignment} onDelete={deleteAssignment} onBatch={openBatchAssignment} />
+          : !error && <p role="status">Memuat jadwal…</p>}
+        <footer className="roster-week-navigation" aria-label="Navigasi minggu jadwal">
+          <button className="secondary-button" type="button" aria-label="Minggu sebelumnya" onClick={() => setWeekStart(shiftDate(weekStart, -7))}><UiIcon name="arrow-left" size={16} /></button>
+          <strong aria-live="polite">{formatDisplayDateRange(weekStart, weekEnd)}</strong>
+          <button className="secondary-button" type="button" aria-label="Minggu berikutnya" onClick={() => setWeekStart(shiftDate(weekStart, 7))}><UiIcon name="arrow-right" size={16} /></button>
+          {weekStart !== currentWeek && <button className="ghost-button roster-week-reset" type="button" onClick={() => setWeekStart(currentWeek)}>Minggu ini</button>}
+        </footer>
+      </section>
     </>:null}
-    {section === "swaps" && <section className="roster-card">
+    {section === "swaps" && <section className="roster-card roster-secondary-card">
       <h3>Pertukaran ({data?.pendingSwapCount ?? 0} menunggu)</h3>
       {data?.swaps.length ? <>
         <div className="table-wrap roster-desktop-table" role="region" aria-label="Daftar pertukaran shift" tabIndex={0}>
@@ -342,7 +362,7 @@ export function RosterAdminPanel({ today }: { today: string }) {
         </ul>
       </> : <p className="empty-state">Belum ada permintaan pertukaran.</p>}
     </section>}
-    {section === "history" && <section className="roster-card">
+    {section === "history" && <section className="roster-card roster-secondary-card">
       <h3>Riwayat perubahan</h3>
       {data?.history.length ? <ul className="roster-list roster-history">
         {data.history.map((item) => <li key={item.id}>

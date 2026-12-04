@@ -151,18 +151,18 @@ const ADMIN_NAV_GROUPS: Array<{
     title: "Operasional",
     items: [
       ["dashboard", "Dashboard"],
-      ["kalender", "Kalender Kehadiran"],
-      ["roster", "Jadwal Kerja"],
-      ["pengajuan", "Cuti & Persetujuan"],
-      ["payroll", "Lembur & Payroll"],
-      ["laporan", "Laporan Absensi"],
+      ["kalender", "Kalender kehadiran"],
+      ["roster", "Jadwal kerja"],
+      ["pengajuan", "Cuti & persetujuan"],
+      ["payroll", "Lembur & payroll"],
+      ["laporan", "Laporan absensi"],
     ],
   },
   {
-    title: "Data Master",
+    title: "Data master",
     items: [
       ["wilayah", "Wilayah"],
-      ["outlet", "Outlet & Shift"],
+      ["outlet", "Outlet & shift"],
       ["posisi", "Posisi"],
       ["karyawan", "Karyawan"],
     ],
@@ -176,7 +176,7 @@ const ADMIN_NAV_GROUPS: Array<{
 ];
 
 const NAV_ICONS: Record<AdminTabId, UiIconName> = {
-  dashboard: "grid", kalender: "calendar", roster: "clock", pengajuan: "file",
+  dashboard: "grid", kalender: "calendar", roster: "calendar", pengajuan: "file",
   payroll: "wallet", laporan: "chart", wilayah: "location", outlet: "store",
   posisi: "briefcase", karyawan: "users", admin: "shield",
 };
@@ -536,7 +536,7 @@ function pushAdminMasterToApi(
 }
 
 export function AttendanceApp({
-  initialActiveTab = "kalender",
+  initialActiveTab = "dashboard",
   initialAdmin,
   initialNow,
   initialReportEmployeeDetailId = null,
@@ -555,14 +555,14 @@ export function AttendanceApp({
     return {
       jakarta: dateInZone(now, "Asia/Jakarta"),
       utc: now.toISOString().slice(0, 10),
-      label: new Intl.DateTimeFormat("id-ID", { dateStyle: "long", timeZone: "Asia/Jakarta" }).format(now),
     };
   }, [initialNow]);
   const [activeTab, setActiveTab] = useState<AdminTabId>(initialActiveTab);
   const [dashboardDestination, setDashboardDestination] = useState<DashboardDestination | null>(null);
-  const tabHeading = useRef<HTMLHeadingElement>(null);
+  const adminCanvas = useRef<HTMLDivElement>(null);
+  const [dashboardTools, setDashboardTools] = useState<HTMLDivElement | null>(null);
   useEffect(() => {
-    if (dashboardDestination) tabHeading.current?.focus();
+    if (dashboardDestination) adminCanvas.current?.focus();
   }, [dashboardDestination]);
   const [navigationOpen, setNavigationOpen] = useState(false);
   const navigationToggle = useRef<HTMLButtonElement>(null);
@@ -573,6 +573,7 @@ export function AttendanceApp({
   const [loginUsername, setLoginUsername] = useState("");
   const [loginPassword, setLoginPassword] = useState("");
   const [loginError, setLoginError] = useState("");
+  const [loggingIn, setLoggingIn] = useState(false);
   const [uiError, setUiError] = useState("");
   const [outlets, setOutlets] = useState(outletsSeed);
   const [regions, setRegions] = useState(regionsSeed);
@@ -682,7 +683,7 @@ export function AttendanceApp({
   );
 
   const visibleTab =
-    currentAdmin && adminCanOpenTab(currentAdmin, activeTab) ? activeTab : "kalender";
+    currentAdmin && adminCanOpenTab(currentAdmin, activeTab) ? activeTab : "dashboard";
   const payrollReview = dashboardDestination?.tab === "pengajuan" ? dashboardDestination.payrollReview : undefined;
 
   useEffect(() => {
@@ -747,6 +748,8 @@ export function AttendanceApp({
 
   async function handleLogin(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (loggingIn) return;
+    setLoggingIn(true);
     setLoginError("");
     setUiError("");
     try {
@@ -759,6 +762,8 @@ export function AttendanceApp({
       setLoginPassword("");
     } catch (error) {
       setLoginError(error instanceof Error ? error.message : "Login gagal.");
+    } finally {
+      setLoggingIn(false);
     }
   }
 
@@ -778,7 +783,7 @@ export function AttendanceApp({
     setReportAttendance(null);
     setEmployeeStatusView("current");
     setPositionStatusView("current");
-    setActiveTab("kalender");
+    setActiveTab("dashboard");
     setReportEmployeeDetailId(null);
     setReportMonth(currentMonth);
   }
@@ -1301,7 +1306,9 @@ export function AttendanceApp({
       <main className="login-shell">
         <section className="login-panel" aria-label="Login admin">
           <SoraBrand />
+          <div className="login-credentials">
           <h1 className="login-title">Masuk admin</h1>
+          <p className="login-intro">Gunakan akun admin SORA Anda.</p>
           <form className="login-form" onSubmit={handleLogin}>
             <label>
               Username
@@ -1326,16 +1333,19 @@ export function AttendanceApp({
               />
             </label>
             {loginError ? <p className="form-error" role="alert">{loginError}</p> : null}
-            <button className="primary-button" type="submit">
-              Masuk <UiIcon name="arrow-right" size={18} />
+            <button className="primary-button" type="submit" disabled={loggingIn}>
+              {loggingIn ? "Memeriksa…" : "Masuk"} <UiIcon name="arrow-right" size={18} />
             </button>
           </form>
           <a className="employee-entry" href="/absensi">
             Masuk sebagai karyawan <UiIcon name="arrow-right" size={16} />
           </a>
+          </div>
         </section>
         <aside className="login-aside" aria-hidden="true">
-          <p className="login-aside-title">Absensi <em>&amp; Payroll</em></p>
+          <div className="login-art-rings"><i/><i/><i/></div>
+          <span className="login-aside-mark">SORA Attendance</span>
+          <p className="login-aside-title">Absensi<br/><em>&amp; Payroll</em></p>
         </aside>
       </main>
     );
@@ -1355,14 +1365,9 @@ export function AttendanceApp({
       <aside className="sidebar" id="admin-navigation">
         <div className="sidebar-header">
           <div className="sidebar-brand">
-            <div className="sidebar-wordmark">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src="/sora-mark.png" alt="" width="420" height="300" />
-              <span>SORA <small>Attendance</small></span>
-            </div>
+            <SoraBrand />
             <button ref={navigationClose} className="sidebar-close" type="button" aria-label="Tutup navigasi" onClick={closeNavigation}><UiIcon name="close" /></button>
           </div>
-          <div className="sidebar-scope" title={outletScopeLabel}><UiIcon name="store" size={16} /><span>{outletScopeLabel}</span></div>
         </div>
         <nav aria-label="Navigasi admin">
           {ADMIN_NAV_GROUPS.map((group) => ({
@@ -1390,14 +1395,21 @@ export function AttendanceApp({
             ))}
         </nav>
         <div className="sidebar-footer">
-          <div className="sidebar-account">
-            <span className="sidebar-avatar" aria-hidden="true">{currentAdmin.name.slice(0, 2).toUpperCase()}</span>
-            <div title={currentAdmin.name}>
-              <strong>{currentAdmin.name}</strong>
-              {currentAdmin.name !== currentAdmin.role && <small>{currentAdmin.role}</small>}
+          <details className="sidebar-account-menu">
+            <summary className="sidebar-account">
+              <span className="sidebar-avatar" aria-hidden="true">{currentAdmin.name.split(/\s+/).slice(0, 2).map((part) => part[0]).join("").toUpperCase()}</span>
+              <span className="sidebar-account-name">
+                <strong>{currentAdmin.name}</strong>
+                <small>{currentAdmin.role}</small>
+              </span>
+              <UiIcon name="chevron-down" size={15} />
+            </summary>
+            <div className="sidebar-account-actions">
+              <span><UiIcon name="store" size={16} />{outletScopeLabel}</span>
+              <a href="/absensi"><UiIcon name="users" size={16} />Aplikasi karyawan</a>
+              <button onClick={handleLogout} type="button"><UiIcon name="logout" size={16} />Keluar</button>
             </div>
-          </div>
-          <button className="sidebar-logout" onClick={handleLogout} type="button" aria-label="Keluar" title="Keluar"><UiIcon name="logout" size={19} /></button>
+          </details>
         </div>
       </aside>
 
@@ -1405,21 +1417,24 @@ export function AttendanceApp({
         <header className="topbar">
           <div className="topbar-title">
             <button ref={navigationToggle} className="navigation-toggle" type="button" aria-label="Buka navigasi" aria-expanded={navigationOpen} aria-controls="admin-navigation" onClick={() => setNavigationOpen(true)}><UiIcon name="menu" /></button>
-            <span className="topbar-page-icon" aria-hidden="true"><UiIcon name={NAV_ICONS[visibleTab]} size={27} /></span>
-            <div className="topbar-heading">
-              <span className="topbar-section">{sectionName}</span>
-              <h1 ref={tabHeading} tabIndex={-1}>{tabTitle(visibleTab)}</h1>
-            </div>
+            <span className="topbar-page-icon" aria-hidden="true"><UiIcon name="grid" size={15} /></span>
+            <span>Ruang admin</span><span aria-hidden="true">/</span><strong>{sectionName}</strong>
           </div>
-          <div className="topbar-tools">
-            <time className="date-chip" dateTime={initialDates.jakarta}><UiIcon name="calendar" size={17} />{initialDates.label}</time>
-            <a className="employee-app-link" href="/absensi" aria-label="Aplikasi karyawan" title="Buka aplikasi karyawan"><UiIcon name="users" size={18} /><span>Aplikasi karyawan</span><UiIcon name="arrow-right" size={15} /></a>
-            <span className="admin-avatar" role="img" aria-label={currentAdmin.name} title={currentAdmin.name}>{currentAdmin.name.slice(0, 2).toUpperCase()}</span>
-          </div>
+          {visibleTab === "dashboard" && <div className="topbar-tools" ref={setDashboardTools} />}
         </header>
+        <div className="admin-canvas" ref={adminCanvas} tabIndex={-1}>
+        {visibleTab !== "dashboard" && visibleTab !== "roster" && visibleTab !== "kalender" && visibleTab !== "payroll" && !(visibleTab === "laporan" && reportEmployeeDetailId) && <header className="admin-page-heading">
+          <h1>{tabTitle(visibleTab)}</h1>
+          {visibleTab === "laporan" ? <p>Laporan bulanan · {new Intl.DateTimeFormat("id-ID", { month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(`${reportMonth}-01T00:00:00Z`))}</p>
+            : visibleTab === "pengajuan" ? <p>Antrean permohonan karyawan</p>
+            : visibleTab === "karyawan" ? <p>Data master · {employeeStatusView === "inactive" ? "Nonaktif" : "Aktif"}</p>
+            : visibleTab === "posisi" ? <p>Data master · {positionStatusView === "inactive" ? "Nonaktif" : positionStatusView === "all" ? "Semua status" : "Aktif"}</p>
+            : visibleTab === "admin" ? <p>Sistem · Aktif</p>
+            : visibleTab === "wilayah" || visibleTab === "outlet" ? <p>Data master · Aktif</p> : null}
+        </header>}
         {uiError && !crudModal ? <p className="form-error" role="alert">{uiError}</p> : null}
 
-        {visibleTab === "dashboard" ? <DashboardPanel onNavigate={(destination) => handleAdminTabChange(destination.tab, destination)} /> : null}
+        {visibleTab === "dashboard" ? <DashboardPanel headerTools={dashboardTools} onNavigate={(destination) => handleAdminTabChange(destination.tab, destination)} /> : null}
 
         {visibleTab === "kalender" ? <AttendanceCalendar
           initialDate={(dashboardDestination?.tab === "kalender" && dashboardDestination.date) || initialDates.jakarta}
@@ -1467,7 +1482,7 @@ export function AttendanceApp({
                   </button>
                 </div>
               }
-              title={`${listedEmployees.length} karyawan`}
+              title="Daftar karyawan"
             >
               {listedEmployees.length > 0 ? <div className="table-wrap" role="region" aria-label="Daftar karyawan" tabIndex={0}>
                 <table className="master-table master-table--employees">
@@ -1528,7 +1543,7 @@ export function AttendanceApp({
                   <UiIcon name="plus" size={16} />Tambah wilayah
                 </button>
               }
-              title={`${activeRegions.length} wilayah`}
+              title="Daftar wilayah"
             >
               {activeRegions.length > 0 ? <div className="table-wrap" role="region" aria-label="Daftar wilayah" tabIndex={0}>
                 <table className="master-table">
@@ -1593,7 +1608,7 @@ export function AttendanceApp({
                   </button>
                 </div>
               }
-              title={`${listedPositions.length} posisi`}
+              title="Daftar posisi"
             >
               {listedPositions.length > 0 ? <div className="table-wrap" role="region" aria-label="Daftar posisi" tabIndex={0}>
                 <table className="master-table">
@@ -1656,51 +1671,29 @@ export function AttendanceApp({
                   <UiIcon name="plus" size={16} />Tambah outlet
                 </button>
               }
-              title={`${activeOutlets.length} outlet`}
+              title="Daftar outlet"
             >
-              {activeOutlets.length > 0 ? <div className="outlet-list">
-                {activeOutlets.map((outlet) => {
-                  const full = outletShift(outlet.shifts, "shiftFull");
-                  return (
-                  <article className="outlet-row" key={outlet.id}>
-                    <div>
-                      <div className="outlet-card-title"><span className="outlet-card-icon"><UiIcon name="store" size={22} /></span><strong>{outlet.name}</strong><span className={`badge ${statusTone(outlet.status)}`}>{outlet.status}</span></div>
-                      <span>{outlet.address}</span>
-                      <span>
-                        Wilayah:{" "}
-                        {regions.find((region) => region.id === outlet.regionId)?.name ??
-                          "Belum dipilih"}
-                      </span>
-                      <small>
-                        Radius {outlet.radius} m | {outlet.latitude}, {outlet.longitude}
-                      </small>
-                    </div>
-                    <div className="shift-stack">
-                      <span>
-                        Shift 1 {outlet.shifts.shift1.start}-{outlet.shifts.shift1.end}
-                      </span>
-                      <span>
-                        Shift 2 {outlet.shifts.shift2.start}-{outlet.shifts.shift2.end}
-                      </span>
-                      <span className="shift-stack-full">
-                        {shiftLabels.shiftFull} {full ? `${full.start}–${full.end}` : "· Tidak tersedia"}
-                      </span>
-                    </div>
-                    <ActionButtons
-                      deleteLabel="Hapus"
-                      onEdit={() => openOutletModal(outlet)}
-                      onDelete={() =>
-                        setCrudModal({
-                          type: "delete",
-                          entity: "outlet",
-                          id: outlet.id,
-                          label: outlet.name,
-                        })
-                      }
-                    />
-                  </article>
-                  );
-                })}
+              {activeOutlets.length > 0 ? <div className="table-wrap" role="region" aria-label="Daftar outlet" tabIndex={0}>
+                <table className="master-table">
+                  <thead><tr><th>Outlet</th><th>Wilayah</th><th>Radius</th><th>Shift</th><th>Status</th><th className="table-action">Aksi</th></tr></thead>
+                  <tbody>{activeOutlets.map((outlet) => {
+                    const full = outletShift(outlet.shifts, "shiftFull");
+                    return <tr key={outlet.id}>
+                      <td><div className="employee-identity"><span className="employee-initials"><UiIcon name="store" size={18} /></span><div><strong>{outlet.name}</strong><small>{outlet.address}</small></div></div></td>
+                      <td>{regions.find((region) => region.id === outlet.regionId)?.name ?? "Belum dipilih"}</td>
+                      <td><strong>{outlet.radius} m</strong><small>{outlet.latitude}, {outlet.longitude}</small></td>
+                      <td><div className="outlet-shifts">
+                        <span><b>Pagi</b> {outlet.shifts.shift1.start}–{outlet.shifts.shift1.end}</span>
+                        <span><b>Sore</b> {outlet.shifts.shift2.start}–{outlet.shifts.shift2.end}</span>
+                        <span><b>{shiftLabels.shiftFull}</b> {full ? `${full.start}–${full.end}` : "Tidak tersedia"}</span>
+                      </div></td>
+                      <td><span className={`badge ${statusTone(outlet.status)}`}>{outlet.status}</span></td>
+                      <td className="table-action"><ActionButtons deleteLabel="Hapus" onEdit={() => openOutletModal(outlet)} onDelete={() => setCrudModal({
+                        type: "delete", entity: "outlet", id: outlet.id, label: outlet.name,
+                      })} /></td>
+                    </tr>;
+                  })}</tbody>
+                </table>
               </div> : <p className="empty-state">Belum ada outlet.</p>}
             </AdminOverview>
           </section>
@@ -1714,7 +1707,7 @@ export function AttendanceApp({
                   <UiIcon name="plus" size={16} />Tambah admin
                 </button>
               }
-              title={`${activeAdmins.length} admin`}
+              title="Daftar admin"
             >
               {activeAdmins.length > 0 ? <div className="table-wrap" role="region" aria-label="Daftar admin" tabIndex={0}>
                 <table className="master-table">
@@ -1731,11 +1724,10 @@ export function AttendanceApp({
                     {activeAdmins.map((admin) => (
                       <tr key={admin.id}>
                         <td>
-                          <strong>{admin.name}</strong>
-                          <small>{admin.username}</small>
+                          <div className="employee-identity"><span className="employee-initials">{admin.name.trim().split(/\s+/).slice(0, 2).map((part) => part[0]).join("")}</span><div><strong>{admin.name}</strong><small>{admin.username}</small></div></div>
                         </td>
                         <td>{admin.role}</td>
-                        <td>{admin.outletScope}</td>
+                        <td>{!admin.outletScope || admin.outletScope === "all" ? "Semua outlet" : outlets.find((outlet) => outlet.id === admin.outletScope)?.name ?? admin.outletScope}</td>
                         <td>
                           <span className={`badge ${statusTone(admin.status)}`}>
                             {admin.status}
@@ -1763,6 +1755,7 @@ export function AttendanceApp({
           </section>
         ) : null}
 
+        </div>
       </section>
 
       {crudModal?.type === "employee" ? (
@@ -2694,8 +2687,8 @@ function AttendanceReport({
 
   return (
     <section className="content-grid">
-      {!reportEmployeeDetailId ? (
-        <AdminOverview eyebrow="Laporan bulanan" title={showArchive ? "Arsip karyawan" : "Pilih karyawan"} actions={
+      {!reportEmployeeDetailId ? <>
+        <AdminOverview title="Filter laporan" actions={
           <div className="master-list-actions">
             {(showArchive || hasArchive) && (
               <button className="secondary-button" type="button" onClick={() => { setShowArchive(!showArchive); setSearch(""); }}>
@@ -2726,6 +2719,8 @@ function AttendanceReport({
             </div>
           </div>
           {exportFeedback}
+        </AdminOverview>
+        <AdminOverview title={showArchive ? "Arsip karyawan" : "Daftar karyawan"}>
           <div className="report-list-toolbar">
             <label className="report-search">
               <UiIcon name="search" size={18} />
@@ -2746,8 +2741,7 @@ function AttendanceReport({
                 {listedEmployees.map((employee) => (
                   <tr key={employee.id}>
                     <td>
-                      <strong>{employee.name}</strong>
-                      <small>{employee.code} · {employee.position}</small>
+                      <div className="employee-identity"><span className="employee-initials">{employee.name.trim().split(/\s+/).slice(0, 2).map((part) => part[0]).join("")}</span><div><strong>{employee.name}</strong><small>{employee.code} · {employee.position}</small></div></div>
                     </td>
                     <td className="report-employee-status"><span className={`badge ${statusTone(employee.status)}`}>{employee.status}</span></td>
                     <td className="table-action">
@@ -2768,16 +2762,19 @@ function AttendanceReport({
             </table>
           </div> : <p className="empty-state">{term ? "Tidak ada karyawan yang cocok." : selectedOutlet ? "Tidak ada karyawan dengan status ini di outlet tersebut." : showArchive ? "Tidak ada karyawan nonaktif." : "Belum ada karyawan aktif."}</p>}
         </AdminOverview>
-      ) : (
-        <AdminOverview eyebrow="Laporan bulanan"
-          actions={<button className="secondary-button" onClick={() => {
+      </> : <>
+        <header className="admin-page-heading report-person-heading">
+          <div>
+            <h1>{selectedReportEmployee?.name ?? "Absensi karyawan"}</h1>
+            {selectedReportEmployee && <p>{selectedReportEmployee.code} · {selectedReportEmployee.position}{selectedReportEmployee.status === "Nonaktif" ? " · Nonaktif" : ""}</p>}
+          </div>
+          <button className="secondary-button" onClick={() => {
             setShowArchive(selectedReportEmployee?.status === "Nonaktif");
             setExportError("");
             setReportEmployeeDetailId(null);
-          }} type="button"><UiIcon name="arrow-left" size={16} />Kembali</button>}
-          title={selectedReportEmployee?.name ?? "Absensi karyawan"}
-          meta={selectedReportEmployee && `${selectedReportEmployee.code} · ${selectedReportEmployee.position}${selectedReportEmployee.status === "Nonaktif" ? " · Nonaktif" : ""}`}
-        >
+          }} type="button"><UiIcon name="arrow-left" size={16} />Kembali</button>
+        </header>
+        <AdminOverview title="Absensi bulanan">
           <div className="report-month-toolbar">
             {monthNavigation}
             <button className="primary-button report-excel-button" type="button"
@@ -2864,7 +2861,7 @@ function AttendanceReport({
             </ul>
           </>}
         </AdminOverview>
-      )}
+      </>}
     </section>
   );
 }
@@ -2897,11 +2894,12 @@ function MasterStatusFilter({
 }: {
   label: string; value: MasterStatusView; onChange: (value: MasterStatusView) => void; includeAll?: boolean; inactiveCount: number;
 }) {
-  return <select aria-label={label} value={value} onChange={(event) => onChange(event.target.value as MasterStatusView)}>
-    <option value="current">Aktif</option>
-    <option value="inactive">Nonaktif ({inactiveCount})</option>
-    {includeAll && <option value="all">Semua status</option>}
-  </select>;
+  const options: [MasterStatusView, string][] = [["current", "Aktif"], ["inactive", "Nonaktif"]];
+  if (includeAll) options.push(["all", "Semua"]);
+  return <div role="group" aria-label={label} className="workflow-switch">
+    {options.map(([id, text]) => <button key={id} type="button" aria-pressed={value === id}
+      title={id === "inactive" ? `${inactiveCount} data nonaktif` : undefined} onClick={() => onChange(id)}>{text}</button>)}
+  </div>;
 }
 
 function CrudModalShell({

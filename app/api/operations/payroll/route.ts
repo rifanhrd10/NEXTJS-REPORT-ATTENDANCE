@@ -80,7 +80,7 @@ export async function GET(request: Request) {
       listOvertimeEntries({ from, to, outletIds }),
       listPayrollRates(),
       selectedPeriod?.status === "locked" ? listPayrollSlips({ periodId, outletIds }) : Promise.resolve([]),
-      selectedPeriod?.status === "preview" ? previewPayrollPeriod(selectedPeriod.id) : Promise.resolve(null),
+      selectedPeriod?.status === "preview" ? previewPayrollPeriod(selectedPeriod.id, admin.role === "Outlet Manager") : Promise.resolve(null),
       listAttendanceDeductionPolicies(outletIds),
       canEditDeductions && url.searchParams.get("includeBulkMeals") === "1" ? listBulkMealRates() : Promise.resolve([]),
     ]);
@@ -167,11 +167,16 @@ export async function POST(request: Request) {
     if (action === "create-preview") {
       const outletId = stringField(body, "outletId", { min: 1, max: 128 });
       await requireOutletScope(admin, outletId);
-      const preview = await createPayrollPreview({ outletId, dateFrom: dateKeyField(stringField(body, "dateFrom"), "dateFrom"), dateTo: dateKeyField(stringField(body, "dateTo"), "dateTo"), actorAdminId: admin.id, requestId: id });
+      const preview = await createPayrollPreview({
+        outletId,
+        dateFrom: dateKeyField(stringField(body, "dateFrom"), "dateFrom"),
+        dateTo: dateKeyField(stringField(body, "dateTo"), "dateTo"),
+        actorAdminId: admin.id, requestId: id, outletRequestsOnly: admin.role === "Outlet Manager",
+      });
       return apiJson({ ok: true, preview }, { requestId: id, status: 201 });
     }
     if (action === "refresh-preview") {
-      const preview = await previewPayrollPeriod(stringField(body, "periodId", { min: 1, max: 128 }));
+      const preview = await previewPayrollPeriod(stringField(body, "periodId", { min: 1, max: 128 }), admin.role === "Outlet Manager");
       await requireOutletScope(admin, preview.period.outletId);
       return apiJson({ ok: true, preview }, { requestId: id });
     }

@@ -17,16 +17,16 @@ type Outlet = { id: string; name: string; status?: string; timezone?: string };
 type Period = Preview["period"];
 export type PayrollApprovalScope = Pick<Period, "id" | "outletName" | "dateFrom" | "dateTo"> & { requestIds: string[] };
 type AdminData = { employees: Employee[]; outlets: Outlet[]; rates: Rate[]; bulkMealRates: BulkMealRate[]; overtime: OvertimeEntry[]; periods: Period[]; slips: Slip[]; deductionPolicies: AttendanceDeductionPolicy[]; canEditDeductions: boolean; preview?: Preview };
-type EmployeeData = { slips: Slip[]; overtime: OvertimeEntry[]; breaks: Array<{ id: string; workDate: string; startedAt: string; endedAt: string | null }>; openBreak: { id: string; workDate: string; startedAt: string } | null };
+type EmployeeData = { slips: Slip[]; overtime: OvertimeEntry[] };
 
 const today = new Date().toISOString().slice(0, 10);
 const monthStart = `${today.slice(0, 7)}-01`;
 const payrollMonthLabel = new Intl.DateTimeFormat("id-ID", { month: "long", year: "numeric", timeZone: "UTC" });
 const emptyAdmin: AdminData = { employees: [], outlets: [], rates: [], bulkMealRates: [], overtime: [], periods: [], slips: [], deductionPolicies: [], canEditDeductions: false };
 const payrollSections = [
-  ["period", "Penggajian"], ["overtime", "Lembur"], ["history", "Riwayat gaji"], ["settings", "Pengaturan gaji"],
+  ["period", "Penggajian"], ["overtime", "Lembur"], ["history", "Riwayat gaji"],
 ] as const;
-type PayrollSection = typeof payrollSections[number][0];
+type PayrollSection = typeof payrollSections[number][0] | "settings";
 type ActiveDialog = { kind: "lock" | "bulk-meal" }
   | { kind: "slip" | "addition" | "correction" | "rate"; employeeId: string }
   | { kind: "edit-rate" | "cancel-rate"; rateId: string };
@@ -316,7 +316,7 @@ export function PayrollAdminPanel({ today, initialPeriodId = "", onReviewWorkfor
       ?? data.periods.find(matchesSelection)
     : undefined;
   const periodAction = exactPeriod?.status === "locked" ? "Lihat slip"
-    : preview ? "Hitung ulang" : exactPeriod ? "Buka draf" : "Hitung gaji";
+    : preview ? "Hitung ulang" : "Hitung";
   function showHistory(period: Period) {
     setHistoryMonth(period.dateFrom.slice(0, 7));
     setHistoryId(period.id);
@@ -406,18 +406,24 @@ export function PayrollAdminPanel({ today, initialPeriodId = "", onReviewWorkfor
   return <section className="payroll-panel" aria-label="Lembur dan penggajian">
     <header className="admin-page-heading payroll-page-heading">
       <h1>Lembur &amp; payroll</h1>
-      <p>{payrollSections.find(([id]) => id === section)?.[1]} · {headingRange
+      <p>{section === "settings" ? "Pengaturan gaji" : payrollSections.find(([id]) => id === section)?.[1]} · {headingRange
         ? formatDisplayDateRange(headingRange.dateFrom, headingRange.dateTo)
         : payrollMonthLabel.format(new Date(`${shownMonth}-01T00:00:00Z`))}</p>
     </header>
-      <div className="workflow-switch" role="group" aria-label="Bagian penggajian">
-        {payrollSections.filter(([id]) => id !== "settings" || data.canEditDeductions).map(([id, label]) => (
-          <button key={id} type="button" aria-pressed={section === id} disabled={busy} onClick={() => changeSection(id)}>{label}</button>
-        ))}
+      <div className="payroll-navigation">
+        <div className="workflow-switch" role="group" aria-label="Bagian penggajian">
+          {payrollSections.map(([id, label]) => (
+            <button key={id} type="button" aria-pressed={section === id} disabled={busy} onClick={() => changeSection(id)}>{label}</button>
+          ))}
+        </div>
+        {data.canEditDeductions && <button type="button" className="ghost-button" aria-pressed={section === "settings"}
+          disabled={busy} onClick={() => changeSection(section === "settings" ? "period" : "settings")}>
+          {section === "settings" ? "Kembali ke penggajian" : "Pengaturan gaji"}
+        </button>}
       </div>
       {error && !dialog && <p className="form-error" role="alert">{error}</p>}
       {loading && !ready && <p className="payroll-state" role="status">Memuat penggajian…</p>}
-      {section === "period" && <AdminOverview title={periodForm.custom ? "Rentang perhitungan" : "Hitung periode"}><form className="payroll-period-create" onSubmit={submitPreview}>
+      {section === "period" && <AdminOverview title="Hitung gaji"><form className="payroll-period-create" onSubmit={submitPreview}>
         <label>Outlet<select required value={periodForm.outletId} disabled={busy} onChange={(event) => updatePeriod({ ...periodForm, outletId: event.target.value })}>
           <option value="">Pilih outlet</option>
           {activeOutlets.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
@@ -430,18 +436,19 @@ export function PayrollAdminPanel({ today, initialPeriodId = "", onReviewWorkfor
           updatePeriod(periodSelection(periodForm.outletId, from, to));
         }}/>}
         <button className="primary-button" disabled={pending || !validPeriodRange || (!exactPeriod && !activeOutlets.some(({ id }) => id === periodForm.outletId))}>{periodAction}</button>
-        <div className="payroll-range-choice">
-          {!periodForm.custom && <span>{formatDisplayDateRange(bounds.from, bounds.to)}</span>}
+        <details className="payroll-range-choice payroll-fold" open={periodForm.custom || undefined}>
+          <summary>Opsi lanjutan</summary>
           <button type="button" className="ghost-button" disabled={busy} onClick={() => {
             if (periodForm.custom) updatePeriod(periodSelection(periodForm.outletId, bounds.from, bounds.to));
             else updatePeriod({ ...periodForm, custom: true });
           }}>{periodForm.custom ? "Gunakan sebulan penuh" : "Pilih rentang khusus"}</button>
-        </div>
+        </details>
       </form></AdminOverview>}
 
     {section === "period" && <>
       {preview && <PreviewResults preview={preview} busy={pending} canEdit={data.canEditDeductions}
         onSettings={() => changeSection("settings")} onOpenSlip={showSlip}
+        onReviewRequests={({ workforceIds }) => onReviewWorkforce({ ...preview.period, requestIds: workforceIds })}
         onLock={() => openDialog({ kind: "lock" })} onRemoveUnassigned={(additionId) => {
           void saveAndReload({ action: "delete-earning", periodId: preview.period.id, additionId }).catch(() => {});
         }}/>}
@@ -478,7 +485,7 @@ export function PayrollAdminPanel({ today, initialPeriodId = "", onReviewWorkfor
 
     {section === "overtime" && <section className="payroll-card">
       <MonthPicker label="Bulan lembur" month={overtimeMonth} onChange={(month) => { setOvertimeMonth(month); setError(""); }}/>
-      <p className="payroll-help">Dihitung dari absensi setelah jam pulang jadwal, dikurangi istirahat.</p>
+      <p className="payroll-help">Lembur dihitung dari waktu kerja setelah jam pulang pada jadwal.</p>
       {visibleOvertime.map((item) => <article className="payroll-overtime-row" key={item.id}>
         <h4>{item.employeeName} · {outletNames.get(item.outletId) ?? item.outletId}</h4>
         <OvertimeDetails item={item}/>
@@ -617,32 +624,29 @@ export function PayrollAdminPanel({ today, initialPeriodId = "", onReviewWorkfor
   </section>;
 }
 
-async function mobileFetch(url: string, init?: RequestInit) {
-  let response = await fetch(url, { ...init, credentials: "include" });
+async function mobileFetch(url: string) {
+  let response = await fetch(url, { credentials: "include" });
   if (response.status === 401) {
     const refreshed = await fetch("/api/v1/mobile/auth/refresh", { method: "POST", credentials: "include", headers: { "Content-Type": "application/json" }, body: "{}" });
-    if (refreshed.ok) response = await fetch(url, { ...init, credentials: "include" });
+    if (refreshed.ok) response = await fetch(url, { credentials: "include" });
   }
   return response;
 }
 
 export function PayrollEmployeePanel() {
-  const [data, setData] = useState<EmployeeData>({ slips: [], overtime: [], breaks: [], openBreak: null }); const [loading, setLoading] = useState(true); const [busy, setBusy] = useState(false); const [error, setError] = useState("");
+  const [data, setData] = useState<EmployeeData>({ slips: [], overtime: [] });
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
   const load = useCallback(() => mobileFetch(`/api/v1/mobile/payroll?from=${monthStart}&to=${today}`).then(json).then((payload) => { setData(payload as unknown as EmployeeData); setError(""); }).catch((reason) => { setError(reason instanceof Error ? reason.message : "Data payroll gagal dimuat."); }).finally(() => setLoading(false)), []);
   useEffect(() => { void load(); }, [load]);
-  async function action(body: Record<string, unknown>) { setBusy(true); setError(""); try { await json(await mobileFetch("/api/v1/mobile/payroll", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })); await load(); return true; } catch (reason) { setError(reason instanceof Error ? reason.message : "Aksi gagal."); return false; } finally { setBusy(false); } }
   return <section className="payroll-panel payroll-employee" aria-labelledby="payroll-employee-title"><div className="section-toolbar"><h2 className="section-heading" id="payroll-employee-title">Gaji dan lembur</h2><button type="button" className="secondary-button payroll-icon-button" onClick={() => void load()} disabled={loading}><UiIcon name="refresh" size={16}/>Perbarui</button></div>{error && <p className="form-error" role="alert">{error}</p>}{loading && <p className="payroll-state" role="status">Memuat gaji dan lembur…</p>}
     <dl className="employee-summary">
       <div><dt>Lembur dibayar bulan ini</dt><dd>{hours(data.overtime.reduce((total, item) => total + item.payableMinutes, 0))}</dd></div>
       <div><dt>Slip gaji</dt><dd>{data.slips.length}</dd></div>
     </dl>
     {data.slips.length > 0 && <a className="payroll-link-button" href="#slip-gaji-karyawan">Lihat slip</a>}
-    <section className="payroll-card"><div className="payroll-heading"><div><h4>Istirahat</h4>{data.openBreak && <p>Mulai {new Date(data.openBreak.startedAt).toLocaleTimeString("id-ID")} · {data.openBreak.workDate}</p>}</div><button type="button" className={data.openBreak ? "danger-button" : "primary-button"} disabled={busy} onClick={() => void action({ action: data.openBreak ? "end-break" : "start-break" })}>{data.openBreak ? "Akhiri istirahat" : "Mulai istirahat"}</button></div>{data.openBreak
-      ? <p className="payroll-warning">Akhiri istirahat sebelum absen pulang.</p>
-      : <details className="payroll-help"><summary>Jam istirahat</summary><p>Durasi istirahat tidak dihitung sebagai jam dibayar.</p></details>}
-    </section>
     <section className="payroll-card"><h4>Lembur · {payrollMonthLabel.format(new Date(`${monthStart}T00:00:00Z`))}</h4>
-      <p className="payroll-help">Dihitung dari absensi setelah jam pulang jadwal, dikurangi istirahat.</p>
+      <p className="payroll-help">Lembur dihitung dari waktu kerja setelah jam pulang pada jadwal.</p>
       {!data.overtime.length ? <p className="payroll-state">Belum ada lembur otomatis pada bulan ini.</p> : data.overtime.map((item) => <article className="payroll-overtime-row" key={item.id}>
         <h4>{item.outletName}</h4><OvertimeDetails item={item}/>
       </article>)}

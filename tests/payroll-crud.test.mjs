@@ -27,6 +27,11 @@ function attendancePayload(type) {
 test("payroll supported CRUD, state transitions, immutability, and scopes", async t => {
   const h = await createHarness();
   t.after(() => h.db.close());
+  for (const [name, event] of [["insert", "INSERT"], ["update", "UPDATE OF type"]]) {
+    h.db.exec(`CREATE TRIGGER payroll_guard_checkout_open_break_${name} BEFORE ${event} ON attendance_records
+      WHEN NEW.type='Pulang' AND EXISTS (SELECT 1 FROM employee_breaks WHERE employee_id=NEW.employee_id AND ended_at IS NULL)
+      BEGIN SELECT RAISE(ABORT, 'OPEN_BREAK'); END;`);
+  }
 
   const adminPost = (body, expected = 200) => h.api("/api/operations/payroll", { cookie: h.adminCookie, body }, expected);
   const mobile0 = await h.mobile(0);
@@ -94,16 +99,17 @@ test("payroll supported CRUD, state transitions, immutability, and scopes", asyn
     assert.equal((await h.api("/api/operations/payroll?from=2020-01-01&to=2020-12-31", { cookie: h.adminCookie })).rates.length, 1);
   });
 
-  await t.test("overtime approval actions are retired rather than accepting writes", async () => {
-    for (const action of ["request-overtime", "cancel-overtime"]) {
-      await expectCode("/api/v1/mobile/payroll", { headers: mobile0, body: { action } }, 422, "INVALID_FIELD");
+  await t.test("employee payroll is read-only and retired admin overtime actions are rejected", async () => {
+    for (const action of ["request-overtime", "cancel-overtime", "start-break", "end-break"]) {
+      const response = await h.request("/api/v1/mobile/payroll", { headers: mobile0, body: { action } });
+      assert.equal(response.status, 405, action);
     }
     await expectCode("/api/operations/payroll", {
       cookie: h.adminCookie, body: { action: "decide-overtime" },
     }, 422, "INVALID_FIELD");
   });
 
-  await t.test("break start and end use a real mobile attendance session and block checkout while open", async () => {
+  await t.test("a legacy open break is not exposed and does not block real mobile checkout", async () => {
     const workDate = jakartaDate();
     await h.api("/api/operations/roster", { cookie: h.adminCookie, body: {
       action: "assignment.save",
@@ -114,24 +120,21 @@ test("payroll supported CRUD, state transitions, immutability, and scopes", asyn
       kind: "work",
       start: "00:00",
       end: "00:00",
-      reason: "Current attendance break fixture",
+      reason: "Current attendance checkout fixture",
     } });
     await h.api("/api/v1/mobile/attendance/submit", { headers: mobile0, body: attendancePayload("Masuk") });
 
-    const started = await h.api("/api/v1/mobile/payroll", { headers: mobile0, body: { action: "start-break" } }, 201);
-    assert.match(started.breakId, /^[0-9a-f-]{36}$/i);
-    const open = await h.api(`/api/v1/mobile/payroll?from=${workDate}&to=${workDate}`, { headers: mobile0 });
-    assert.equal(open.openBreak.id, started.breakId);
-    assert.equal(open.openBreak.endedAt, null);
-    await expectCode("/api/v1/mobile/payroll", { headers: mobile0, body: { action: "start-break" } }, 409, "BREAK_ALREADY_OPEN");
-    await expectCode("/api/v1/mobile/attendance/submit", { headers: mobile0, body: attendancePayload("Pulang") }, 409, "OPEN_BREAK");
+    const breakId = "open-break-archive";
+    h.db.prepare(`INSERT INTO employee_breaks (id,employee_id,outlet_id,work_date,started_at)
+      VALUES (?,?,?,?,?)`).run(breakId, h.employees[0].id, h.outlets[0].id, workDate, new Date().toISOString());
+    const payrollData = await h.api(`/api/v1/mobile/payroll?from=${workDate}&to=${workDate}`, { headers: mobile0 });
+    assert.deepEqual(payrollData, { ok: true, slips: [], overtime: [] });
 
-    await h.api("/api/v1/mobile/payroll", { headers: mobile0, body: { action: "end-break" } });
-    const ended = await h.api(`/api/v1/mobile/payroll?from=${workDate}&to=${workDate}`, { headers: mobile0 });
-    assert.equal(ended.openBreak, null);
-    assert.ok(ended.breaks.find(item => item.id === started.breakId).endedAt);
-    await expectCode("/api/v1/mobile/payroll", { headers: mobile0, body: { action: "end-break" } }, 409, "NO_OPEN_BREAK");
-    await h.api("/api/v1/mobile/attendance/submit", { headers: mobile0, body: attendancePayload("Pulang") });
+    const checkout = await h.api("/api/v1/mobile/attendance/submit", { headers: mobile0, body: attendancePayload("Pulang") });
+    assert.equal(checkout.record.type, "Pulang");
+    const stored = h.db.prepare("SELECT type,work_date FROM attendance_records WHERE id=?").get(checkout.record.id);
+    assert.deepEqual({ ...stored }, { type: "Pulang", work_date: workDate });
+    assert.deepEqual({ ...h.db.prepare("SELECT id,ended_at FROM employee_breaks WHERE id=?").get(breakId) }, { id: breakId, ended_at: null });
   });
 
   await t.test("work without a monthly salary blocks lock without generating a zero-pay slip", async () => {

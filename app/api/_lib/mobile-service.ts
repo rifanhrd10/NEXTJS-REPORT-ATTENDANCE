@@ -25,7 +25,7 @@ import type { MobilePrincipal } from "../../../db/auth-store";
 import { ApiProblem } from "./http";
 import { getRosterAssignment } from "../../../db/roster-store";
 import { getEmployeeAbsence, listApprovedAbsences } from "../../../db/workforce-store";
-import { assertNoOpenBreak, assertPayrollUnlocked } from "../../../db/payroll-store";
+import { assertPayrollUnlocked } from "../../../db/payroll-store";
 import { attendanceDayPunches, attendanceMonthBounds } from "../../operations/attendance-report-model";
 import { outletShift } from "../../operations/shifts";
 import { shiftInterval } from "../../operations/time";
@@ -441,7 +441,6 @@ async function resolveAttendanceTarget(principal: MobilePrincipal, payload: Atte
     shiftStart = openCheckIn.shiftStart ?? shift?.start ?? "";
     shiftEnd = openCheckIn.shiftEnd ?? shift?.end ?? "";
     if (!shiftStart || !shiftEnd) throw new ApiProblem(409, "ROSTER_REQUIRED", "Jam absen masuk tidak tersedia. Hubungi admin untuk koreksi.");
-    await assertNoOpenBreak(principal.employee.id);
   }
   await assertPayrollUnlocked(principal.employee.id, date);
 

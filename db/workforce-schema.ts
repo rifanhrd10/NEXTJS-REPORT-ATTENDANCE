@@ -74,6 +74,7 @@ export const workforceEntitlementUsage = sqliteTable("workforce_entitlement_usag
   index("workforce_entitlement_usage_request_idx").on(table.requestId),
 ]);
 
+// Historical table kept in the migration schema; it no longer grants approval scope.
 export const workforceApproverDelegations = sqliteTable("workforce_approver_delegations", {
   id: text("id").primaryKey(),
   principalAdminId: text("principal_admin_id").notNull().references(() => admins.id),

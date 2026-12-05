@@ -5,7 +5,7 @@ import { createHarness } from "./crud-harness.mjs";
 
 const payroll = "/api/operations/payroll";
 
-test("automatic overtime uses accepted matching punches, dated roster ends, breaks and corrections", async (t) => {
+test("automatic overtime uses accepted matching punches and dated roster ends, ignoring archived breaks", async (t) => {
   const h = await createHarness();
   t.after(() => h.db.close());
   const employeeId = h.employees[0].id;
@@ -40,7 +40,7 @@ test("automatic overtime uses accepted matching punches, dated roster ends, brea
     if (day !== 9) await roster(`2020-01-${String(day).padStart(2, "0")}`, day === 10 ? { kind: "off" } : {});
   }
   pair("2020-01-01", "00:00", "11:00"); // early arrival adds nothing; two hours after scheduled end
-  breakRow("2020-01-01", "08:45", "09:15"); // straddles scheduled end: only 15 overtime minutes
+  breakRow("2020-01-01", "08:45", "09:15"); // straddles scheduled end; neither regular nor overtime loses minutes
   breakRow("2020-01-01", "10:00", "10:10");
   breakRow("2020-01-01", "11:00", "11:30"); // outside attendance
   breakRow("2020-01-01", "09:30", "09:50", away.id); // wrong outlet
@@ -66,16 +66,18 @@ test("automatic overtime uses accepted matching punches, dated roster ends, brea
   pair("2020-01-12", "01:00", "2020-01-12T09:00:59.999Z"); // no rounded-up minute
   pair("2020-01-13", "01:00", "2020-01-13T09:01:59.999Z");
   pair("2020-01-14", "01:00", "11:00");
-  breakRow("2020-01-14", "08:00", "12:00"); // all overtime is break time; retain actual entry
+  breakRow("2020-01-14", "08:00", "12:00"); // spans all overtime
   pair("2020-01-15", "01:00", "11:00");
   punch("2020-01-16", "Masuk", "01:00");
   punch("2020-01-16", "Pulang", "11:00", { deleted: 1 });
-  breakRow("2020-01-15", "09:00", null); // incomplete breaks never invent a duration
+  breakRow("2020-01-15", "09:00", null); // open archive rows are not payroll inputs
 
   const listing = await h.api(`${payroll}?from=2020-01-01&to=2020-01-16`, { cookie: h.adminCookie });
   assert.deepEqual(listing.overtime.map((row) => row.workDate), ["2020-01-15", "2020-01-14", "2020-01-13", "2020-01-03", "2020-01-01"]);
   const first = listing.overtime.find((row) => row.workDate === "2020-01-01");
-  assert.deepEqual([first.actualMinutes, first.breakMinutes, first.payableMinutes], [120, 25, 95]);
+  assert.deepEqual([first.actualMinutes, first.payableMinutes], [120, 120]);
+  assert.equal("breakMinutes" in first, false);
+  assert.equal(listing.overtime.find((row) => row.workDate === "2020-01-14").payableMinutes, 120);
   assert.equal(first.scheduledEnd, "2020-01-01T09:00:00.000Z");
   assert.equal("status" in first, false);
   assert.equal("approvedMinutes" in first, false);
@@ -86,10 +88,18 @@ test("automatic overtime uses accepted matching punches, dated roster ends, brea
     assert.equal(item.payableOvertimeMinutes, entry?.payableMinutes ?? 0, item.workDate);
     assert.equal(item.overtimeAmount, Math.round(30_001 * (entry?.payableMinutes ?? 0) / 60));
     assert.equal("approvedOvertimeMinutes" in item, false);
+    assert.equal("breakMinutes" in item, false);
   }
-  assert.equal(preview.slips[0].snapshot.items[0].overtimeAmount, 47_502);
+  assert.equal(preview.slips[0].snapshot.items[0].actualRegularMinutes, 480);
+  assert.equal(preview.slips[0].snapshot.items[0].overtimeAmount, 60_002);
   assert.equal("approvedOvertimeMinutes" in preview.slips[0].snapshot.totals, false);
-  h.db.prepare("UPDATE employee_breaks SET ended_at='2020-01-15T10:00:00.000Z' WHERE employee_id=? AND ended_at IS NULL").run(employeeId);
+  h.db.exec(`CREATE TRIGGER payroll_lock_open_break_guard BEFORE INSERT ON payroll_employee_lock_days
+    WHEN EXISTS (SELECT 1 FROM employee_breaks WHERE employee_id=NEW.employee_id AND work_date=NEW.work_date AND ended_at IS NULL)
+    BEGIN SELECT RAISE(ABORT, 'PAYROLL_OPEN_BREAK'); END;`);
+  await post(payroll, { action: "lock", periodId: preview.period.id });
+  const january = await h.api(`${payroll}?periodId=${preview.period.id}`, { cookie: h.adminCookie });
+  assert.equal(january.slips[0].snapshot.items.find(({ workDate }) => workDate === "2020-01-15").overtimeAmount, 60_002);
+  assert.equal(h.db.prepare("SELECT ended_at FROM employee_breaks WHERE employee_id=? AND work_date='2020-01-15'").get(employeeId).ended_at, null);
 
   // Work timezone is captured in the dated roster interval, not the employee's home outlet.
   h.db.prepare("UPDATE outlets SET timezone='Asia/Makassar' WHERE id=?").run(away.id);
@@ -124,10 +134,12 @@ test("automatic overtime uses accepted matching punches, dated roster ends, brea
   h.db.prepare(`INSERT INTO overtime_requests
     (id,employee_id,outlet_id,work_date,requested_start,requested_end,reason)
     VALUES ('archived-pending',?,?,'2020-02-03','17:00','19:00','Historical only')`).run(employeeId, home.id);
+  breakRow("2020-02-03", "09:10", "09:20");
   const batch = h.env.DB.batch;
   h.env.DB.batch = async (statements) => {
     if (statements.some(({ sql }) => sql.startsWith("INSERT INTO payroll_slips"))) {
       h.db.prepare("UPDATE overtime_requests SET updated_at='2099-01-01' WHERE id='archived-pending'").run();
+      h.db.prepare("UPDATE employee_breaks SET ended_at='2020-02-03T10:00:00Z' WHERE employee_id=? AND work_date='2020-02-03'").run(employeeId);
     }
     return batch(statements);
   };

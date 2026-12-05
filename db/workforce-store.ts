@@ -65,18 +65,6 @@ export type WorkforceBalance = {
   note: string;
 };
 
-export type ApproverDelegation = {
-  id: string;
-  principalAdminId: string;
-  delegateAdminId: string;
-  outletId: string;
-  validFrom: string;
-  validTo: string;
-  reason: string;
-  createdByAdminId: string;
-  createdAt: string;
-};
-
 type RequestRow = {
   id: string;
   employee_id: string;
@@ -113,18 +101,6 @@ type EntitlementRow = {
   valid_from: string;
   expires_on: string;
   note: string;
-};
-
-type DelegationRow = {
-  id: string;
-  principal_admin_id: string;
-  delegate_admin_id: string;
-  outlet_id: string;
-  valid_from: string;
-  valid_to: string;
-  reason: string;
-  created_by_admin_id: string;
-  created_at: string;
 };
 
 const REQUEST_SELECT = `
@@ -340,21 +316,6 @@ async function initializeWorkforceSchema() {
           WHERE id = NEW.entitlement_id AND remaining_days >= NEW.days
         ) THEN RAISE(ABORT, 'WORKFORCE_INSUFFICIENT_BALANCE') END;
       END`),
-    db.prepare(`CREATE TABLE IF NOT EXISTS workforce_approver_delegations (
-      id TEXT PRIMARY KEY NOT NULL,
-      principal_admin_id TEXT NOT NULL REFERENCES admins(id),
-      delegate_admin_id TEXT NOT NULL REFERENCES admins(id),
-      outlet_id TEXT NOT NULL REFERENCES outlets(id),
-      valid_from TEXT NOT NULL,
-      valid_to TEXT NOT NULL,
-      reason TEXT NOT NULL,
-      created_by_admin_id TEXT NOT NULL REFERENCES admins(id),
-      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-      CHECK (principal_admin_id <> delegate_admin_id),
-      CHECK (valid_from <= valid_to)
-    )`),
-    db.prepare("CREATE INDEX IF NOT EXISTS workforce_delegations_delegate_dates_idx ON workforce_approver_delegations(delegate_admin_id,valid_from,valid_to)"),
-    db.prepare("CREATE UNIQUE INDEX IF NOT EXISTS workforce_delegations_unique_idx ON workforce_approver_delegations(principal_admin_id,delegate_admin_id,outlet_id,valid_from,valid_to)"),
     db.prepare(`CREATE TABLE IF NOT EXISTS workforce_decision_claims (
       request_id TEXT PRIMARY KEY NOT NULL REFERENCES workforce_requests(id),
       actor_admin_id TEXT NOT NULL REFERENCES admins(id),
@@ -442,24 +403,12 @@ export async function getEmployeeAbsence(employeeId: string, workDate: string): 
   } : null;
 }
 
-export async function getDelegatedOutletIds(adminId: string, date: string): Promise<string[]> {
-  validDate(date, "date");
-  await ensureWorkforceSchema();
-  const db = await getD1();
-  const { results = [] } = await db.prepare(`
-    SELECT DISTINCT outlet_id FROM workforce_approver_delegations
-    WHERE delegate_admin_id = ? AND valid_from <= ? AND valid_to >= ?
-  `).bind(adminId, date, date).all<{ outlet_id: string }>();
-  return results.map((row) => row.outlet_id);
-}
-
-export async function adminCanManageWorkforceOutlet(admin: AdminPrincipal, outletId: string, date: string) {
+export async function adminCanManageWorkforceOutlet(admin: AdminPrincipal, outletId: string) {
   if (admin.role === "Super Admin" || admin.role === "HR Admin") return true;
   if (admin.outletScope === outletId) return true;
   const db = await getD1();
   const outlet = await db.prepare("SELECT name FROM outlets WHERE id=?").bind(outletId).first<{ name:string }>();
-  if (outlet?.name === admin.outletScope) return true;
-  return (await getDelegatedOutletIds(admin.id, date)).includes(outletId);
+  return outlet?.name === admin.outletScope;
 }
 
 export async function listWorkforceRequests(input: {
@@ -572,7 +521,7 @@ export async function attendanceSnapshot(employeeId: string, workDate: string) {
   return normalizedSnapshot(records.filter((record) => record.workDate === workDate));
 }
 
-export async function datedRequestOutlet(employeeId: string, employeeOutletId: string, workDates: string[]) {
+async function datedRequestOutlet(employeeId: string, employeeOutletId: string, workDates: string[]) {
   const outlets = new Set<string>();
   for (const workDate of workDates) {
     const roster = await getRosterAssignment(employeeId, workDate);
@@ -683,33 +632,26 @@ export async function prepareCorrectionRecords(
 
 export async function createWorkforceRequest(input: {
   correctionRecords?: ApiAttendanceRecord[];
-  createdByAdminId?: string;
-  createdByType: "employee" | "admin";
   employeeId: string;
   endDate: string;
-  kind: RequestKind;
-  paid: boolean;
   reason: string;
   startDate: string;
-}) {
+} & ({ actorAdmin?: undefined; kind: RequestKind } | { actorAdmin: AdminPrincipal; kind: "correction" })) {
   const workDates = workforceDateKeys(input.startDate, input.endDate);
   if (input.reason.trim().length < 8 || input.reason.trim().length > 1000) {
     throw new ApiProblem(422, "INVALID_REASON", "Alasan wajib 8–1000 karakter.");
   }
-  if ((input.createdByType === "admin") !== Boolean(input.createdByAdminId)) {
-    throw new ApiProblem(422, "INVALID_CREATOR", "Identitas pembuat permohonan tidak konsisten.");
-  }
   const employee = await findEmployeeById(input.employeeId);
   if (!employee) throw new ApiProblem(404, "EMPLOYEE_NOT_FOUND", "Karyawan tidak ditemukan.");
   if (employee.status === "Nonaktif") throw new ApiProblem(409, "EMPLOYEE_INACTIVE", "Karyawan tidak aktif.");
-  const paid = input.createdByType === "admin" && input.kind !== "correction"
-    ? input.paid
-    : false;
   const outletId = await datedRequestOutlet(input.employeeId, employee.outletId, workDates);
+  if (input.actorAdmin && !(await adminCanManageWorkforceOutlet(input.actorAdmin, outletId))) {
+    throw new ApiProblem(403, "OUTLET_FORBIDDEN", "Karyawan berada di luar cakupan admin.");
+  }
   let correctionRecordsJson: string | null = null;
   let correctionSnapshotJson: string | null = null;
   if (input.kind === "correction") {
-    if (workDates.length !== 1 || paid || !input.correctionRecords?.length) {
+    if (workDates.length !== 1 || !input.correctionRecords?.length) {
       throw new ApiProblem(422, "INVALID_CORRECTION", "Koreksi hanya untuk satu tanggal dan wajib berisi record pengganti.");
     }
     const authoritativeRecords = await prepareCorrectionRecords(
@@ -734,13 +676,13 @@ export async function createWorkforceRequest(input: {
   const id = crypto.randomUUID();
   await db.prepare(`
     INSERT INTO workforce_requests (
-      id,employee_id,outlet_id,kind,start_date,end_date,reason,paid,
+      id,employee_id,outlet_id,kind,start_date,end_date,reason,
       correction_records_json,correction_snapshot_json,created_by_type,created_by_admin_id
-    ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
+    ) VALUES (?,?,?,?,?,?,?,?,?,?,?)
   `).bind(
     id, input.employeeId, outletId, input.kind, input.startDate, input.endDate,
-    input.reason.trim(), paid ? 1 : 0, correctionRecordsJson, correctionSnapshotJson,
-    input.createdByType, input.createdByAdminId ?? null,
+    input.reason.trim(), correctionRecordsJson, correctionSnapshotJson,
+    input.actorAdmin ? "admin" : "employee", input.actorAdmin?.id ?? null,
   ).run();
   return (await getWorkforceRequest(id))!;
 }
@@ -861,10 +803,10 @@ export async function decideWorkforceRequest(input: {
 }) {
   const request = await getWorkforceRequest(input.requestId);
   if (!request) throw new ApiProblem(404, "REQUEST_NOT_FOUND", "Permohonan tidak ditemukan.");
-  if (request.status !== "pending") throw new ApiProblem(409, "REQUEST_ALREADY_DECIDED", "Permohonan tidak lagi menunggu keputusan.");
-  if (!(await adminCanManageWorkforceOutlet(input.actor, request.outletId, new Date().toISOString().slice(0, 10)))) {
-    throw new ApiProblem(403, "OUTLET_FORBIDDEN", "Permohonan berada di luar cakupan admin atau delegasi aktif.");
+  if (!(await adminCanManageWorkforceOutlet(input.actor, request.outletId))) {
+    throw new ApiProblem(403, "OUTLET_FORBIDDEN", "Permohonan berada di luar cakupan admin.");
   }
+  if (request.status !== "pending") throw new ApiProblem(409, "REQUEST_ALREADY_DECIDED", "Permohonan tidak lagi menunggu keputusan.");
   if (request.createdByAdminId === input.actor.id) {
     throw new ApiProblem(409, "SELF_APPROVAL_FORBIDDEN", "Pembuat permohonan tidak boleh memutus permohonannya sendiri.");
   }
@@ -962,91 +904,20 @@ export async function cancelWorkforceRequest(input: {
 }) {
   const request = await getWorkforceRequest(input.requestId);
   if (!request) throw new ApiProblem(404, "REQUEST_NOT_FOUND", "Permohonan tidak ditemukan.");
-  if (request.status !== "pending") {
-    throw new ApiProblem(409, "CANCEL_NOT_ALLOWED", "Hanya permohonan yang masih menunggu yang dapat dibatalkan.");
-  }
   if (input.employeeId && request.employeeId !== input.employeeId) {
     throw new ApiProblem(403, "REQUEST_FORBIDDEN", "Permohonan bukan milik karyawan ini.");
   }
-  if (input.actorAdmin && !(await adminCanManageWorkforceOutlet(input.actorAdmin, request.outletId, new Date().toISOString().slice(0, 10)))) {
+  if (input.actorAdmin && !(await adminCanManageWorkforceOutlet(input.actorAdmin, request.outletId))) {
     throw new ApiProblem(403, "OUTLET_FORBIDDEN", "Permohonan berada di luar cakupan admin.");
+  }
+  if (request.status !== "pending") {
+    throw new ApiProblem(409, "CANCEL_NOT_ALLOWED", "Hanya permohonan yang masih menunggu yang dapat dibatalkan.");
   }
   const db = await getD1();
   const result = await db.prepare("UPDATE workforce_requests SET status='cancelled',updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='pending'")
     .bind(request.id).run();
   if (Number(result.meta?.changes ?? 0) !== 1) throw new ApiProblem(409, "REQUEST_ALREADY_DECIDED", "Status permohonan telah berubah.");
   return (await getWorkforceRequest(request.id))!;
-}
-
-export async function listApproverDelegations() {
-  await ensureWorkforceSchema();
-  const db = await getD1();
-  const { results = [] } = await db.prepare("SELECT * FROM workforce_approver_delegations ORDER BY valid_from DESC,created_at DESC")
-    .all<DelegationRow>();
-  return results.map((row): ApproverDelegation => ({
-    createdAt: row.created_at,
-    createdByAdminId: row.created_by_admin_id,
-    delegateAdminId: row.delegate_admin_id,
-    id: row.id,
-    outletId: row.outlet_id,
-    principalAdminId: row.principal_admin_id,
-    reason: row.reason,
-    validFrom: row.valid_from,
-    validTo: row.valid_to,
-  }));
-}
-
-export async function createApproverDelegation(input: {
-  actor: AdminPrincipal;
-  delegateAdminId: string;
-  outletId: string;
-  principalAdminId: string;
-  reason: string;
-  validFrom: string;
-  validTo: string;
-}) {
-  workforceDateKeys(input.validFrom,input.validTo,3660);
-  if (input.delegateAdminId === input.principalAdminId) {
-    throw new ApiProblem(422,"INVALID_DELEGATION","Pemberi dan penerima delegasi harus berbeda.");
-  }
-  if (input.reason.trim().length < 8 || input.reason.trim().length > 500) {
-    throw new ApiProblem(422,"INVALID_REASON","Alasan delegasi wajib 8–500 karakter.");
-  }
-  await ensureWorkforceSchema();
-  const db = await getD1();
-  const principal = await db.prepare(`SELECT a.id,a.role,a.outlet_scope,a.status,o.name AS outlet_name
-      FROM admins a LEFT JOIN outlets o ON o.id=? WHERE a.id=?`)
-    .bind(input.outletId,input.principalAdminId)
-    .first<{ id:string; role:string; outlet_scope:string; outlet_name:string|null; status:string }>();
-  const delegate = await db.prepare("SELECT id,status FROM admins WHERE id=?")
-    .bind(input.delegateAdminId).first<{ id:string; status:string }>();
-  if (!principal || !delegate || principal.status !== "Aktif" || delegate.status !== "Aktif") {
-    throw new ApiProblem(404,"ADMIN_NOT_FOUND","Admin aktif pemberi/penerima delegasi tidak ditemukan.");
-  }
-  if (principal.role !== "Outlet Manager" || (principal.outlet_scope !== input.outletId && principal.outlet_scope !== principal.outlet_name)) {
-    throw new ApiProblem(422,"INVALID_PRINCIPAL_SCOPE","Pemberi delegasi harus Outlet Manager untuk outlet tersebut.");
-  }
-  if (input.actor.role !== "Super Admin" && input.actor.role !== "HR Admin" && input.actor.id !== input.principalAdminId) {
-    throw new ApiProblem(403,"FORBIDDEN","Admin tidak boleh membuat delegasi untuk principal tersebut.");
-  }
-  const id = crypto.randomUUID();
-  await db.prepare(`INSERT INTO workforce_approver_delegations
-    (id,principal_admin_id,delegate_admin_id,outlet_id,valid_from,valid_to,reason,created_by_admin_id)
-    VALUES (?,?,?,?,?,?,?,?)`)
-    .bind(id,input.principalAdminId,input.delegateAdminId,input.outletId,input.validFrom,input.validTo,input.reason.trim(),input.actor.id).run();
-  return id;
-}
-
-export async function deleteApproverDelegation(id: string, actor: AdminPrincipal) {
-  await ensureWorkforceSchema();
-  const db = await getD1();
-  const delegation = await db.prepare("SELECT principal_admin_id FROM workforce_approver_delegations WHERE id=?")
-    .bind(id).first<{ principal_admin_id:string }>();
-  if (!delegation) throw new ApiProblem(404,"DELEGATION_NOT_FOUND","Delegasi tidak ditemukan.");
-  if (actor.role !== "Super Admin" && actor.role !== "HR Admin" && actor.id !== delegation.principal_admin_id) {
-    throw new ApiProblem(403,"FORBIDDEN","Admin tidak boleh menghapus delegasi ini.");
-  }
-  await db.prepare("DELETE FROM workforce_approver_delegations WHERE id=?").bind(id).run();
 }
 
 export async function getAttachmentReference(requestId: string) {

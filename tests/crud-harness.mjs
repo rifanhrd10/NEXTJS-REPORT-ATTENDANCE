@@ -17,6 +17,28 @@ export function seedLegacyStaffingRule({ db, outlets }) {
     .run("legacy-staffing-rule", outlets[0].id, "shift1", "*", 20);
 }
 
+export function seedArchivedApproverDelegation({ db, managers, outlets }, principalIndex, validFrom, validTo) {
+  const principal = managers[principalIndex];
+  const delegate = managers[1 - principalIndex];
+  db.exec(`CREATE TABLE IF NOT EXISTS workforce_approver_delegations (
+    id TEXT PRIMARY KEY NOT NULL,
+    principal_admin_id TEXT NOT NULL REFERENCES admins(id),
+    delegate_admin_id TEXT NOT NULL REFERENCES admins(id),
+    outlet_id TEXT NOT NULL REFERENCES outlets(id),
+    valid_from TEXT NOT NULL,
+    valid_to TEXT NOT NULL,
+    reason TEXT NOT NULL,
+    created_by_admin_id TEXT NOT NULL REFERENCES admins(id),
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  )`);
+  const id = "archived-approver-delegation";
+  db.prepare(`INSERT INTO workforce_approver_delegations
+    (id,principal_admin_id,delegate_admin_id,outlet_id,valid_from,valid_to,reason,created_by_admin_id)
+    VALUES (?,?,?,?,?,?,?,?)`)
+    .run(id, principal.id, delegate.id, outlets[principalIndex].id, validFrom, validTo, "Historical approval coverage", principal.id);
+  return id;
+}
+
 export async function createHarness() {
   const db = new DatabaseSync(":memory:");
   db.exec("PRAGMA foreign_keys = ON");

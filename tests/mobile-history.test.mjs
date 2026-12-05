@@ -29,9 +29,9 @@ test("employee history covers whole calendar months, shows only recorded days, a
     action: "assignment.create-many", employeeId: employee.id, outletId: home.id,
     reason: "Monthly history approval fixture", days: [{ workDate: "2026-11-22", slot: "shift1" }],
   } }, 201);
-  const { request } = await h.api("/api/operations/requests", { cookie: h.managerCookies[0], body: {
-    action: "create", employeeId: employee.id, kind: "permission", startDate: "2026-11-22", endDate: "2026-11-22",
-    reason: "Janji yang sudah dijadwalkan", paid: false,
+  const { request } = await h.api("/api/v1/mobile/requests", { headers, body: {
+    action: "create", kind: "permission", startDate: "2026-11-22", endDate: "2026-11-22",
+    reason: "Janji yang sudah dijadwalkan",
   } }, 201);
   await h.api("/api/operations/requests", { cookie: h.adminCookie, body: {
     action: "decide", requestId: request.id, decision: "approve", decisionNote: "Izin sudah diperiksa dan disetujui",

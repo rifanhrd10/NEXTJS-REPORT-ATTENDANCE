@@ -99,11 +99,9 @@ export async function POST(request: Request) {
     }
     const created = await createWorkforceRequest({
       correctionRecords,
-      createdByType: "employee",
       employeeId: principal.employee.id,
       endDate,
       kind,
-      paid: false,
       reason: stringField(payload, "reason", { min: 8, max: 1000 }),
       startDate,
     });

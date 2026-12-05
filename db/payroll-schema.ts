@@ -68,6 +68,7 @@ export const overtimeRequests = sqliteTable("overtime_requests", {
   index("overtime_requests_outlet_day_idx").on(table.outletId, table.workDate, table.status),
 ]);
 
+// Historical rows only; attendance and payroll no longer consume this table.
 export const employeeBreaks = sqliteTable("employee_breaks", {
   id: text("id").primaryKey(),
   employeeId: text("employee_id").notNull().references(() => employees.id),

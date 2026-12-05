@@ -18,8 +18,7 @@ type RequestItem = {
   chargedDays:number; createdAt:string;
 };
 type Balance = { id:string; kind:"leave"|"permission"|"sick"; grantedDays:number; remainingDays:number; validFrom:string; expiresOn:string; note:string };
-type Delegation = { id:string; principalAdminId:string; delegateAdminId:string; outletId:string; validFrom:string; validTo:string; reason:string };
-type Master = Pick<AdminMasterData, "employees" | "admins" | "outlets">;
+type Master = Pick<AdminMasterData, "employees" | "outlets">;
 type ApiError = { error?:string|{message?:string} };
 type CorrectionOption = { employeeId:string; outletId:string; workDate:string; shiftKey:ShiftKey; kind:"work"; start:string; end:string; timezone:string };
 const LABEL:Record<string,string> = { leave:"Cuti",permission:"Izin",sick:"Sakit",correction:"Koreksi absensi",pending:"Menunggu",approved:"Disetujui",rejected:"Ditolak",cancelled:"Dibatalkan" };
@@ -55,30 +54,26 @@ export function RequestsAdminPanel({ initialDate, payrollReview, onBackToPayroll
   initialDate: string; payrollReview?: PayrollApprovalScope; onBackToPayroll?: () => void;
 }) {
   const [requests,setRequests]=useState<RequestItem[]>([]);
-  const [master,setMaster]=useState<Master>({employees:[],admins:[],outlets:[]});
+  const [master,setMaster]=useState<Master>({employees:[],outlets:[]});
   const [error,setError]=useState("");
   const [rangeOffset,setRangeOffset]=useState(0);
   const [message,setMessage]=useState("");
   const [loading,setLoading]=useState(true);
   const [decisionNotes,setDecisionNotes]=useState<Record<string,string>>({});
   const [paid,setPaid]=useState<Record<string,boolean>>({});
-  const [delegations,setDelegations]=useState<Delegation[]>([]);
   const [adminBalances,setAdminBalances]=useState<Balance[]>([]);
   const grantingBalance = useRef(false);
   const [savingBalance, setSavingBalance] = useState(false);
   const balanceRequest = useRef(0);
   const [adminFiles,setAdminFiles]=useState<Record<string,File|null>>({});
-  const [workflow,setWorkflow]=useState<"approvals"|"balances"|"delegations">("approvals");
-  const [compose,setCompose]=useState<"leave"|"permission"|"sick"|"correction"|null>(null);
+  const [workflow,setWorkflow]=useState<"approvals"|"balances">("approvals");
+  const [composingCorrection,setComposingCorrection]=useState(false);
   const [reviewId, setReviewId] = useState<string | null>(null);
-  const [create,setCreate]=useState({employeeId:"",kind:"leave",startDate:initialDate,endDate:initialDate,reason:"",paid:false});
   const [correction,setCorrection]=useState({employeeId:"",outletId:"",shiftKey:"shift1" as ShiftKey,workDate:initialDate,checkIn:"",checkOut:"",reason:""});
   const [grant,setGrant]=useState({employeeId:"",kind:"leave",days:"",validFrom:initialDate,expiresOn:shiftDate(initialDate,365),note:""});
-  const [delegation,setDelegation]=useState({principalAdminId:"",delegateAdminId:"",outletId:"",validFrom:initialDate,validTo:shiftDate(initialDate,30),reason:"Pengganti penyetuju sementara"});
 
   const activeEmployees = master.employees.filter(({status}) => status === "Aktif");
   const activeOutlets = master.outlets.filter(({status}) => status === "Aktif");
-  const activeAdmins = master.admins.filter(({status}) => status === "Aktif");
   const grantEmployeeId = activeEmployees.some(({id}) => id === grant.employeeId) ? grant.employeeId : "";
   const from = payrollReview?.dateFrom ?? inDays(-90 + rangeOffset);
   const to = payrollReview?.dateTo ?? inDays(275 + rangeOffset);
@@ -87,11 +82,9 @@ export function RequestsAdminPanel({ initialDate, payrollReview, onBackToPayroll
   const load=useCallback(()=>Promise.all([
     loadRequests(requestQuery, payrollReview?.requestIds),
     jsonRequest("/api/master"),
-    jsonRequest("/api/operations/requests/delegations"),
-  ]).then(([requestItems,masterData,delegationData])=>{
+  ]).then(([requestItems,masterData])=>{
     setRequests(requestItems);
-    setMaster({employees:(masterData.employees as Master["employees"])??[],admins:(masterData.admins as Master["admins"])??[],outlets:(masterData.outlets as Master["outlets"])??[]});
-    setDelegations((delegationData.delegations as Delegation[])??[]);
+    setMaster({employees:(masterData.employees as Master["employees"])??[],outlets:(masterData.outlets as Master["outlets"])??[]});
     setError("");
   }).catch((value)=>setError(value instanceof Error?value.message:"Gagal memuat permohonan.")).finally(()=>setLoading(false)),[requestQuery, payrollReview]);
   useEffect(()=>{ void load(); },[load]);
@@ -100,10 +93,6 @@ export function RequestsAdminPanel({ initialDate, payrollReview, onBackToPayroll
     setError(""); setMessage("");
     try { await jsonRequest("/api/operations/requests",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)}); setMessage(success); await load(); return true; }
     catch(value) { setError(value instanceof Error?value.message:"Perubahan gagal."); return false; }
-  }
-  async function createRequest(event:FormEvent) {
-    event.preventDefault();
-    if(await mutate({action:"create",...create},`${LABEL[create.kind]} berhasil diajukan.`)) setCompose(null);
   }
   async function createCorrection(event:FormEvent) {
     event.preventDefault();
@@ -115,10 +104,18 @@ export function RequestsAdminPanel({ initialDate, payrollReview, onBackToPayroll
     if(correction.checkIn) records.push({outletId:outlet.id,shiftKey:correction.shiftKey,type:"Masuk",time:new Date(zonedInstant(correction.workDate,correction.checkIn,timezone)).toISOString()});
     if(correction.checkOut){const date=shift.end<=shift.start?shiftDate(correction.workDate,1):correction.workDate;records.push({outletId:outlet.id,shiftKey:correction.shiftKey,type:"Pulang",time:new Date(zonedInstant(date,correction.checkOut,timezone)).toISOString()});}
     if(!records.length){setError("Isi jam masuk atau jam pulang koreksi.");return;}
-    if(await mutate({action:"create",employeeId:correction.employeeId,kind:"correction",startDate:correction.workDate,endDate:correction.workDate,reason:correction.reason,paid:false,records},"Koreksi absensi berhasil diajukan.")) setCompose(null);
+    if(await mutate({action:"create",employeeId:correction.employeeId,kind:"correction",startDate:correction.workDate,endDate:correction.workDate,reason:correction.reason,records},"Koreksi absensi berhasil diajukan.")) setComposingCorrection(false);
   }
   async function decide(item:RequestItem,decision:"approve"|"reject") {
-    await mutate({action:"decide",requestId:item.id,decision,decisionNote:decisionNotes[item.id]??"Ditinjau dan diputuskan admin",paid:paid[item.id]??item.paid});
+    const note = decisionNotes[item.id];
+    if (item.kind !== "correction" && decision === "reject" && (note?.trim().length ?? 0) < 4) {
+      setError("Isi catatan penolakan minimal 4 karakter.");
+      return;
+    }
+    const decisionNote = item.kind !== "correction" && decision === "approve"
+      ? note?.trim() || "Disetujui tanpa catatan."
+      : note ?? "Keputusan dicatat.";
+    await mutate({action:"decide",requestId:item.id,decision,decisionNote,paid:paid[item.id]??item.paid});
   }
   async function grantBalance(event:FormEvent) {
     event.preventDefault();
@@ -129,11 +126,6 @@ export function RequestsAdminPanel({ initialDate, payrollReview, onBackToPayroll
     try { await jsonRequest("/api/operations/requests/balances",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({...grant,days:Number(grant.days)})}); await loadAdminBalances(grant.employeeId); setMessage("Saldo bertanggal ditambahkan."); }
     catch(value) { setError(value instanceof Error?value.message:"Gagal menambah saldo."); }
     finally { grantingBalance.current = false; setSavingBalance(false); }
-  }
-  async function addDelegation(event:FormEvent) {
-    event.preventDefault(); setError(""); setMessage("");
-    try { await jsonRequest("/api/operations/requests/delegations",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"create",...delegation})}); await load(); setMessage("Pengganti penyetuju ditambahkan."); }
-    catch(value) { setError(value instanceof Error?value.message:"Gagal menambah pengganti."); }
   }
   async function loadAdminBalances(employeeId:string) {
     const request = ++balanceRequest.current;
@@ -147,10 +139,6 @@ export function RequestsAdminPanel({ initialDate, payrollReview, onBackToPayroll
       if (request === balanceRequest.current) setError(value instanceof Error ? value.message : "Gagal memuat saldo.");
     }
   }
-  async function deleteDelegation(delegationId:string) {
-    setError(""); setMessage("");
-    try{await jsonRequest("/api/operations/requests/delegations",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"delete",delegationId})});await load();setMessage("Pengganti penyetuju dihapus.");}catch(value){setError(value instanceof Error?value.message:"Gagal menghapus pengganti.");}
-  }
   async function uploadAdminAttachment(requestIdValue:string) {
     const file=adminFiles[requestIdValue];if(!file)return;
     setError(""); setMessage("");
@@ -160,10 +148,9 @@ export function RequestsAdminPanel({ initialDate, payrollReview, onBackToPayroll
     setError(""); setMessage("");
     try{const response=await fetch(`/api/operations/requests/${requestIdValue}/attachment`,{method:"DELETE",credentials:"include"});if(!response.ok){const data=await response.json() as ApiError;throw new Error(typeof data.error==="string"?data.error:data.error?.message??"Hapus lampiran gagal.");}await load();setMessage("Lampiran dihapus.");}catch(value){setError(value instanceof Error?value.message:"Hapus lampiran gagal.");}
   }
-  function openRequest(kind:"leave"|"permission"|"sick"|"correction") {
-    setError(""); setMessage(""); setCompose(kind);
-    if(kind==="correction") setCorrection({employeeId:"",outletId:"",shiftKey:"shift1",workDate:initialDate,checkIn:"",checkOut:"",reason:""});
-    else setCreate({employeeId:"",kind,startDate:initialDate,endDate:initialDate,reason:"",paid:false});
+  function openCorrection() {
+    setError(""); setMessage(""); setComposingCorrection(true);
+    setCorrection({employeeId:"",outletId:"",shiftKey:"shift1",workDate:initialDate,checkIn:"",checkOut:"",reason:""});
   }
   const pending=requests.filter(item=>item.status==="pending");
   const pendingWithAttachment=pending.filter(item=>item.hasAttachment);
@@ -172,7 +159,6 @@ export function RequestsAdminPanel({ initialDate, payrollReview, onBackToPayroll
       <div className="workflow-switch" role="group" aria-label="Bagian pengelolaan permohonan">
         <button type="button" aria-pressed={workflow==="approvals"} onClick={()=>setWorkflow("approvals")}>Persetujuan</button>
         <button type="button" aria-pressed={workflow==="balances"} onClick={()=>setWorkflow("balances")}>Saldo</button>
-        <button type="button" aria-pressed={workflow==="delegations"} onClick={()=>setWorkflow("delegations")}>Pengganti penyetuju</button>
       </div>
       {onBackToPayroll && <button type="button" className="secondary-button" onClick={onBackToPayroll}>Kembali ke penggajian</button>}
     </div>
@@ -195,19 +181,15 @@ export function RequestsAdminPanel({ initialDate, payrollReview, onBackToPayroll
       </>}
 
     {workflow==="approvals"?<>
-      {!compose?<div className="requests-panel__actions requests-panel__create-actions" role="group" aria-label="Pengajuan untuk karyawan"><span>Ajukan untuk karyawan</span>{(["leave","permission","sick"] as const).map(kind=><button className="secondary-button" type="button" key={kind} onClick={()=>openRequest(kind)}>Ajukan {LABEL[kind].toLowerCase()}</button>)}<button className="secondary-button" type="button" onClick={()=>openRequest("correction")}>Koreksi absensi</button></div>:null}
-      {compose?<section className="requests-panel__card"><h3>{compose==="correction"?"Ajukan koreksi absensi":`Ajukan ${LABEL[compose].toLowerCase()}`}</h3>
-        {compose==="correction"?<form className="requests-panel__form" onSubmit={createCorrection}>
+      {!composingCorrection ? <div className="requests-panel__actions"><button className="secondary-button" type="button" onClick={openCorrection}>Koreksi absensi</button></div> : <section className="requests-panel__card">
+        <h3>Ajukan koreksi absensi</h3>
+        <form className="requests-panel__form" onSubmit={createCorrection}>
           <label>Karyawan<select autoFocus required value={activeEmployees.some(({id}) => id === correction.employeeId) ? correction.employeeId : ""} onChange={e=>setCorrection({...correction,employeeId:e.target.value})}><option value="">Pilih karyawan</option>{activeEmployees.map(x=><option key={x.id} value={x.id}>{x.name}</option>)}</select></label>
           <label>Outlet<select required value={activeOutlets.some(({id}) => id === correction.outletId) ? correction.outletId : ""} onChange={e=>setCorrection({...correction,outletId:e.target.value})}><option value="">Pilih outlet kerja</option>{activeOutlets.map(x=><option key={x.id} value={x.id}>{x.name}</option>)}</select></label>
           <label>Shift<select value={correction.shiftKey} onChange={e=>setCorrection({...correction,shiftKey:e.target.value as ShiftKey})}>{shiftKeys.map(key=><option key={key} value={key}>{shiftLabels[key]}</option>)}</select></label>
-          <label>Tanggal kerja<input type="date" required value={correction.workDate} onChange={e=>setCorrection({...correction,workDate:e.target.value})}/></label><label>Jam masuk<input type="time" value={correction.checkIn} onChange={e=>setCorrection({...correction,checkIn:e.target.value})}/></label><label>Jam pulang<input type="time" value={correction.checkOut} onChange={e=>setCorrection({...correction,checkOut:e.target.value})}/></label><label>Alasan<textarea required minLength={8} value={correction.reason} onChange={e=>setCorrection({...correction,reason:e.target.value})}/></label><div className="requests-panel__actions"><button className="primary-button" type="submit">Ajukan koreksi</button><button className="ghost-button" onClick={()=>setCompose(null)} type="button">Batal</button></div>
-        </form>:<form className="requests-panel__form" onSubmit={createRequest}>
-          <label>Karyawan<select autoFocus required value={activeEmployees.some(({id}) => id === create.employeeId) ? create.employeeId : ""} onChange={e=>setCreate({...create,employeeId:e.target.value})}><option value="">Pilih karyawan</option>{activeEmployees.map(x=><option key={x.id} value={x.id}>{x.name}</option>)}</select></label>
-          <label>Tanggal awal<input type="date" required value={create.startDate} onChange={e=>setCreate({...create,startDate:e.target.value})}/></label><label>Tanggal akhir<input type="date" required value={create.endDate} onChange={e=>setCreate({...create,endDate:e.target.value})}/></label>
-          <label>Alasan<textarea required minLength={8} value={create.reason} onChange={e=>setCreate({...create,reason:e.target.value})}/></label><label><input type="checkbox" checked={create.paid} onChange={e=>setCreate({...create,paid:e.target.checked})}/> Ajukan sebagai berbayar</label><div className="requests-panel__actions"><button className="primary-button" type="submit">Ajukan {LABEL[compose].toLowerCase()}</button><button className="ghost-button" onClick={()=>setCompose(null)} type="button">Batal</button></div>
-        </form>}
-      </section>:null}
+          <label>Tanggal kerja<input type="date" required value={correction.workDate} onChange={e=>setCorrection({...correction,workDate:e.target.value})}/></label><label>Jam masuk<input type="time" value={correction.checkIn} onChange={e=>setCorrection({...correction,checkIn:e.target.value})}/></label><label>Jam pulang<input type="time" value={correction.checkOut} onChange={e=>setCorrection({...correction,checkOut:e.target.value})}/></label><label>Alasan<textarea required minLength={8} value={correction.reason} onChange={e=>setCorrection({...correction,reason:e.target.value})}/></label><div className="requests-panel__actions"><button className="primary-button" type="submit">Ajukan koreksi</button><button className="ghost-button" onClick={()=>setComposingCorrection(false)} type="button">Batal</button></div>
+        </form>
+      </section>}
       <section className="requests-panel__card">
         <h3>Menunggu keputusan</h3>
         {loading ? <p role="status">Memuat…</p> : pending.length === 0 ? <p className="empty-state">Tidak ada permohonan yang perlu diputuskan.</p> :
@@ -251,12 +233,6 @@ export function RequestsAdminPanel({ initialDate, payrollReview, onBackToPayroll
       <label>Karyawan<select required value={grantEmployeeId} onChange={e=>void loadAdminBalances(e.target.value)}><option value="">Pilih karyawan</option>{activeEmployees.map(x=><option key={x.id} value={x.id}>{x.name}</option>)}</select></label>
       <label>Jenis<select value={grant.kind} onChange={e=>setGrant({...grant,kind:e.target.value})}><option value="leave">Cuti</option><option value="permission">Izin</option><option value="sick">Sakit</option></select></label><label>Hari<input type="number" min="1" required value={grant.days} onChange={e=>setGrant({...grant,days:e.target.value})}/></label><label>Berlaku mulai<input type="date" required value={grant.validFrom} onChange={e=>setGrant({...grant,validFrom:e.target.value})}/></label><label>Kedaluwarsa<input type="date" required value={grant.expiresOn} onChange={e=>setGrant({...grant,expiresOn:e.target.value})}/></label><label>Catatan<input required minLength={4} value={grant.note} onChange={e=>setGrant({...grant,note:e.target.value})}/></label>{grantEmployeeId && adminBalances.length?<div className="requests-panel__balance">{adminBalances.map(item=><div key={item.id}><strong>{LABEL[item.kind]} {item.remainingDays}/{item.grantedDays}</strong><small>{item.validFrom} – {item.expiresOn}</small></div>)}</div>:null}<button className="primary-button" type="submit">Tambah saldo</button>
     </fieldset></form></section>:null}
-    {workflow==="delegations"?<div className="requests-panel__grid"><section className="requests-panel__card"><h3>Pengganti penyetuju</h3><form className="requests-panel__form" onSubmit={addDelegation}>
-      <label>Admin utama<select required value={activeAdmins.some(({id}) => id === delegation.principalAdminId) ? delegation.principalAdminId : ""} onChange={e=>setDelegation({...delegation,principalAdminId:e.target.value})}><option value="">Pilih admin</option>{activeAdmins.map(x=><option key={x.id} value={x.id}>{x.name}</option>)}</select></label>
-      <label>Admin pengganti<select required value={activeAdmins.some(({id}) => id === delegation.delegateAdminId) ? delegation.delegateAdminId : ""} onChange={e=>setDelegation({...delegation,delegateAdminId:e.target.value})}><option value="">Pilih admin</option>{activeAdmins.map(x=><option key={x.id} value={x.id}>{x.name}</option>)}</select></label>
-      <label>Outlet<select required value={activeOutlets.some(({id}) => id === delegation.outletId) ? delegation.outletId : ""} onChange={e=>setDelegation({...delegation,outletId:e.target.value})}><option value="">Pilih outlet</option>{activeOutlets.map(x=><option key={x.id} value={x.id}>{x.name}</option>)}</select></label>
-      <label>Mulai<input type="date" value={delegation.validFrom} onChange={e=>setDelegation({...delegation,validFrom:e.target.value})}/></label><label>Selesai<input type="date" value={delegation.validTo} onChange={e=>setDelegation({...delegation,validTo:e.target.value})}/></label><label>Alasan<input required minLength={8} value={delegation.reason} onChange={e=>setDelegation({...delegation,reason:e.target.value})}/></label><button className="primary-button" type="submit">Simpan pengganti</button>
-    </form></section><section className="requests-panel__card"><h3>Pengganti aktif dan terjadwal</h3>{delegations.length?<div className="requests-panel__list">{delegations.map(item=><article className="requests-panel__item" key={item.id}><p>{master.outlets.find(outlet=>outlet.id===item.outletId)?.name??item.outletId} · {formatDisplayDateRange(item.validFrom, item.validTo)}</p><p className="requests-panel__muted">{master.admins.find(admin=>admin.id===item.principalAdminId)?.name??item.principalAdminId} → {master.admins.find(admin=>admin.id===item.delegateAdminId)?.name??item.delegateAdminId} · {item.reason}</p><button className="ghost-button" onClick={()=>void deleteDelegation(item.id)} type="button">Hapus pengganti</button></article>)}</div>:<p className="empty-state">Belum ada pengganti penyetuju.</p>}</section></div>:null}
   </section>;
 }
 
@@ -310,6 +286,7 @@ export function RequestsEmployeePanel() {
     {error && <p className="requests-panel__error" role="alert">{error}</p>}
     <details className="employee-disclosure employee-disclosure--action">
       <summary><strong>Ajukan cuti, izin, atau sakit</strong><UiIcon name="chevron-down" size={16}/></summary>
+      <p className="requests-panel__muted">Permohonan langsung ditinjau oleh manajer outlet kerja, atau oleh HR/Super Admin bila diperlukan.</p>
       <form className="requests-panel__form" onSubmit={createRequest}>
         <label>Jenis<select value={form.kind} onChange={(event) => setForm({ ...form, kind: event.target.value })}>
           <option value="leave">Cuti</option><option value="permission">Izin</option><option value="sick">Sakit</option>

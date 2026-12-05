@@ -5,7 +5,7 @@ import type { FormEvent } from "react";
 import { UiIcon } from "../ui-icon";
 import { RosterBatchEditor } from "./roster-batch-editor";
 import { RosterDatePicker, type RosterShiftOptions } from "./roster-date-picker";
-import type { RosterDayUpdate, RosterPlanDay, RosterSlot, SavedRosterDay } from "./roster-plan";
+import { MAX_ROSTER_COPY_ROWS, rosterSlots, type RosterCopyDay, type RosterDayUpdate, type RosterPlanDay, type RosterSlot, type SavedRosterDay } from "./roster-plan";
 import { RosterWeek, rosterWeekStart, type WeekAssignment as Assignment, type WeekEmployee as Employee } from "./roster-week";
 import { fullShiftHours, shiftLabels, type ShiftKey } from "./shifts";
 import { formatDisplayDate, formatDisplayDateRange, shiftDate } from "./time";
@@ -66,6 +66,128 @@ function shiftOptions(outlet?: Outlet): RosterShiftOptions {
   };
 }
 
+function RosterCopyReview({ weekStart, weekEnd, outletId, employee, outlets, onSave, onCancel }: {
+  weekStart: string;
+  weekEnd: string;
+  outletId: string;
+  employee?: [string, string];
+  outlets: Outlet[];
+  onSave: (count: number) => void;
+  onCancel: () => void;
+}) {
+  const titleId = useId();
+  const heading = useRef<HTMLHeadingElement>(null);
+  const [chosenOutlet, setChosenOutlet] = useState(outletId || (!employee && outlets.length === 1 ? outlets[0].id : ""));
+  const [revision, setRevision] = useState(0);
+  const [loaded, setLoaded] = useState<{ key: string; days: RosterCopyDay[]; error?: string }>();
+  const [changes, setChanges] = useState<Record<string, RosterSlot | "">>({});
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState("");
+  const optionsByOutlet = useMemo(() => new Map(outlets.map((outlet) => [outlet.id, shiftOptions(outlet)])), [outlets]);
+  const params = new URLSearchParams({ copyWeek: weekStart });
+  if (chosenOutlet) params.set("outletId", chosenOutlet);
+  if (employee) params.set("employeeId", employee[0]);
+  const query = chosenOutlet || employee ? params.toString() : "";
+  const key = `${query}:${revision}`;
+  const result = loaded?.key === key ? loaded : undefined;
+
+  useEffect(() => {
+    heading.current?.focus({ preventScroll: true });
+    heading.current?.scrollIntoView({ block: "start" });
+  }, []);
+  useEffect(() => {
+    if (!query) return;
+    const abort = new AbortController();
+    fetch(`/api/operations/roster?${query}`, { credentials: "same-origin", signal: abort.signal })
+      .then(responseJson).then(({ days }: { days: RosterCopyDay[] }) => {
+        if (!abort.signal.aborted) setLoaded({ key, days });
+      }).catch((error: unknown) => {
+        if (!abort.signal.aborted) setLoaded({ key, days: [], error: error instanceof Error ? error.message : "Draf jadwal gagal dimuat." });
+      });
+    return () => abort.abort();
+  }, [query, key]);
+
+  const items = result?.days.map((day) => ({
+    day,
+    slot: changes[day.id] ?? day.slot,
+    options: optionsByOutlet.get(day.outletId) ?? shiftOptions(),
+  })) ?? [];
+  const selected = items.filter(({ day, slot }) => !day.blockedReason && slot !== "");
+  const invalidSlot = selected.some(({ day, slot, options }) => slot && (options[slot].disabled || (day.hasAbsence && slot !== "off")));
+  const canSave = selected.length > 0 && selected.length <= MAX_ROSTER_COPY_ROWS && !invalidSlot;
+
+  function reloadDraft() {
+    setChanges({});
+    setSaveError("");
+    setRevision((value) => value + 1);
+  }
+
+  async function save(event: FormEvent) {
+    event.preventDefault();
+    if (saving || !canSave) return;
+    setSaving(true);
+    setSaveError("");
+    try {
+      const { created } = await adminPost({
+        action: "assignment.copy-week", weekStart, outletId: chosenOutlet, employeeId: employee?.[0],
+        selection: selected.map(({ day: { id, version }, slot }) => ({ id, version, slot })),
+      });
+      onSave(created);
+    } catch (error) {
+      setSaveError(error instanceof Error ? error.message : "Salinan jadwal gagal disimpan.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return <form className="roster-card roster-copy-form" aria-labelledby={titleId} onSubmit={save}>
+    <h3 id={titleId} ref={heading} tabIndex={-1}>Salin jadwal minggu lalu</h3>
+    <p>Minggu sumber: {formatDisplayDateRange(shiftDate(weekStart, -7), shiftDate(weekStart, -1))} · Minggu tujuan: {formatDisplayDateRange(weekStart, weekEnd)}</p>
+    {employee && <p>Karyawan: {employee[1]}</p>}
+    {!outletId && !employee && outlets.length > 1 && <label>Outlet jadwal yang disalin
+      <select value={chosenOutlet} disabled={saving} onChange={(event) => {
+        setChosenOutlet(event.target.value);
+        reloadDraft();
+      }}>
+        <option value="">Pilih outlet</option>
+        {outlets.map((outlet) => <option key={outlet.id} value={outlet.id}>{outlet.name}</option>)}
+      </select>
+    </label>}
+    {!query && !outlets.length && <p>Tidak ada outlet aktif dalam cakupan.</p>}
+    {query && !result && <p role="status">Memuat draf jadwal…</p>}
+    {result && !result.error && (items.length ? <>
+      <p>Periksa shift atau libur untuk setiap tanggal tujuan. Pilih “Lewati tanggal” untuk tidak menyalinnya. Jadwal yang sudah ada tidak akan diganti.</p>
+      <ul className="roster-copy-list" aria-label="Draf jadwal tujuan">
+        {items.map(({ day, slot, options }) => <li key={day.id}>
+          <div>
+            <strong>{day.employeeName}</strong>
+            <span>{formatDisplayDate(day.workDate)} · {day.outletName}</span>
+            <span>Minggu lalu: {options[day.slot].label}</span>
+          </div>
+          {day.blockedReason ? <span>{day.blockedReason} · Dilewati</span> : <label>Shift atau libur
+            <select value={slot} disabled={saving} aria-label={`Shift atau libur: ${day.employeeName}, ${formatDisplayDate(day.workDate)}`}
+              onChange={(event) => setChanges((current) => ({ ...current, [day.id]: event.target.value as RosterSlot | "" }))}>
+              <option value="">Lewati tanggal</option>
+              {rosterSlots.map((key) => <option key={key} value={key} disabled={options[key].disabled || (day.hasAbsence && key !== "off")}>
+                {options[key].label}{options[key].hours && ` · ${options[key].hours}`}
+              </option>)}
+            </select>
+            {day.hasAbsence ? <span>Ketidakhadiran disetujui; pilih libur atau lewati tanggal.</span>
+              : slot && options[slot].disabled && <span>Shift tidak tersedia; pilih pengganti atau lewati tanggal.</span>}
+          </label>}
+        </li>)}
+      </ul>
+      <p role="status">{selected.length} jadwal dipilih{selected.length > MAX_ROSTER_COPY_ROWS && ` · Maksimal ${MAX_ROSTER_COPY_ROWS} jadwal per penyimpanan. Lewati beberapa tanggal atau gunakan filter karyawan.`}</p>
+    </> : <p className="empty-state">Tidak ada jadwal minggu lalu dalam cakupan ini.</p>)}
+    {(result?.error || saveError) && <p className="form-error" role="alert">{result?.error || saveError}</p>}
+    <div className="roster-actions">
+      <button className="primary-button" type="submit" disabled={saving || !canSave}>{saving ? "Menyimpan…" : "Simpan salinan"}</button>
+      {(result?.error || saveError) && <button className="secondary-button" type="button" disabled={saving} onClick={reloadDraft}>Muat ulang draf</button>}
+      <button className="ghost-button" type="button" disabled={saving} onClick={onCancel}>Batal</button>
+    </div>
+  </form>;
+}
+
 export function RosterAdminPanel({ today }: { today: string }) {
   const currentWeek = rosterWeekStart(today);
   const [weekStart, setWeekStart] = useState(currentWeek);
@@ -81,6 +203,7 @@ export function RosterAdminPanel({ today }: { today: string }) {
   const [refresh, setRefresh] = useState(0);
   const [loading,setLoading]=useState(true);const [error,setError]=useState("");const [saving,setSaving]=useState(false);
   const [section,setSection]=useState<AdminSection>("schedule");const [assignmentFormOpen,setAssignmentFormOpen]=useState(false);
+  const [copyOpen, setCopyOpen] = useState(false);
   const [assignmentForm,setAssignmentForm]=useState(emptyAssignment);
   const [createAnchor, setCreateAnchor] = useState(today);
   const [assignmentDays,setAssignmentDays]=useState<RosterPlanDay[]>([]);
@@ -189,6 +312,11 @@ export function RosterAdminPanel({ today }: { today: string }) {
     setAssignmentMessage(`Jadwal ${mode === "delete" ? "dihapus" : "diperbarui"} untuk ${updates.length} tanggal.`);
     setRefresh((version) => version + 1);
   }
+  function finishCopy(count: number) {
+    setCopyOpen(false);
+    setAssignmentMessage(`${count} jadwal disalin.`);
+    setRefresh((version) => version + 1);
+  }
   function openNewAssignment(employee?: Employee, date = today >= weekStart && today <= weekEnd ? today : weekStart) {
     setSection("schedule");
     resetAssignment();
@@ -237,20 +365,20 @@ export function RosterAdminPanel({ today }: { today: string }) {
         <label className="roster-outlet-picker">
           <UiIcon name="store" size={17} />
           <span>Outlet</span>
-          <select value={outletFilter} onChange={(event) => setOutletFilter(event.target.value)}>
+          <select value={outletFilter} disabled={copyOpen} onChange={(event) => setOutletFilter(event.target.value)}>
             <option value="">Semua outlet</option>
             {outlets.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
           </select>
         </label>
-        <button className="secondary-button roster-refresh-button" type="button" aria-label="Perbarui jadwal" title="Perbarui jadwal" disabled={loading} onClick={() => void load()}>
+        <button className="secondary-button roster-refresh-button" type="button" aria-label="Perbarui jadwal" title="Perbarui jadwal" disabled={loading || copyOpen} onClick={() => void load()}>
           <UiIcon name="refresh" size={17} />
         </button>
       </div>
     </header>
     <div className="roster-view-controls">
     <nav className="workflow-switch roster-tabs" aria-label="Bagian pengelolaan roster">
-      <button type="button" aria-pressed={section==="schedule"} onClick={()=>setSection("schedule")}>Jadwal</button>
-      <button type="button" aria-pressed={section==="history"} onClick={()=>setSection("history")}>Riwayat</button>
+      <button type="button" disabled={copyOpen} aria-pressed={section==="schedule"} onClick={()=>setSection("schedule")}>Jadwal</button>
+      <button type="button" disabled={copyOpen} aria-pressed={section==="history"} onClick={()=>setSection("history")}>Riwayat</button>
     </nav>
     <div className="roster-filter-bar">
       <div className="roster-mobile-filter-copy">
@@ -265,8 +393,8 @@ export function RosterAdminPanel({ today }: { today: string }) {
     {error && <p className="form-error" role="alert">{error}</p>}
     <div className="roster-filters roster-admin-filters" id={filterId} role="group" aria-label="Filter jadwal" data-expanded={showFilters}>
       {section === "schedule" && <>
-        <label>Minggu berisi tanggal<input type="date" value={weekStart} onChange={(event) => { if (event.target.value) setWeekStart(rosterWeekStart(event.target.value)); }} /></label>
-        <label>Karyawan<select value={employeeFilter} onChange={(event) => setEmployeeFilter(event.target.value)}><option value="">Semua karyawan</option>
+        <label>Minggu berisi tanggal<input type="date" disabled={copyOpen} value={weekStart} onChange={(event) => { if (event.target.value) setWeekStart(rosterWeekStart(event.target.value)); }} /></label>
+        <label>Karyawan<select value={employeeFilter} disabled={copyOpen} onChange={(event) => setEmployeeFilter(event.target.value)}><option value="">Semua karyawan</option>
           {employeeChoices.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
         </select></label>
       </>}
@@ -274,7 +402,7 @@ export function RosterAdminPanel({ today }: { today: string }) {
         <label>Dari<input type="date" value={historyFrom} onChange={(event)=>setHistoryFrom(event.target.value)}/></label>
         <label>Sampai<input type="date" value={historyTo} onChange={(event)=>setHistoryTo(event.target.value)}/></label>
       </>}
-      <label className="roster-filter-outlet">Outlet<select value={outletFilter} onChange={(event)=>setOutletFilter(event.target.value)}><option value="">Semua outlet dalam cakupan</option>{outlets.map((item)=><option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
+      <label className="roster-filter-outlet">Outlet<select value={outletFilter} disabled={copyOpen} onChange={(event)=>setOutletFilter(event.target.value)}><option value="">Semua outlet dalam cakupan</option>{outlets.map((item)=><option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
     </div>
     {batchAssignment && <div hidden={section !== "schedule"}>
       <RosterBatchEditor key={`${batchAssignment.target.id}-${batchAssignment.mode}`} today={today} target={batchAssignment.target} mode={batchAssignment.mode}
@@ -283,6 +411,8 @@ export function RosterAdminPanel({ today }: { today: string }) {
     </div>}
     {section==="schedule"?<>
       {assignmentMessage && <p className="roster-card roster-status-message" role="status">{assignmentMessage}</p>}
+      {copyOpen && <RosterCopyReview weekStart={weekStart} weekEnd={weekEnd} outletId={outletFilter} employee={selectedEmployee} outlets={outlets}
+        onSave={finishCopy} onCancel={() => setCopyOpen(false)} />}
       {assignmentFormOpen?<form ref={assignmentFormRef} className="roster-card form-grid roster-edit-form" onSubmit={saveAssignment}><h3 tabIndex={-1}>{editingAssignment?"Ubah jadwal":"Tambah jadwal"}</h3>
         <label>Karyawan<select required disabled={saving} value={assignmentForm.employeeId} onChange={(event)=>setAssignmentForm((current)=>({...current,employeeId:event.target.value}))}><option value="">Pilih karyawan</option>{employees.map((item)=><option key={item.id} value={item.id}>{item.name} · {item.position}</option>)}</select></label>
         <label>Outlet tugas<select required disabled={saving} value={assignmentForm.outletId} onChange={(event)=>setAssignmentForm((current)=>({...current,outletId:event.target.value}))}><option value="">Pilih outlet</option>{outlets.map((item)=><option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
@@ -308,19 +438,25 @@ export function RosterAdminPanel({ today }: { today: string }) {
             <h2 id="roster-week-title">Roster mingguan</h2>
             <p>{chosenOutletName === "Semua outlet" ? "Seluruh outlet dalam cakupan" : `Outlet ${chosenOutletName}`}</p>
           </div>
-          {!assignmentFormOpen && !batchAssignment && <button className="primary-button" type="button" onClick={() => openNewAssignment()}>
-            <UiIcon name="plus" size={17} /> Tambah jadwal
-          </button>}
+          {!assignmentFormOpen && !batchAssignment && !copyOpen && <div className="roster-actions">
+            <button className="secondary-button" type="button" disabled={loading || saving || !data} onClick={() => {
+              setAssignmentMessage("");
+              setCopyOpen(true);
+            }}>Salin jadwal minggu lalu</button>
+            <button className="primary-button" type="button" onClick={() => openNewAssignment()}>
+              <UiIcon name="plus" size={17} /> Tambah jadwal
+            </button>
+          </div>}
         </header>
         {data ? <RosterWeek key={`${weekStart}-${outletFilter}-${employeeFilter}`} start={weekStart} today={today} employees={employees} assignments={data.assignments}
           outletId={outletFilter} employeeId={employeeFilter} outletName={(id) => outletsById.get(id)?.name} shiftName={shiftName}
-          disabled={saving || Boolean(batchAssignment)} onAdd={openNewAssignment} onEdit={editAssignment} onDelete={deleteAssignment} onBatch={openBatchAssignment} />
+          disabled={saving || Boolean(batchAssignment) || copyOpen} onAdd={openNewAssignment} onEdit={editAssignment} onDelete={deleteAssignment} onBatch={openBatchAssignment} />
           : !error && <p role="status">Memuat jadwal…</p>}
         <footer className="roster-week-navigation" aria-label="Navigasi minggu jadwal">
-          <button className="secondary-button" type="button" aria-label="Minggu sebelumnya" onClick={() => setWeekStart(shiftDate(weekStart, -7))}><UiIcon name="arrow-left" size={16} /></button>
+          <button className="secondary-button" type="button" disabled={copyOpen} aria-label="Minggu sebelumnya" onClick={() => setWeekStart(shiftDate(weekStart, -7))}><UiIcon name="arrow-left" size={16} /></button>
           <strong aria-live="polite">{formatDisplayDateRange(weekStart, weekEnd)}</strong>
-          <button className="secondary-button" type="button" aria-label="Minggu berikutnya" onClick={() => setWeekStart(shiftDate(weekStart, 7))}><UiIcon name="arrow-right" size={16} /></button>
-          {weekStart !== currentWeek && <button className="ghost-button roster-week-reset" type="button" onClick={() => setWeekStart(currentWeek)}>Minggu ini</button>}
+          <button className="secondary-button" type="button" disabled={copyOpen} aria-label="Minggu berikutnya" onClick={() => setWeekStart(shiftDate(weekStart, 7))}><UiIcon name="arrow-right" size={16} /></button>
+          {weekStart !== currentWeek && <button className="ghost-button roster-week-reset" type="button" disabled={copyOpen} onClick={() => setWeekStart(currentWeek)}>Minggu ini</button>}
         </footer>
       </section>
     </>:null}

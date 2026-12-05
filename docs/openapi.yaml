@@ -202,7 +202,7 @@ paths:
         "422": { $ref: "#/components/responses/Error" }
   /api/v1/mobile/attendance/submit:
     post:
-      description: Rechecks the roster and location and stores the photo as private evidence. No biometric verification is performed. Approved absence, open break on checkout, and locked payroll conflicts return 409.
+      description: Rechecks the roster and location and stores the photo as private evidence. No biometric verification or break logging is required. Approved absence and locked payroll conflicts return 409.
       security:
         - mobileBearer: []
         - mobileCookie: []
@@ -235,11 +235,11 @@ paths:
         "422": { $ref: "#/components/responses/Error" }
   /api/operations/roster:
     get:
-      description: Dated assignments, history, and scoped options.
+      description: Dated assignments, history, scoped options, or a previous-week copy draft for the selected destination week.
       responses:
         "200": { description: Roster data }
     post:
-      description: Manual assignment create, update, or delete (including bulk actions); see roster-operations.md.
+      description: Manual assignment create, update, delete, or copy from the previous week (including bulk actions); see roster-operations.md.
       responses:
         "200": { description: Mutation saved }
         "409": { $ref: "#/components/responses/Error" }
@@ -251,7 +251,7 @@ paths:
       responses:
         "200": { description: Scoped workforce requests and pending count }
     post:
-      description: Create, decide, or cancel requests; no self approval. See workforce-requests.md.
+      description: Create attendance corrections or decide or cancel scoped requests. Leave, permission, and sick requests originate with employees; a manager or higher role makes one decision.
       responses:
         "201": { description: Request created }
         "200": { description: Decision or cancellation recorded }
@@ -263,14 +263,6 @@ paths:
     post:
       responses:
         "201": { description: Audited entitlement grant created }
-  /api/operations/requests/delegations:
-    get:
-      responses:
-        "200": { description: Authorized approver delegations }
-    post:
-      responses:
-        "201": { description: Dated outlet delegation created }
-        "200": { description: Delegation deleted }
   /api/operations/requests/{requestId}/attachment:
     parameters:
       - { name: requestId, in: path, required: true, schema: { type: string } }
@@ -335,14 +327,7 @@ paths:
     get:
       security: [{ mobileBearer: [] }, { mobileCookie: [] }]
       responses:
-        "200": { description: Own overtime, breaks, open break and locked slips }
-    post:
-      security: [{ mobileBearer: [] }, { mobileCookie: [] }]
-      description: start-break or end-break. Overtime is read-only and calculated automatically from attendance after the scheduled shift end.
-      responses:
-        "201": { description: Break created }
-        "200": { description: Break end recorded }
-        "409": { $ref: "#/components/responses/Error" }
+        "200": { description: Own automatic overtime and locked slips }
   /api/v1/mobile/payroll/slips/{slipId}/print:
     get:
       security: [{ mobileBearer: [] }, { mobileCookie: [] }]

@@ -1,8 +1,9 @@
 import { adminCanAccessOutlet, requireAdmin } from "../../_lib/admin-auth";
 import { apiJson, ApiProblem, handleApiError, readJsonBody, requestId, requireSameOrigin } from "../../_lib/http";
-import { isRosterSlot, MAX_ROSTER_PLAN_DAYS } from "../../../operations/roster-plan";
+import { isRosterSlot, MAX_ROSTER_COPY_ROWS, MAX_ROSTER_PLAN_DAYS } from "../../../operations/roster-plan";
 import { shiftKeys } from "../../../operations/shifts";
 import {
+  copyRosterWeek,
   createRosterAssignments,
   deleteRosterAssignment,
   deleteRosterAssignments,
@@ -10,6 +11,7 @@ import {
   listRosterHistory,
   listRosterOptions,
   listSavedRosterDays,
+  previewRosterWeekCopy,
   saveRosterAssignment,
   updateRosterAssignments,
 } from "../../../../db/roster-store";
@@ -31,6 +33,17 @@ function shift(value: unknown) {
   if (!key) throw new ApiProblem(422, "INVALID_FIELD", "shiftKey tidak valid.");
   return key;
 }
+function rosterDayUpdates(value: unknown, maxRows: number) {
+  if (!Array.isArray(value) || !value.length || value.length > maxRows) {
+    throw new ApiProblem(422, "INVALID_DATES", `Pilih 1–${maxRows} jadwal.`);
+  }
+  return value.map((item) => {
+    if (!item || typeof item !== "object" || !Number.isSafeInteger(item.version) || item.version < 1 || !isRosterSlot(item.slot)) {
+      throw new ApiProblem(422, "INVALID_DATES", "Setiap perubahan memerlukan jadwal, versi, dan pilihan shift atau libur.");
+    }
+    return { id: text(item, "id"), version: item.version, slot: item.slot };
+  });
+}
 function defaultRange() {
   const now = new Date();
   const from = now.toISOString().slice(0, 10);
@@ -42,8 +55,17 @@ export async function GET(request: Request) {
   const id = requestId(request);
   try {
     const admin = await requireAdmin(request);
-    const defaults = defaultRange();
     const url = new URL(request.url);
+    const copyWeek = url.searchParams.get("copyWeek");
+    if (copyWeek !== null) {
+      const days = await previewRosterWeekCopy(admin, {
+        weekStart: copyWeek,
+        outletId: url.searchParams.get("outletId")?.trim(),
+        employeeId: url.searchParams.get("employeeId")?.trim(),
+      });
+      return apiJson({ ok: true, days }, { requestId: id });
+    }
+    const defaults = defaultRange();
     const from = date(url.searchParams.get("from"), defaults.from);
     const to = date(url.searchParams.get("to"), defaults.to);
     const requestedOutlet = url.searchParams.get("outletId")?.trim() || undefined;
@@ -75,20 +97,21 @@ export async function POST(request: Request) {
     const admin = await requireAdmin(request, ["Super Admin", "HR Admin", "Outlet Manager"]);
     const body = await readJsonBody(request);
     const action = text(body, "action");
+    if (action === "assignment.copy-week") {
+      const created = await copyRosterWeek(admin, {
+        weekStart: text(body, "weekStart"),
+        outletId: text(body, "outletId", false),
+        employeeId: text(body, "employeeId", false),
+        selection: rosterDayUpdates(body.selection, MAX_ROSTER_COPY_ROWS),
+      });
+      return apiJson({ ok: true, created }, { status: 201, requestId: id });
+    }
     if (action === "assignment.save" || action === "assignment.create-many" || action === "assignment.update-many") {
       const reason = text(body, "reason", false) || (action === "assignment.create-many" || (action === "assignment.save" && !body.id)
         ? "Jadwal dibuat" : "Jadwal diubah");
       const target = { employeeId: text(body, "employeeId"), outletId: text(body, "outletId"), reason };
       if (action === "assignment.update-many") {
-        if (!Array.isArray(body.updates) || !body.updates.length || body.updates.length > MAX_ROSTER_PLAN_DAYS) {
-          throw new ApiProblem(422, "INVALID_DATES", `Pilih 1–${MAX_ROSTER_PLAN_DAYS} jadwal.`);
-        }
-        const updates = body.updates.map((item) => {
-          if (!item || typeof item !== "object" || !Number.isSafeInteger(item.version) || item.version < 1 || !isRosterSlot(item.slot)) {
-            throw new ApiProblem(422, "INVALID_DATES", "Setiap perubahan memerlukan jadwal, versi, dan pilihan shift atau libur.");
-          }
-          return { id: text(item, "id"), version: item.version, slot: item.slot };
-        });
+        const updates = rosterDayUpdates(body.updates, MAX_ROSTER_PLAN_DAYS);
         const updated = await updateRosterAssignments(admin, { ...target, updates });
         return apiJson({ ok: true, updated }, { requestId: id });
       }

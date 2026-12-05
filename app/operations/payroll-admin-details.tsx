@@ -52,19 +52,38 @@ export function PayrollTotal({ amount, partial, children }: { amount: number; pa
   </div>;
 }
 
-export function PreviewResults({ preview, busy, canEdit, onSettings, onOpenSlip, onLock, onRemoveUnassigned }: {
+export function PreviewResults({ preview, busy, canEdit, onSettings, onReviewRequests, onOpenSlip, onLock, onRemoveUnassigned }: {
   preview: PayrollPreview; busy: boolean; canEdit: boolean; onSettings: () => void;
+  onReviewRequests: (requests: NonNullable<PayrollPreview["pendingRequests"]>) => void;
   onOpenSlip: OpenSlip; onLock: () => void; onRemoveUnassigned: (id: string) => void;
 }) {
-  const { period, missingRateEmployees, inactiveMonthlyEmployees, unassignedAdditions, slips } = preview;
+  const { period, missingRateEmployees, inactiveMonthlyEmployees, unassignedAdditions, slips, pendingRequests, attendanceReview } = preview;
   const mealAllowanceAmount = slips.reduce((total, slip) => total + (slip.snapshot.totals.mealAllowanceAmount ?? 0), 0);
-  const hasBlockers = missingRateEmployees.length > 0 || inactiveMonthlyEmployees.length > 0;
-  return <section className="payroll-card payroll-preview" aria-label="Hasil hitung gaji">
+  const rateIssues = missingRateEmployees.length > 0 || inactiveMonthlyEmployees.length > 0;
+  const attendanceIssues = attendanceReview.periodOpen || attendanceReview.openShiftDate !== null || attendanceReview.unpaired.length > 0;
+  const hasBlockers = rateIssues || attendanceIssues || pendingRequests !== null || unassignedAdditions.length > 0;
+  return <section className="payroll-card payroll-preview" aria-label="Tinjau hasil hitung gaji">
     <header className="payroll-heading">
-      <div><h4>Hasil hitung gaji</h4><p>{period.outletName} · {formatDisplayDateRange(period.dateFrom, period.dateTo)}</p></div>
+      <div><h4>Tinjau hasil hitung gaji</h4><p>{period.outletName} · {formatDisplayDateRange(period.dateFrom, period.dateTo)}</p></div>
       {mealAllowanceAmount > 0 && <div><small>Total uang makan</small><div><strong>{formatMoney(mealAllowanceAmount)}</strong></div></div>}
     </header>
-    {hasBlockers && <div className="form-error payroll-issue">
+    {pendingRequests && <div className="payroll-warning payroll-issue">
+      <strong>{pendingRequests.pendingWorkforce} pengajuan perlu diputuskan sebelum payroll dikunci.</strong>
+      <button type="button" className="secondary-button" disabled={busy} onClick={() => onReviewRequests(pendingRequests)}>Tinjau pengajuan</button>
+    </div>}
+    {attendanceIssues && <div className="payroll-warning payroll-issue">
+      {attendanceReview.periodOpen
+        ? <p>Periode belum berakhir. Hitung ulang setelah {formatDisplayDate(period.dateTo)} sebelum mengunci.</p>
+        : attendanceReview.openShiftDate && <p>Shift {formatDisplayDate(attendanceReview.openShiftDate)} belum berakhir. Hitung ulang setelah shift selesai.</p>}
+      {attendanceReview.unpaired.length > 0 && <div>
+        <strong>Absensi perlu diperbaiki</strong>
+        <p>Selesaikan koreksi check-in atau check-out yang belum berpasangan, lalu hitung ulang.</p>
+        <ul className="payroll-item-list">{attendanceReview.unpaired.map(({ employeeId, employeeName, workDate }) => (
+          <li key={`${employeeId}:${workDate}`}>{employeeName} · {formatDisplayDate(workDate)}</li>
+        ))}</ul>
+      </div>}
+    </div>}
+    {rateIssues && <div className="form-error payroll-issue">
       {missingRateEmployees.length > 0 && <div>
         <strong>Tarif gaji pokok belum mencakup periode</strong>
         <ul className="payroll-item-list">{missingRateEmployees.map(({ id, code, name, uncoveredWorkDates }) => <li key={id}>
@@ -86,8 +105,9 @@ export function PreviewResults({ preview, busy, canEdit, onSettings, onOpenSlip,
       </div>)}
     </section>}
     {slips.length ? <PayrollSlipList slips={slips} canAdd={canEdit} onOpen={onOpenSlip}/> : <p className="empty-state">Belum ada gaji yang bisa dihitung untuk periode ini.</p>}
-    {slips.length > 0 && <PayrollTotal amount={period.finalNetAmount} partial={missingRateEmployees.length > 0}>
-      {canEdit && <button type="button" className="primary-button" disabled={busy || hasBlockers || unassignedAdditions.length > 0} onClick={onLock}>Kunci periode</button>}
+    {slips.length > 0 && canEdit && !hasBlockers && <p className="payroll-help">Periksa rincian gaji. Jika sudah sesuai, kunci periode untuk membuat slip.</p>}
+    {slips.length > 0 && <PayrollTotal amount={period.finalNetAmount} partial={hasBlockers}>
+      {canEdit && <button type="button" className="primary-button" disabled={busy || hasBlockers} onClick={onLock}>Kunci periode</button>}
     </PayrollTotal>}
   </section>;
 }
@@ -126,8 +146,6 @@ export function OvertimeDetails({ item }: { item: OvertimeEntry }) {
       <div><dt>Akhir jadwal</dt><dd><time dateTime={item.scheduledEnd}>{attendanceTimestamp.format(new Date(item.scheduledEnd))}</time></dd></div>
       <div><dt>Absen masuk</dt><dd><time dateTime={item.checkIn}>{attendanceTimestamp.format(new Date(item.checkIn))}</time></dd></div>
       <div><dt>Absen pulang</dt><dd><time dateTime={item.checkOut}>{attendanceTimestamp.format(new Date(item.checkOut))}</time></dd></div>
-      <div><dt>Lembur aktual</dt><dd>{hours(item.actualMinutes)}</dd></div>
-      <div><dt>Istirahat selama lembur</dt><dd>{hours(item.breakMinutes)}</dd></div>
       <div><dt>Lembur dibayar</dt><dd>{hours(item.payableMinutes)}</dd></div>
     </dl>
   </>;

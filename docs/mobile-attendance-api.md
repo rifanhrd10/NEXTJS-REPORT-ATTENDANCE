@@ -115,7 +115,7 @@ Rules:
 - `distance + accuracy` must fit the outlet radius, and accuracy must not exceed 150 metres.
 - The roster's start/end snapshot and assigned outlet timezone determine the work date and shift, including overnight shifts. No roster, an off day, an approved absence, or a closed payroll day blocks check-in.
 - One mobile check-in and one mobile checkout per employee/work date are enforced by D1 unique indexes.
-- An open break must end before checkout. Use the mobile payroll actions described below.
+- Checkout does not require recording or ending a break.
 - Client claims such as `faceVerified`, `faceStatus`, shift, outlet, lateness, salary, or deduction are ignored because they are not accepted fields.
 - New mobile attendance records use `biometricStatus: "not-required"`. The photo is evidence, not an identity or liveness check.
 - Evidence is stored in private R2; API responses never return base64 evidence.
@@ -130,7 +130,7 @@ All use the same authenticated mobile session; employee identity cannot be suppl
 
 - `GET /api/v1/mobile/roster`: read-only dated assignments and change history for the signed-in employee. Schedule changes are made manually by admins; mobile roster mutations are not available. See [roster contract](roster-operations.md).
 - `GET/POST /api/v1/mobile/requests`: own requests, balances, correction roster choices, creation, and cancellation. `/requests/{requestId}/attachment` accepts private PDF/JPEG/PNG uploads and authenticated retrieval/deletion. See [request contract](workforce-requests.md).
-- `GET/POST /api/v1/mobile/payroll`: own automatic attendance-based overtime, breaks, and locked slips. Mutations only start/end breaks; overtime submission and cancellation are removed.
+- `GET /api/v1/mobile/payroll`: own automatic attendance-based overtime and locked slips. Read-only; there are no overtime or break mutations.
 - `GET /api/v1/mobile/payroll/slips/{slipId}/print`: private printable slip, including immutable original amounts and signed adjustments. See [payroll contract](payroll-operations.md).
 
 Employee login remains **employee code + provisioned PIN**, not birth date. Online and local credentials are separate database records; these changes do not provision a production login.

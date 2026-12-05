@@ -20,7 +20,7 @@ async function authorize(request: Request, context: Context) {
   if (!IDENTIFIER.test(value)) throw new ApiProblem(422, "INVALID_REQUEST_ID", "ID permohonan tidak valid.");
   const reference = await getAttachmentReference(value);
   if (!reference) throw new ApiProblem(404, "REQUEST_NOT_FOUND", "Permohonan tidak ditemukan.");
-  if (!(await adminCanManageWorkforceOutlet(admin, reference.outlet_id, new Date().toISOString().slice(0, 10)))) {
+  if (!(await adminCanManageWorkforceOutlet(admin, reference.outlet_id))) {
     throw new ApiProblem(403, "OUTLET_FORBIDDEN", "Permohonan berada di luar cakupan admin.");
   }
   return { admin, reference, requestId: value };

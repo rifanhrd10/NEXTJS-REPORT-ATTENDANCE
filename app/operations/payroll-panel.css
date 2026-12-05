@@ -14,8 +14,9 @@
 .payroll-card { display: grid; align-content: start; gap: 16px; min-width: 0; padding: var(--ui-card-padding); border: 1px solid var(--line); border-radius: var(--ui-card-radius); background: #fff; }
 .payroll-period-create { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; align-items: end; }
 .payroll-period-create > button { min-width: 9rem; }
-.payroll-range-choice { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; color: var(--muted); font-size: var(--ui-label-size); }
-.payroll-range-choice button { color: var(--primary-dark); padding-inline: 0; }
+.payroll-navigation { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; }
+.payroll-navigation > .ghost-button, .payroll-range-choice > .ghost-button { color: var(--primary-dark); }
+.payroll-range-choice { grid-column: 1 / -1; color: var(--muted); font-size: var(--ui-label-size); }
 .payroll-month { display: grid; gap: 6px; min-width: 0; }
 .payroll-month-controls { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 6px; }
 .payroll-month-controls .period-step { width: var(--ui-control-height); min-height: var(--ui-control-height); }

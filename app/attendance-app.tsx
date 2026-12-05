@@ -14,7 +14,7 @@ import {
 import type { AdminTabId } from "./admin-session";
 import { AdminMetric, AdminOverview } from "./operations/admin-overview";
 import { AttendanceCalendar } from "./operations/attendance-calendar";
-import { attendanceDayPunches, attendanceLateMinutes, attendanceMonthBounds, buildAttendanceReport, type BulkAttendanceReport } from "./operations/attendance-report-model";
+import { attendanceDayPunches, attendanceMonthBounds, buildAttendanceReport, type BulkAttendanceReport } from "./operations/attendance-report-model";
 import { downloadAttendanceReport, downloadBulkAttendanceReport } from "./operations/attendance-report-xlsx";
 import { DashboardPanel, type DashboardDestination } from "./operations/dashboard-panel";
 import { RosterAdminPanel } from "./operations/roster-panel";
@@ -26,7 +26,6 @@ import { UiIcon } from "./ui-icon";
 import type { UiIconName } from "./ui-icon";
 
 type AttendanceType = "Masuk" | "Pulang" | "Izin" | "Cuti";
-type AttendanceNoteType = "" | "Izin" | "Cuti";
 type AttendanceStatus = "Tepat waktu" | "Terlambat" | "Ditolak";
 type AdminRole = "Super Admin" | "HR Admin" | "Outlet Manager";
 type EmploymentStatus = "Aktif" | "Nonaktif";
@@ -135,10 +134,6 @@ type AttendanceEditDraft = {
   shiftEnd?: string;
   checkIn: string;
   checkOut: string;
-  status: AttendanceStatus;
-  lateMinutes: number;
-  noteType: AttendanceNoteType;
-  noteText: string;
   reason: string;
 };
 
@@ -269,10 +264,6 @@ const emptyAttendanceEditDraft: AttendanceEditDraft = {
   shiftKey: "shift1",
   checkIn: "",
   checkOut: "",
-  status: "Tepat waktu",
-  lateMinutes: 0,
-  noteType: "",
-  noteText: "",
   reason: "",
 };
 
@@ -974,13 +965,6 @@ export function AttendanceApp({
       shiftEnd: baseRecord?.shiftEnd,
       checkIn: clockInputValue(inRecord?.time, timeZone),
       checkOut: clockInputValue(outRecord?.time, timeZone),
-      status: baseRecord?.status ?? "Tepat waktu",
-      lateMinutes: attendanceLateMinutes(inRecord, outlet, workDate),
-      noteType:
-        noteRecord?.type === "Izin" || noteRecord?.type === "Cuti"
-          ? noteRecord.type
-          : "",
-      noteText: noteRecord?.attendanceNote ?? "",
       reason: "",
     });
     setCrudModal({ type: "attendance", mode: "edit" });
@@ -1016,8 +1000,7 @@ export function AttendanceApp({
         attendanceEditDraft.checkOut, timezone,
       )).toISOString(),
     });
-    const kind = attendanceEditDraft.noteType === "Cuti" ? "leave" : attendanceEditDraft.noteType === "Izin" ? "permission" : "correction";
-    if (kind === "correction" && records.length === 0) {
+    if (records.length === 0) {
       setUiError("Isi jam masuk atau pulang untuk mengajukan koreksi.");
       return;
     }
@@ -1028,11 +1011,10 @@ export function AttendanceApp({
         {
           body: JSON.stringify({
             action: "create",
-            kind,
+            kind: "correction",
             employeeId: attendanceEditDraft.employeeId,
-            reason: [attendanceEditDraft.reason.trim(), attendanceEditDraft.noteText.trim()].filter(Boolean).join(" — "),
-            ...(kind === "correction" ? {records} : {}),
-            paid: kind === "leave",
+            reason: attendanceEditDraft.reason.trim(),
+            records,
             startDate: workDate,
             endDate: workDate,
           }),
@@ -2445,7 +2427,7 @@ export function AttendanceApp({
 
       {crudModal?.type === "attendance" ? (
         <CrudModalShell
-          title={attendanceEditDraft.noteType ? `Ajukan ${attendanceEditDraft.noteType.toLowerCase()}` : "Koreksi absensi"}
+          title="Koreksi absensi"
           description={`${employees.find((employee) => employee.id === attendanceEditDraft.employeeId)?.name ?? attendanceEditDraft.employeeId} · ${formatDisplayDate(attendanceEditDraft.workDate)}`}
           onClose={closeCrudModal}
           error={uiError}
@@ -2458,15 +2440,12 @@ export function AttendanceApp({
             <label>
               Jam masuk
               <input
-                disabled={attendanceEditDraft.noteType !== ""}
                 type="time"
                 value={attendanceEditDraft.checkIn}
                 onChange={(event) =>
                   setAttendanceEditDraft({
                     ...attendanceEditDraft,
                     checkIn: event.target.value,
-                    noteType: "",
-                    noteText: "",
                   })
                 }
               />
@@ -2474,47 +2453,12 @@ export function AttendanceApp({
             <label>
               Jam pulang
               <input
-                disabled={attendanceEditDraft.noteType !== ""}
                 type="time"
                 value={attendanceEditDraft.checkOut}
                 onChange={(event) =>
                   setAttendanceEditDraft({
                     ...attendanceEditDraft,
                     checkOut: event.target.value,
-                    noteType: "",
-                    noteText: "",
-                  })
-                }
-              />
-            </label>
-            <label>
-              Jenis pengajuan
-              <select
-                value={attendanceEditDraft.noteType}
-                onChange={(event) =>
-                  setAttendanceEditDraft({
-                    ...attendanceEditDraft,
-                    checkIn: event.target.value ? "" : attendanceEditDraft.checkIn,
-                    checkOut: event.target.value ? "" : attendanceEditDraft.checkOut,
-                    noteType: event.target.value as AttendanceNoteType,
-                  })
-                }
-              >
-                <option value="">Koreksi jam absensi</option>
-                <option value="Izin">Izin</option>
-                <option value="Cuti">Cuti</option>
-              </select>
-            </label>
-            <label className="span-two">
-              Catatan
-              <textarea
-                disabled={attendanceEditDraft.noteType === ""}
-                placeholder="Contoh: izin keluarga"
-                value={attendanceEditDraft.noteText}
-                onChange={(event) =>
-                  setAttendanceEditDraft({
-                    ...attendanceEditDraft,
-                    noteText: event.target.value,
                   })
                 }
               />
@@ -2534,8 +2478,6 @@ export function AttendanceApp({
                 }
               />
             </label>
-            {attendanceEditDraft.noteType === "Cuti" && <p className="hint span-two">Cuti berbayar memerlukan saldo.</p>}
-            {attendanceEditDraft.noteType === "Izin" && <p className="hint span-two">Izin tidak berbayar.</p>}
           </form>
         </CrudModalShell>
       ) : null}

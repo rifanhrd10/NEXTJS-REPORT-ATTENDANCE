@@ -1,7 +1,7 @@
 import { ApiProblem } from "../app/api/_lib/http";
-import { MAX_ROSTER_PLAN_DAYS, type RosterDayUpdate, type RosterDayVersion, type RosterPlanDay, type RosterSlot, type SavedRosterDay } from "../app/operations/roster-plan";
+import { MAX_ROSTER_COPY_ROWS, MAX_ROSTER_PLAN_DAYS, type RosterCopyDay, type RosterDayUpdate, type RosterDayVersion, type RosterPlanDay, type RosterSlot, type SavedRosterDay } from "../app/operations/roster-plan";
 import { fullShiftHours, type ShiftKey } from "../app/operations/shifts";
-import { shiftInterval } from "../app/operations/time";
+import { shiftDate, shiftInterval } from "../app/operations/time";
 import type { AdminPrincipal } from "./auth-store";
 import { getD1, type D1DatabaseLike, type D1PreparedStatementLike } from "./runtime";
 
@@ -258,7 +258,7 @@ async function rosterEditBlock(db: D1DatabaseLike) {
     WHEN EXISTS(SELECT 1 FROM attendance_records a WHERE a.employee_id=r.employee_id AND a.work_date=r.work_date AND a.source='mobile' AND a.deleted=0) THEN 'ATTENDANCE_EXISTS' END`;
 }
 
-function assignmentSlot(row: AssignmentRow): RosterSlot {
+function assignmentSlot(row: Pick<AssignmentRow, "kind" | "shift_key">): RosterSlot {
   return row.kind === "off" ? "off" : row.shift_key;
 }
 
@@ -334,6 +334,149 @@ function checkShiftHours(start: string, end: string) {
   if (!TIME.test(start) || !TIME.test(end)) throw new ApiProblem(422, "INVALID_TIME", "Jam shift harus HH:mm.");
 }
 
+type RosterCopyScope = { weekStart: string; outletId?: string; employeeId?: string };
+
+function rosterCopySource(admin: AdminPrincipal, { weekStart, outletId, employeeId }: RosterCopyScope) {
+  validDate(weekStart, "Minggu tujuan");
+  if (new Date(`${weekStart}T00:00:00Z`).getUTCDay() !== 1) {
+    throw new ApiProblem(422, "INVALID_WEEK", "Minggu tujuan harus dimulai pada hari Senin.");
+  }
+  if (outletId && !canAccess(admin, outletId)) throw new ApiProblem(403, "OUTLET_FORBIDDEN", "Outlet di luar cakupan admin.");
+  const managerOutlet = admin.role === "Outlet Manager" ? admin.outletScope : null;
+  const outlet = managerOutlet ?? outletId;
+  if (!outlet && !employeeId) throw new ApiProblem(422, "COPY_SCOPE_REQUIRED", "Pilih outlet atau karyawan untuk menyalin jadwal.");
+  const from = validDate(shiftDate(weekStart, -7));
+  const to = shiftDate(weekStart, -1);
+  validDate(shiftDate(weekStart, 6));
+  return {
+    managerOutlet,
+    sql: `FROM roster_assignments r
+      JOIN employees e ON e.id=r.employee_id AND e.status='Aktif'
+      JOIN outlets o ON o.id=r.outlet_id AND o.status='Aktif'
+      WHERE r.work_date BETWEEN ? AND ?
+        ${outlet ? "AND r.outlet_id=?" : ""}
+        ${employeeId ? "AND r.employee_id=?" : ""}
+        ${managerOutlet !== null ? "AND e.outlet_id=?" : ""}`,
+    params: [from, to, ...(outlet ? [outlet] : []), ...(employeeId ? [employeeId] : []), ...(managerOutlet !== null ? [managerOutlet] : [])],
+  };
+}
+
+function copyAttendanceExists(employee: string, date: string) {
+  return `EXISTS(SELECT 1 FROM attendance_records a WHERE a.employee_id=${employee}
+    AND a.work_date=${date} AND a.deleted=0 AND (a.source='mobile' OR a.type IN ('Masuk','Pulang')))`;
+}
+
+export async function previewRosterWeekCopy(admin: AdminPrincipal, input: RosterCopyScope): Promise<RosterCopyDay[]> {
+  const source = rosterCopySource(admin, input);
+  await ensureRosterSchema();
+  const db = await getD1();
+  const targetDate = "date(r.work_date,'+7 days')";
+  const [hasPayrollTable, hasAbsenceTable] = await Promise.all([
+    tableExists(db, "payroll_employee_lock_days"),
+    tableExists(db, "workforce_absences"),
+  ]);
+  const payroll = hasPayrollTable
+    ? `WHEN EXISTS(SELECT 1 FROM payroll_employee_lock_days l WHERE l.employee_id=r.employee_id AND l.work_date=${targetDate}) THEN 'Payroll terkunci'`
+    : "";
+  const hasAbsence = hasAbsenceTable
+    ? `EXISTS(SELECT 1 FROM workforce_absences w WHERE w.employee_id=r.employee_id AND w.work_date=${targetDate})`
+    : "0";
+  const { results = [] } = await db.prepare(`SELECT r.id,r.version,r.kind,r.shift_key,r.outlet_id,e.name employee_name,o.name outlet_name,
+      ${targetDate} work_date, ${hasAbsence} has_absence, CASE
+        WHEN EXISTS(SELECT 1 FROM roster_assignments t WHERE t.employee_id=r.employee_id AND t.work_date=${targetDate}) THEN 'Sudah ada jadwal'
+        ${payroll}
+        WHEN ${copyAttendanceExists("r.employee_id", targetDate)} THEN 'Absensi sudah tercatat'
+      END blocked
+      ${source.sql}
+      ORDER BY e.name, r.work_date, r.id`).bind(...source.params).all<Pick<AssignmentRow, "id" | "version" | "kind" | "shift_key" | "work_date" | "outlet_id"> & {
+        employee_name: string; outlet_name: string; blocked: string | null; has_absence: number;
+      }>();
+  return results.map((row) => ({
+    id: row.id, version: row.version, slot: assignmentSlot(row), workDate: row.work_date, employeeName: row.employee_name,
+    outletId: row.outlet_id, outletName: row.outlet_name, blockedReason: row.blocked, hasAbsence: !row.blocked && Boolean(row.has_absence),
+  }));
+}
+
+type RosterCreationRow = {
+  snapshot: RosterAssignment;
+  interval: { start: number; end: number };
+  historyId: string;
+  source?: { id: string; version: number; hours: string[] };
+};
+
+function rosterCreationRow(snapshot: RosterAssignment, timezone: string, source?: RosterCreationRow["source"]): RosterCreationRow {
+  return {
+    snapshot, interval: shiftInterval(snapshot.workDate, snapshot.start, snapshot.end, timezone),
+    historyId: crypto.randomUUID(), source,
+  };
+}
+
+async function insertRosterCreations(
+  db: D1DatabaseLike,
+  admin: AdminPrincipal,
+  reason: string,
+  rows: RosterCreationRow[],
+  copy?: { managerOutlet: string | null },
+) {
+  const plan = JSON.stringify(rows);
+  // A copy is conditional on the complete reviewed source and current master data.
+  // The unique employee/date index and roster triggers also apply to every inserted row.
+  const eligibility = copy ? `WHERE NOT EXISTS(
+    SELECT 1 FROM plan p WHERE NOT EXISTS(
+      SELECT 1 FROM roster_assignments s
+      JOIN employees e ON e.id=s.employee_id AND e.status='Aktif'
+      JOIN outlets o ON o.id=s.outlet_id AND o.status='Aktif'
+      WHERE s.id=p.value->>'$.source.id' AND s.version=p.value->>'$.source.version'
+        AND s.employee_id=p.value->>'$.snapshot.employeeId' AND s.outlet_id=p.value->>'$.snapshot.outletId'
+        AND date(s.work_date,'+7 days')=p.value->>'$.snapshot.workDate'
+        AND (? IS NULL OR e.outlet_id=?)
+        AND json_array(o.timezone,o.shift_1_start,o.shift_1_end,o.shift_2_start,o.shift_2_end)=p.value->'$.source.hours'
+    ) OR ${copyAttendanceExists("p.value->>'$.snapshot.employeeId'", "p.value->>'$.snapshot.workDate'")}
+  )` : "";
+  const [inserted] = await rosterMutationBatch(db, [
+    db.prepare(`WITH plan AS (SELECT value FROM json_each(?))
+      INSERT INTO roster_assignments(id,employee_id,outlet_id,work_date,shift_key,kind,start,end,start_at,end_at,reason,actor_admin_id)
+      SELECT value->>'$.snapshot.id',value->>'$.snapshot.employeeId',value->>'$.snapshot.outletId',value->>'$.snapshot.workDate',
+        value->>'$.snapshot.shiftKey',value->>'$.snapshot.kind',value->>'$.snapshot.start',value->>'$.snapshot.end',
+        value->>'$.interval.start',value->>'$.interval.end',?,? FROM plan ${eligibility}`)
+      .bind(plan, reason, admin.id, ...(copy ? [copy.managerOutlet, copy.managerOutlet] : [])),
+    db.prepare(`INSERT INTO roster_change_history(id,assignment_id,employee_id,work_date,action,before_json,after_json,reason,actor_type,actor_id)
+      SELECT value->>'$.historyId',value->>'$.snapshot.id',value->>'$.snapshot.employeeId',value->>'$.snapshot.workDate',
+        'created',NULL,value->'$.snapshot',?,'admin',? FROM json_each(?) WHERE changes()=?`)
+      .bind(reason, admin.id, plan, rows.length),
+  ]);
+  if (changed(inserted) !== rows.length) throw staleRosterPlan();
+}
+
+export async function copyRosterWeek(admin: AdminPrincipal, input: RosterCopyScope & { selection: RosterDayUpdate[] }) {
+  const { selection } = input;
+  if (!selection.length || selection.length > MAX_ROSTER_COPY_ROWS || new Set(selection.map(({ id }) => id)).size !== selection.length) {
+    throw new ApiProblem(422, "INVALID_DATES", `Pilih 1–${MAX_ROSTER_COPY_ROWS} jadwal berbeda.`);
+  }
+  const source = rosterCopySource(admin, input);
+  await ensureRosterSchema();
+  const db = await getD1();
+  const { results = [] } = await db.prepare(`SELECT r.id,r.version,r.employee_id,r.outlet_id,r.work_date,
+      o.timezone,o.shift_1_start,o.shift_1_end,o.shift_2_start,o.shift_2_end
+      ${source.sql} AND r.id IN (SELECT value->>'$.id' FROM json_each(?))`)
+    .bind(...source.params, JSON.stringify(selection)).all<AssignmentOutlet & Pick<AssignmentRow, "id" | "version" | "employee_id" | "outlet_id" | "work_date">>();
+  const byId = new Map(results.map((row) => [row.id, row]));
+  const rows = selection.map(({ id, version, slot }) => {
+    const row = byId.get(id);
+    if (!row || row.version !== version) throw staleRosterPlan();
+    const shift = shiftSelection(slot);
+    const { start, end } = outletHours(row, shift);
+    checkShiftHours(start, end);
+    return rosterCreationRow({
+      id: crypto.randomUUID(), employeeId: row.employee_id, outletId: row.outlet_id, workDate: shiftDate(row.work_date, 7), ...shift, start, end,
+    }, row.timezone, { id, version, hours: [row.timezone, row.shift_1_start, row.shift_1_end, row.shift_2_start, row.shift_2_end] });
+  });
+  await ensureRosterPayrollGuards(db);
+  await ensureRosterIntegrityGuards(db);
+  await insertRosterCreations(db, admin, "Salin jadwal minggu lalu", rows, source);
+  return rows.length;
+}
+
 export async function createRosterAssignments(admin: AdminPrincipal, input: AssignmentContext & { days: RosterPlanDay[] }) {
   const { days } = input;
   if (days.length < 1 || days.length > MAX_ROSTER_PLAN_DAYS || new Set(days.map((day) => day.workDate)).size !== days.length) {
@@ -350,21 +493,7 @@ export async function createRosterAssignments(admin: AdminPrincipal, input: Assi
     checkShiftHours(start, end);
     return { id: crypto.randomUUID(), employeeId: input.employeeId, outletId: input.outletId, workDate, ...selection, start, end };
   });
-  const rows = JSON.stringify(assignments.map((item) => ({
-    interval: shiftInterval(item.workDate, item.start, item.end, outlet.timezone),
-    historyId: crypto.randomUUID(), snapshot: item,
-  })));
-  // Both inserts are transactional. The roster triggers and unique index apply to every selected date.
-  await rosterMutationBatch(db, [
-    db.prepare(`INSERT INTO roster_assignments(id,employee_id,outlet_id,work_date,shift_key,kind,start,end,start_at,end_at,reason,actor_admin_id)
-      SELECT value->>'$.snapshot.id',?,?,value->>'$.snapshot.workDate',
-        value->>'$.snapshot.shiftKey',value->>'$.snapshot.kind',value->>'$.snapshot.start',value->>'$.snapshot.end',
-        value->>'$.interval.start',value->>'$.interval.end',?,? FROM json_each(?)`)
-      .bind(input.employeeId,input.outletId,reason,admin.id,rows),
-    db.prepare(`INSERT INTO roster_change_history(id,assignment_id,employee_id,work_date,action,before_json,after_json,reason,actor_type,actor_id)
-      SELECT value->>'$.historyId',value->>'$.snapshot.id',?,value->>'$.snapshot.workDate','created',NULL,value->'$.snapshot',?,'admin',?
-      FROM json_each(?)`).bind(input.employeeId,reason,admin.id,rows),
-  ]);
+  await insertRosterCreations(db, admin, reason, assignments.map((item) => rosterCreationRow(item, outlet.timezone)));
   return assignments;
 }
 

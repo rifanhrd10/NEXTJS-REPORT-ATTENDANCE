@@ -13,14 +13,15 @@ test("a monthly report includes month-end punches and only approved absences for
   punch.run("next-month", employee.id, employee.outletId, "shift1", "Masuk", "2024-03-01T04:00:00Z", "2024-03-01");
 
   const requests = "/api/operations/requests";
+  const employeeHeaders = new Map([[employee.id, await h.mobile(0)], [other.id, await h.mobile(1)]]);
   const request = async (person, workDate, approve) => {
     await h.api("/api/operations/roster", { cookie: h.adminCookie, body: {
       action: "assignment.create-many", employeeId: person.id, outletId: person.outletId,
       reason: "Jadwal laporan bulanan", days: [{ workDate, slot: "shift1" }],
     } }, 201);
-    const { request } = await h.api(requests, { cookie: h.managerCookies[0], body: {
-      action: "create", employeeId: person.id, kind: "permission", startDate: workDate, endDate: workDate,
-      reason: "Janji yang sudah dijadwalkan", paid: false,
+    const { request } = await h.api("/api/v1/mobile/requests", { headers: employeeHeaders.get(person.id), body: {
+      action: "create", kind: "permission", startDate: workDate, endDate: workDate,
+      reason: "Janji yang sudah dijadwalkan",
     } }, 201);
     if (approve) await h.api(requests, { cookie: h.adminCookie, body: {
       action: "decide", requestId: request.id, decision: "approve", decisionNote: "Izin diperiksa dan disetujui",

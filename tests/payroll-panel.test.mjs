@@ -23,6 +23,7 @@ test("payroll cannot navigate to settings while a preview mutation is pending", 
     period: { outletName: "Outlet test", dateFrom: "2020-01-01", dateTo: "2020-01-31" },
     missingRateEmployees: [{ id: "employee", code: "1001", name: "Test employee", uncoveredWorkDates: ["2020-01-01"] }],
     inactiveMonthlyEmployees: [], unassignedAdditions: [], slips: [],
+    pendingRequests: null, attendanceReview: { periodOpen: false, openShiftDate: null, unpaired: [] },
   };
   const render = (busy) => renderToStaticMarkup(createElement(PreviewResults, {
     preview, busy, canEdit: true,
@@ -31,13 +32,13 @@ test("payroll cannot navigate to settings while a preview mutation is pending", 
   assert.match(render(false), /<button(?![^>]*disabled)[^>]*>Buka pengaturan gaji<\/button>/);
 });
 
-test("automatic overtime shows attendance and break deductions without approval controls", () => {
+test("automatic overtime shows punches and paid minutes without retired controls", () => {
   const item = {
     id: "overtime", employeeId: "employee", employeeName: "Test employee", outletId: "outlet",
     outletName: "Outlet test", workTimezone: "Asia/Jakarta",
     workDate: "2026-12-03", scheduledEnd: "2026-12-03T16:00:00Z",
     checkIn: "2026-12-03T08:00:00Z", checkOut: "2026-12-03T18:00:00Z",
-    actualMinutes: 120, breakMinutes: 30, payableMinutes: 90,
+    actualMinutes: 120, payableMinutes: 120,
   };
   const markup = renderToStaticMarkup(createElement(OvertimeDetails, { item }));
   for (const timestamp of [item.scheduledEnd, item.checkIn, item.checkOut]) {
@@ -45,10 +46,28 @@ test("automatic overtime shows attendance and break deductions without approval 
   }
   assert.match(markup, /23\.00\.00/);
   assert.match(markup, /4 Des 2026/);
-  assert.match(markup, /Lembur aktual<\/dt><dd>2,00 jam/);
-  assert.match(markup, /Istirahat selama lembur<\/dt><dd>0,50 jam/);
-  assert.match(markup, /Lembur dibayar<\/dt><dd>1,50 jam/);
-  assert.doesNotMatch(markup, /<button|<form|Disetujui|Menunggu|Alasan keputusan/);
+  assert.match(markup, /Lembur dibayar<\/dt><dd>2,00 jam/);
+  assert.doesNotMatch(markup, /<button|<form|Disetujui|Menunggu|Alasan keputusan|Istirahat/);
+});
+
+test("pending requests must be reviewed before locking payroll", () => {
+  const preview = {
+    period: { outletName: "Outlet test", dateFrom: "2020-01-01", dateTo: "2020-01-31", finalNetAmount: 100000 },
+    missingRateEmployees: [], inactiveMonthlyEmployees: [], unassignedAdditions: [],
+    attendanceReview: { periodOpen: false, openShiftDate: null, unpaired: [] },
+    slips: [{
+      employeeId: "employee", originalNetAmount: 100000,
+      snapshot: { employee: { code: "1001", name: "Test employee", position: "Crew" }, currency: "IDR", totals: {} },
+    }],
+    pendingRequests: { pendingWorkforce: 2, workforceIds: ["leave", "correction"] },
+  };
+  const render = () => renderToStaticMarkup(createElement(PreviewResults, { preview, busy: false, canEdit: true }));
+  const blocked = render();
+  assert.match(blocked, /2 pengajuan perlu diputuskan/);
+  assert.match(blocked, /<button(?![^>]*disabled)[^>]*>Tinjau pengajuan<\/button>/);
+  assert.match(blocked, /<button[^>]*disabled=""[^>]*>Kunci periode<\/button>/);
+  preview.pendingRequests = null;
+  assert.match(render(), /<button(?![^>]*disabled)[^>]*>Kunci periode<\/button>/);
 });
 
 test("new slips omit approval hours and preserved snapshots label historical approval only", () => {

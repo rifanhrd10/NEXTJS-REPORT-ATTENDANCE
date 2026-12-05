@@ -11,7 +11,7 @@ Fitur ini menangani cuti, izin, sakit, dan koreksi absensi. Semua tanggal menggu
 - Payroll terkunci menghasilkan `PAYROLL_LOCKED`; trigger database menutup race approval/lock. Absence tidak dapat disetujui bila ada Masuk/Pulang aktif (`ACTIVE_ATTENDANCE`), sedangkan check-in mobile ditolak bila sudah ada absence (`ABSENCE_CONFLICT`).
 - Koreksi hanya satu tanggal, hanya Masuk/Pulang, dan menyimpan snapshot efektif absensi saat pengajuan. Outlet, shift, tanggal lokal (termasuk Pulang shift overnight), keterlambatan, potongan dari `penalty_rules`, status, region, dan upah harian dihitung server dari roster/outlet. Persetujuan gagal dengan `CORRECTION_SNAPSHOT_STALE` bila sumber berubah, lalu menambahkan satu `attendance_adjustments` immutable dalam batch keputusan.
 - Approval membuat token sumber dari roster, ketidakhadiran disetujui, absensi, dan koreksi karyawan terkait. Claim batch hanya tersimpan bila token masih sama; perubahan konkuren membatalkan seluruh batch dengan `APPROVAL_SOURCE_STALE`.
-- Pembuat admin tidak dapat menyetujui permohonannya sendiri (`SELF_APPROVAL_FORBIDDEN`). Delegasi memiliki principal, delegate, outlet, dan rentang tanggal. Outlet Manager hanya melihat outlet sendiri atau delegasi aktif.
+- Karyawan mengajukan cuti, izin, dan sakit langsung dari aplikasi. Kepala toko untuk outlet permohonan, HR Admin, atau Super Admin bisa memberi satu keputusan akhir; tidak ada tahap kedua. Kepala toko hanya mengakses outlet sendiri. Delegasi lama disimpan sebagai arsip dan tidak memberi akses. Pembuat admin tidak dapat menyetujui permohonannya sendiri (`SELF_APPROVAL_FORBIDDEN`).
 - Lampiran privat disimpan di binding R2 `EVIDENCE`. Hanya PDF/JPEG/PNG, maksimal 10 MiB, dan hanya requester atau approver berscope yang dapat membaca.
 - Permohonan tidak memiliki operasi hapus: permohonan `pending` dibatalkan agar jejak audit tetap utuh, sedangkan keputusan dan adjustment koreksi bersifat immutable. Hanya lampiran permohonan `pending` yang dapat dihapus.
 
@@ -27,11 +27,7 @@ Query: `from`, `to`, opsional `status=pending|approved|rejected|cancelled`. Resp
 
 ### `POST /api/operations/requests`
 
-Membuat absence (201):
-
-```json
-{"action":"create","employeeId":"emp-1","kind":"leave","startDate":"2026-12-01","endDate":"2026-12-03","reason":"Keperluan keluarga","paid":true}
-```
+Admin hanya membuat permohonan koreksi absensi. Cuti, izin, dan sakit diajukan dari aplikasi karyawan.
 
 Membuat koreksi (nilai finansial dari client diabaikan):
 
@@ -58,12 +54,6 @@ Untuk menolak gunakan `decision: "reject"`. Membatalkan pending: `{"action":"can
 
 Respons 201: `{"ok":true,"grantId":"uuid"}`.
 
-## Delegasi
-
-- `GET /api/operations/requests/delegations` → `{"ok":true,"delegations":[]}`. Manager hanya melihat delegasi yang melibatkan dirinya.
-- Buat: `POST` body `{"action":"create","principalAdminId":"manager-1","delegateAdminId":"manager-2","outletId":"outlet-1","validFrom":"2026-12-01","validTo":"2026-12-10","reason":"Pengganti selama dinas luar"}`.
-- Hapus: `POST` body `{"action":"delete","delegationId":"uuid"}`.
-
 ## Mobile
 
 - `GET /api/v1/mobile/requests?from=...&to=...&status=...` → `{"ok":true,"from":"...","to":"...","pendingCount":0,"requests":[],"balances":[],"correctionOptions":[]}`. `balances` hanya memuat grant aktif pada tanggal server. `correctionOptions` hanya memuat roster kerja milik employee, termasuk outlet, shift, jam snapshot, dan timezone.
@@ -83,5 +73,4 @@ Admin memakai `/api/operations/requests/{requestId}/attachment`; employee memaka
 
 - `ensureWorkforceSchema()` menginisialisasi schema runtime.
 - `listApprovedAbsences(from,to)` dan `getEmployeeAbsence(employeeId,workDate)` dipakai kalender, laporan, dan blok check-in.
-- `getDelegatedOutletIds(adminId,date)` dapat dipakai roster/payroll untuk otorisasi spesifik modul; fungsi ini tidak memperluas akses attendance umum.
 - Panel: `RequestsAdminPanel` dan `RequestsEmployeePanel` dari `app/operations/requests-panel.tsx`.

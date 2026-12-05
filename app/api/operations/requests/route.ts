@@ -1,17 +1,12 @@
 import { appendAuditLog } from "../../../../db/audit-store";
-import { findEmployeeById, listOutlets } from "../../../../db/attendance-store";
+import { listOutlets } from "../../../../db/attendance-store";
 import type { ApiAttendanceRecord } from "../../../../db/attendance-store";
 import {
-  adminCanManageWorkforceOutlet,
   cancelWorkforceRequest,
   createWorkforceRequest,
-  datedRequestOutlet,
   decideWorkforceRequest,
-  getDelegatedOutletIds,
   listWorkforceRequests,
-  workforceDateKeys,
 } from "../../../../db/workforce-store";
-import type { RequestKind, RequestStatus } from "../../../../db/workforce-store";
 import { shiftKeys } from "../../../operations/shifts";
 import { requireAdmin } from "../../_lib/admin-auth";
 import {
@@ -32,7 +27,6 @@ import {
 } from "../../_lib/validation";
 
 const IDENTIFIER = /^[A-Za-z0-9._:-]{1,128}$/;
-const KINDS = ["leave", "permission", "sick", "correction"] as const;
 const STATUSES = ["pending", "approved", "rejected", "cancelled"] as const;
 
 function defaults() {
@@ -88,15 +82,13 @@ export async function GET(request: Request) {
     const status = statusValue
       ? enumField({ status: statusValue }, "status", STATUSES)
       : undefined;
-    const accessDate = new Date().toISOString().slice(0, 10);
     let outletIds: string[] | undefined;
     if (admin.role === "Outlet Manager") {
       const outlets = await listOutlets();
-      const own = outlets.filter((outlet) => outlet.id === admin.outletScope || outlet.name === admin.outletScope).map((outlet) => outlet.id);
-      outletIds = [...new Set([...own, ...(await getDelegatedOutletIds(admin.id, accessDate))])];
+      outletIds = outlets.filter((outlet) => outlet.id === admin.outletScope || outlet.name === admin.outletScope).map((outlet) => outlet.id);
     }
     if (outletId) outletIds = !outletIds || outletIds.includes(outletId) ? [outletId] : [];
-    const requests = await listWorkforceRequests({ from, outletIds, requestIds, status: status as RequestStatus | undefined, to });
+    const requests = await listWorkforceRequests({ from, outletIds, requestIds, status, to });
     const pendingCount = requests.filter((item) => item.status === "pending").length;
     return apiJson({ from, ok: true, pendingCount, requests, to }, { requestId: id });
   } catch (error) {
@@ -112,30 +104,16 @@ export async function POST(request: Request) {
     const payload = await readJsonBody(request, 160 * 1024);
     const action = enumField(payload, "action", ["create", "decide", "cancel"] as const);
     if (action === "create") {
+      const kind = enumField(payload, "kind", ["correction"] as const);
       const employeeId = stringField(payload, "employeeId", { max: 64, pattern: IDENTIFIER });
-      const employee = await findEmployeeById(employeeId);
-      if (!employee) throw new ApiProblem(404, "EMPLOYEE_NOT_FOUND", "Karyawan tidak ditemukan.");
       const startDate = dateKeyField(stringField(payload, "startDate", { max: 10 }), "startDate");
       const endDate = dateKeyField(stringField(payload, "endDate", { max: 10 }), "endDate");
-      const requestOutletId = await datedRequestOutlet(
-        employee.id,
-        employee.outletId,
-        workforceDateKeys(startDate, endDate),
-      );
-      if (!(await adminCanManageWorkforceOutlet(admin, requestOutletId, new Date().toISOString().slice(0, 10)))) {
-        throw new ApiProblem(403, "OUTLET_FORBIDDEN", "Karyawan berada di luar cakupan admin atau delegasi aktif.");
-      }
-      const kind = enumField(payload, "kind", KINDS) as RequestKind;
-      const paid = booleanField(payload, "paid", { optional: true }) ?? false;
-      const records = kind === "correction" ? correctionRecords(payload, employeeId, startDate) : undefined;
       const created = await createWorkforceRequest({
-        correctionRecords: records,
-        createdByAdminId: admin.id,
-        createdByType: "admin",
+        actorAdmin: admin,
+        correctionRecords: correctionRecords(payload, employeeId, startDate),
         employeeId,
         endDate,
         kind,
-        paid,
         reason: stringField(payload, "reason", { min: 8, max: 1000 }),
         startDate,
       });

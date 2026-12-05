@@ -385,6 +385,154 @@ test("manual roster CRUD and retired shift swaps", async (t) => {
   });
 });
 
+test("copies the selected calendar week and scope without overwriting another outlet's roster", async () => {
+  const path = "/api/operations/roster";
+  const [a, b, c] = employees;
+  const [home, other] = outlets;
+  const seed = (workDate, employeeId = a.id, outletId = home.id, overrides = {}) =>
+    createAssignment({ workDate, employeeId, outletId, ...overrides });
+  const beforeSource = await seed("2026-12-27");
+  const monday = await seed("2026-12-28", a.id, home.id, { start: "09:00", end: "15:00" });
+  const tuesday = await seed("2026-12-29");
+  const wednesday = await seed("2026-12-30");
+  const acrossOutlet = await seed("2026-12-31", a.id, other.id);
+  const omit = await seed("2026-12-31", b.id);
+  const friday = await seed("2027-01-01", b.id);
+  const saturday = await seed("2027-01-02", b.id);
+  const acrossHome = await seed("2027-01-02", c.id);
+  const sunday = await seed("2027-01-03", a.id, home.id, { kind: "off", start: "00:00", end: "00:00" });
+  const occupiedOther = await seed("2027-01-05", a.id, other.id);
+  const occupiedHome = await seed("2027-01-06");
+
+  const weekStart = "2027-01-04";
+  const preview = (scope = {}, cookie = adminCookie) => api(`${path}?${new URLSearchParams({ copyWeek: weekStart, ...scope })}`, { cookie });
+  const ids = ({ days }) => days.map(({ id }) => id);
+  const scope = { outletId: home.id };
+  assert.deepEqual(ids(await preview(scope)), [monday.id, tuesday.id, wednesday.id, sunday.id, omit.id, friday.id, saturday.id, acrossHome.id]);
+  assert.deepEqual(ids(await preview({ employeeId: a.id })), [monday.id, tuesday.id, wednesday.id, acrossOutlet.id, sunday.id]);
+  assert.deepEqual(ids(await preview({ ...scope, employeeId: a.id })), [monday.id, tuesday.id, wednesday.id, sunday.id]);
+  assert.deepEqual(ids(await preview({ employeeId: a.id }, managerCookies[1])), []);
+  await expectProblem(`${path}?copyWeek=${weekStart}&outletId=${other.id}`, { cookie: managerCookies[0] }, 403, "OUTLET_FORBIDDEN");
+  await expectProblem(`${path}?copyWeek=2027-01-05&outletId=${home.id}`, { cookie: adminCookie }, 422, "INVALID_WEEK");
+  await expectProblem(`${path}?copyWeek=${weekStart}`, { cookie: adminCookie }, 422, "COPY_SCOPE_REQUIRED");
+
+  const managerDraft = await preview({}, managerCookies[0]);
+  assert.deepEqual(managerDraft.days.map(({ id, workDate, slot, blockedReason }) => [id, workDate, slot, blockedReason]), [
+    [monday.id, "2027-01-04", "shift1", null],
+    [tuesday.id, "2027-01-05", "shift1", "Sudah ada jadwal"],
+    [wednesday.id, "2027-01-06", "shift1", "Sudah ada jadwal"],
+    [sunday.id, "2027-01-10", "off", null],
+    [omit.id, "2027-01-07", "shift1", null],
+    [friday.id, "2027-01-08", "shift1", null],
+    [saturday.id, "2027-01-09", "shift1", null],
+  ]);
+  assert.ok(managerDraft.days.every(({ outletId, outletName }) => outletId === home.id && outletName === home.name));
+  assert.ok(!JSON.stringify(managerDraft).includes(occupiedOther.id));
+
+  const select = ({ id, version }, slot = "off") => ({ id, version, slot });
+  const save = (selection, filters = scope, cookie = managerCookies[0]) => ({
+    cookie, body: { action: "assignment.copy-week", weekStart, ...filters, selection },
+  });
+  await expectProblem(path, save([select(acrossOutlet)]), 409, "ROSTER_STALE");
+  await expectProblem(path, save([select(acrossHome)]), 409, "ROSTER_STALE");
+  await expectProblem(path, save([select(beforeSource)]), 409, "ROSTER_STALE");
+  await expectProblem(path, save([select(friday)], { ...scope, employeeId: a.id }), 409, "ROSTER_STALE");
+  await expectProblem(path, save([select(tuesday)]), 409, "ROSTER_CONFLICT");
+  await expectProblem(path, save([select(wednesday)]), 409, "ROSTER_CONFLICT");
+
+  const setEmployeeStatus = harness.db.prepare("UPDATE employees SET status=? WHERE id=?");
+  const setOutletStatus = harness.db.prepare("UPDATE outlets SET status=? WHERE id=?");
+  try {
+    setEmployeeStatus.run("Nonaktif", b.id);
+    setOutletStatus.run("Nonaktif", other.id);
+    assert.deepEqual(ids(await preview({ employeeId: a.id })), [monday.id, tuesday.id, wednesday.id, sunday.id]);
+    assert.deepEqual(ids(await preview(scope)), [monday.id, tuesday.id, wednesday.id, sunday.id, acrossHome.id]);
+    await expectProblem(path, save([select(friday)]), 409, "ROSTER_STALE");
+    await expectProblem(path, save([select(acrossOutlet)], { employeeId: a.id }, adminCookie), 409, "ROSTER_STALE");
+  } finally {
+    setEmployeeStatus.run("Aktif", b.id);
+    setOutletStatus.run("Aktif", other.id);
+  }
+
+  await createAssignment({ id: omit.id, employeeId: b.id, workDate: omit.workDate, shiftKey: "shift2", start: "16:00", end: "23:00" });
+  await expectProblem(path, save([select(omit)]), 409, "ROSTER_STALE");
+
+  const choice = [select(monday, "shift2"), select(sunday), select(saturday, "shift1")];
+  const concurrent = await seed("2027-01-08", b.id, other.id);
+  const readTarget = () => api(`${path}?from=${weekStart}&to=2027-01-10`, { cookie: adminCookie });
+  const beforeSave = await readTarget();
+  await expectProblem(path, save([...choice, select(friday, "shift2")]), 409, "ROSTER_CONFLICT");
+  const afterConflict = await readTarget();
+  assert.deepEqual(afterConflict.assignments, beforeSave.assignments);
+  assert.deepEqual(afterConflict.history.map(({ id }) => id).sort(), beforeSave.history.map(({ id }) => id).sort());
+
+  assert.equal((await api(path, save(choice), 201)).created, 3);
+  const { assignments, history } = await readTarget();
+  const unchanged = assignments.filter(({ id }) => [occupiedOther.id, occupiedHome.id, concurrent.id].includes(id));
+  assert.deepEqual(unchanged, beforeSave.assignments);
+  const copied = assignments.filter(({ reason }) => reason === "Salin jadwal minggu lalu");
+  assert.deepEqual(copied.map(({ employeeId, outletId, workDate, shiftKey, kind, start, end }) =>
+    [employeeId, outletId, workDate, shiftKey, kind, start, end]), [
+    [a.id, home.id, "2027-01-04", "shift2", "work", "16:00", "23:00"],
+    [b.id, home.id, "2027-01-09", "shift1", "work", "08:00", "16:00"],
+    [a.id, home.id, "2027-01-10", "shift1", "off", "00:00", "00:00"],
+  ]);
+  assert.deepEqual(history.filter(({ reason }) => reason === "Salin jadwal minggu lalu").map(({ assignment_id }) => assignment_id).sort(),
+    copied.map(({ id }) => id).sort());
+});
+
+test("copy respects attendance, approved absences, payroll locks and overnight overlaps", async () => {
+  const path = "/api/operations/roster";
+  const employeeId = employees[0].id;
+  const outletId = outlets[0].id;
+  const weekStart = "2027-01-25";
+  const dates = "from=2027-01-25&to=2027-01-31";
+  const [mon, tue, wed, thu, fri] = await api(path, { cookie: adminCookie, body: {
+    action: "assignment.create-many", employeeId, outletId,
+    days: ["18", "19", "20", "21", "22"].map(day => ({ workDate: `2027-01-${day}`, slot: "shift1" })),
+  } }, 201).then(({ assignments }) => assignments);
+  await createAssignment({ outletId: outlets[1].id, workDate: "2027-01-24", start: "23:00", end: "10:00" });
+  await api(`/api/operations/requests?${dates}`, { cookie: adminCookie });
+  await api(`/api/operations/payroll?${dates}`, { cookie: adminCookie });
+  harness.db.prepare(`INSERT INTO attendance_records
+    (id,employee_id,outlet_id,shift_key,type,time,work_date,source) VALUES (?,?,?,'shift1','Masuk','08:00','2027-01-26','admin-adjustment')`)
+    .run("copy-corrected-attendance", employeeId, outlets[1].id);
+  harness.db.prepare(`INSERT INTO workforce_requests(id,employee_id,outlet_id,kind,start_date,end_date,reason,status,created_by_type,decided_by_admin_id)
+    VALUES ('copy-approved-request',?,?,'sick','2027-01-27','2027-01-27','Sakit','approved','employee',?)`)
+    .run(employeeId, outletId, legacyAdminId);
+  harness.db.prepare(`INSERT INTO workforce_absences(id,request_id,employee_id,outlet_id,work_date,kind)
+    VALUES ('copy-approved-absence','copy-approved-request',?,?,'2027-01-27','sick')`).run(employeeId, outletId);
+  harness.db.prepare(`INSERT INTO payroll_periods(id,outlet_id,date_from,date_to,created_by_admin_id)
+    VALUES ('copy-locked-period',?,'2027-01-28','2027-01-28',?)`).run(outletId, legacyAdminId);
+  harness.db.prepare(`INSERT INTO payroll_slips(id,period_id,employee_id,outlet_id,snapshot_json,regular_amount,overtime_amount,deductions_amount,original_net_amount)
+    VALUES ('copy-locked-slip','copy-locked-period',?,?,'{}',0,0,0,0)`).run(employeeId, outletId);
+  harness.db.prepare(`INSERT INTO payroll_employee_lock_days(employee_id,work_date,period_id,slip_id)
+    VALUES (?,'2027-01-28','copy-locked-period','copy-locked-slip')`).run(employeeId);
+  harness.db.prepare(`UPDATE payroll_periods SET status='locked',expected_lock_days=1,locked_by_admin_id=?,locked_at=CURRENT_TIMESTAMP
+    WHERE id='copy-locked-period'`).run(legacyAdminId);
+
+  const { days } = await api(`${path}?copyWeek=${weekStart}&outletId=${outletId}`, { cookie: managerCookies[0] });
+  assert.deepEqual(days.map(({ id, blockedReason, hasAbsence }) => [id, blockedReason, hasAbsence]), [
+    [mon.id, null, false], [tue.id, "Absensi sudah tercatat", false], [wed.id, null, true],
+    [thu.id, "Payroll terkunci", false], [fri.id, null, false],
+  ]);
+  const versions = new Map(days.map(({ id, version }) => [id, version]));
+  const select = ({ id }, slot = "shift1") => ({ id, version: versions.get(id), slot });
+  const send = (selection) => ({
+    cookie: managerCookies[0], body: { action: "assignment.copy-week", weekStart, outletId, selection },
+  });
+  for (const [source, code] of [[mon, "SHIFT_OVERLAP"], [tue, "ROSTER_STALE"], [wed, "APPROVED_ABSENCE"], [thu, "PAYROLL_LOCKED"]]) {
+    await expectProblem(path, send([select(fri), select(source)]), 409, code);
+  }
+  const before = await api(`${path}?${dates}`, { cookie: adminCookie });
+  assert.deepEqual([before.assignments, before.history], [[], []]);
+  await api(path, send([select(mon, "shift2"), select(wed, "off"), select(fri)]), 201);
+  const after = await api(`${path}?${dates}`, { cookie: adminCookie });
+  assert.deepEqual(after.assignments.map(({ workDate, shiftKey, kind }) => [workDate, shiftKey, kind]), [
+    ["2027-01-25", "shift2", "work"], ["2027-01-27", "shift1", "off"], ["2027-01-29", "shift1", "work"],
+  ]);
+});
+
 test("an inactive colleague’s roster stays in admin history without being exposed to other employees", async () => {
   const [viewer, colleague] = employees;
   const workDate = "2042-01-10";

@@ -35,6 +35,10 @@ test("payroll reports exact blocking requests across outlets, including concurre
   const { preview } = await adminPost(payroll, { action: "create-preview", outletId: home.id, dateFrom: day, dateTo: day }, 201);
   const periodId = preview.period.id;
   assert.deepEqual(preview.slips.map(({ employeeId }) => employeeId), [traveler.id]);
+  assert.equal(preview.pendingRequests.pendingWorkforce, 2);
+  assert.deepEqual(preview.pendingRequests.workforceIds.toSorted(), [crossOutletPermission, homePermission].toSorted());
+  const scopedPreview = (await h.api(`${payroll}?periodId=${periodId}`, { cookie: h.managerCookies[0] })).preview;
+  assert.deepEqual(scopedPreview.pendingRequests.workforceIds, [homePermission]);
   const lock = (status) => adminPost(payroll, { action: "lock", periodId }, status);
   const blocked = await lock(409);
   assert.equal(blocked.code, "PAYROLL_PENDING_REQUESTS");
@@ -51,6 +55,8 @@ test("payroll reports exact blocking requests across outlets, including concurre
   for (const requestId of [crossOutletPermission, homePermission]) {
     await adminPost(requests, { action: "decide", requestId, decision: "reject", decisionNote: "Reviewed before payroll" });
   }
+  const reviewed = await adminPost(payroll, { action: "refresh-preview", periodId });
+  assert.equal(reviewed.preview.pendingRequests, null);
 
   const batch = h.env.DB.batch;
   let concurrentId;

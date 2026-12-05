@@ -9,7 +9,6 @@ import { payrollReviewSummary } from "../../../../db/payroll-store";
 import { getD1 } from "../../../../db/runtime";
 import { listRosterAssignments, type RosterAssignment } from "../../../../db/roster-store";
 import {
-  getDelegatedOutletIds,
   listApprovedAbsences,
   workforcePendingAbsenceCount,
   type ApprovedAbsence,
@@ -192,12 +191,9 @@ export async function GET(request: Request) {
     const from = dates[0];
     const to = dates.at(-1);
     const outletIds = outlets.map((outlet) => outlet.id);
-    const [assignments, absences, delegatedOutletIds] = await Promise.all([
+    const [assignments, absences] = await Promise.all([
       from && to ? listRosterAssignments(from, to, outletIds) : Promise.resolve([]),
       from && to ? listApprovedAbsences(from, to, outletIds) : Promise.resolve([]),
-      admin.role === "Outlet Manager"
-        ? getDelegatedOutletIds(admin.id, generatedAt.slice(0, 10))
-        : Promise.resolve([]),
     ]);
 
     if (dates.length) {
@@ -251,10 +247,7 @@ export async function GET(request: Request) {
 
     const utcDate = generatedAt.slice(0, 10);
     const requestOutletIds = admin.role === "Outlet Manager"
-      ? [...new Set([
-          ...allScopedOutlets.map((outlet) => outlet.id),
-          ...delegatedOutletIds,
-        ])]
+      ? allScopedOutlets.map((outlet) => outlet.id)
       : undefined;
     const [pendingRequests, payrollReview] = await Promise.all([
       workforcePendingAbsenceCount({

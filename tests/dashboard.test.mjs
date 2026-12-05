@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createHarness } from "./crud-harness.mjs";
+import { createHarness, seedArchivedApproverDelegation } from "./crud-harness.mjs";
 
 const path = "/api/operations/dashboard";
 
@@ -20,7 +20,8 @@ test("dashboard uses outlet-local rosters and only shows actions within admin sc
     ...a, id: `dashboard-${key}`, code: String(8201 + index), name: `Dashboard ${key}`,
   }));
   const post = (route, body, expected = 200, cookie = h.adminCookie) => h.api(route, { cookie, body }, expected);
-  await post("/api/master", { employees: [absent, incomplete, excused], outlets: [
+  const pin = "731946";
+  await post("/api/master", { employees: [absent, incomplete, excused], employeePins: [{ employeeId: excused.id, pin }], outlets: [
     { ...west, name: "Zulu Outlet" }, { ...east, name: "Alpha Outlet", timezone: "Asia/Makassar" },
   ] });
   const roster = (employee, workDate, start, end) => post("/api/operations/roster", {
@@ -39,13 +40,17 @@ test("dashboard uses outlet-local rosters and only shows actions within admin sc
   punch.run("previous-checkin", b.id, west.id, "shift1", "Masuk", `${yesterday}T01:00:00Z`, yesterday);
 
   const requestPath = "/api/operations/requests";
-  const permission = (employee, date, cookie) => post(requestPath, { action: "create", employeeId: employee.id, kind: "permission", startDate: date, endDate: date, reason: "Documented appointment", paid: false }, 201, cookie);
-  const approved = await permission(excused, today, h.managerCookies[0]);
-  await post(requestPath, { action: "decide", requestId: approved.request.id, decision: "approve", decisionNote: "Excused by HR" });
-  await permission(c, dateOffset(2), h.adminCookie);
-  await post(`${requestPath}/delegations`, {
-    action: "create", principalAdminId: h.managers[1].id, delegateAdminId: h.managers[0].id, outletId: east.id, validFrom: yesterday, validTo: tomorrow, reason: "Temporary dashboard approval scope",
-  }, 201, h.managerCookies[1]);
+  seedArchivedApproverDelegation(h, 1, yesterday, tomorrow);
+  const { accessToken } = await h.api("/api/v1/mobile/auth/login", {
+    body: { code: excused.code, pin, device: { id: "android:dashboard-excused", platform: "android" } },
+  });
+  const permission = (headers, date) => h.api("/api/v1/mobile/requests", {
+    headers, body: { action: "create", kind: "permission", startDate: date, endDate: date, reason: "Documented appointment" },
+  }, 201);
+  const approved = await permission({ authorization: `Bearer ${accessToken}` }, today);
+  const decision = await post(requestPath, { action: "decide", requestId: approved.request.id, decision: "approve", decisionNote: "Excused by Super Admin" });
+  assert.equal(decision.request.status, "approved");
+  await permission(await h.mobile(2), dateOffset(2));
 
   const preview = async (outletId, dateFrom) => (await post("/api/operations/payroll", { action: "create-preview", outletId, dateFrom, dateTo: dateFrom }, 201)).preview.period.id;
   const endedWest = await preview(west.id, yesterday);
@@ -62,6 +67,7 @@ test("dashboard uses outlet-local rosters and only shows actions within admin sc
   const manager = await h.api(path, { cookie: h.managerCookies[0] });
   assert.deepEqual(manager.outlets.map(({ id }) => id), [west.id]);
   assert.deepEqual(manager.activity.map(({ id }) => id), ["west-checkin"]);
-  assert.equal(manager.pendingRequests, 1); // Delegation grants approval visibility, not attendance or payroll visibility.
+  assert.equal(manager.pendingRequests, 0); // A historical delegation no longer expands the queue.
+  assert.equal((await h.api(path, { cookie: h.managerCookies[1] })).pendingRequests, 1);
   assert.deepEqual(manager.payrollReview, { count: 1, periodId: endedWest });
 });

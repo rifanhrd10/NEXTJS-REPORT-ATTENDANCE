@@ -1,5 +1,5 @@
 import { ApiProblem } from "../app/api/_lib/http";
-import { dateInZone, shiftDate, shiftInterval, zonedInstant } from "../app/operations/time";
+import { dateInZone, shiftDate, zonedInstant } from "../app/operations/time";
 import { deductionAmount, deductionRules, type AttendanceDeductionPolicy, type DeductionKey, type DeductionRates } from "../app/operations/attendance-deductions";
 import { effectiveMealAmount } from "../app/operations/payroll-meal";
 import { listAttendanceRecords, listAdminMasterData, type ApiAttendanceRecord } from "./attendance-store";
@@ -34,7 +34,6 @@ export type OvertimeEntry = {
   checkIn: string;
   checkOut: string;
   actualMinutes: number;
-  breakMinutes: number;
   payableMinutes: number;
 };
 
@@ -51,7 +50,8 @@ export type PayrollDayItem = {
   approvedOvertimeMinutes?: number;
   actualOvertimeMinutes: number;
   payableOvertimeMinutes: number;
-  breakMinutes: number;
+  /** Present only in preserved historical snapshots. */
+  breakMinutes?: number;
   regularAmount: number;
   overtimeAmount: number;
   mealAllowanceAmount?: number;
@@ -137,6 +137,12 @@ export type PayrollPreview = {
   missingRateEmployees: Array<{ id: string; code: string; name: string; uncoveredWorkDates?: string[] }>;
   inactiveMonthlyEmployees: Array<{ id: string; code: string; name: string }>;
   unassignedAdditions: Array<PayrollAddition & { employeeId: string; employeeName: string }>;
+  pendingRequests: PayrollPendingRequests | null;
+  attendanceReview: {
+    periodOpen: boolean;
+    openShiftDate: string | null;
+    unpaired: Array<{ employeeId: string; employeeName: string; workDate: string }>;
+  };
 };
 
 export type PayrollPendingRequests = {
@@ -145,7 +151,6 @@ export type PayrollPendingRequests = {
 };
 
 type RateRow = { id: string; employee_id: string; overtime_hourly_rate: number; effective_from: string; effective_to: string | null; created_at: string; monthly_base_salary: number; meal_allowance_daily: number | null; payroll_outlet_id: string };
-type BreakRow = { id: string; employee_id: string; outlet_id: string; work_date: string; started_at: string; ended_at: string | null };
 type PeriodRow = { id: string; outlet_id: string; outlet_name: string; date_from: string; date_to: string; status: "preview" | "locked"; created_at: string; locked_at: string | null; employee_count: number; regular_amount: number; overtime_amount: number; deductions_amount: number; original_net_amount: number; adjustment_total: number };
 type SlipRow = { id: string; period_id: string; employee_id: string; outlet_id: string; snapshot_json: string; original_net_amount: number; created_at: string; adjustment_total: number };
 type AdjustmentRow = { id: string; slip_id: string; amount: number; reason: string; created_by_admin_id: string; created_at: string };
@@ -206,7 +211,6 @@ const SOURCE_FINGERPRINT_SQL = `
   || '|' || COALESCE((SELECT COUNT(*) || ':' || COALESCE(MAX(created_at),'') FROM attendance_adjustments WHERE employee_id=source.employee_id AND work_date=source.work_date),'0:')
   || '|' || COALESCE((SELECT COUNT(*) || ':' || COALESCE(MAX(updated_at),'') FROM roster_assignments WHERE employee_id=source.employee_id AND work_date=source.work_date),'0:')
   || '|' || COALESCE((SELECT COUNT(*) || ':' || COALESCE(MAX(created_at),'') FROM workforce_absences WHERE employee_id=source.employee_id AND work_date=source.work_date),'0:')
-  || '|' || COALESCE((SELECT COUNT(*) || ':' || COALESCE(MAX(COALESCE(ended_at,started_at)),'') FROM employee_breaks WHERE employee_id=source.employee_id AND work_date=source.work_date),'0:')
 `;
 
 async function installLockSourceGuard() {
@@ -214,7 +218,7 @@ async function installLockSourceGuard() {
   await db.batch([
     db.prepare("DROP TRIGGER IF EXISTS payroll_lock_pending_guard"),
     db.prepare(`CREATE TRIGGER payroll_lock_pending_guard BEFORE INSERT ON payroll_employee_lock_days WHEN EXISTS (SELECT 1 FROM workforce_requests w WHERE w.employee_id=NEW.employee_id AND w.start_date<=NEW.work_date AND w.end_date>=NEW.work_date AND w.status='pending') BEGIN SELECT RAISE(ABORT, 'PAYROLL_PENDING_REQUESTS'); END`),
-    db.prepare(`CREATE TRIGGER IF NOT EXISTS payroll_lock_open_break_guard BEFORE INSERT ON payroll_employee_lock_days WHEN EXISTS (SELECT 1 FROM employee_breaks b WHERE b.employee_id=NEW.employee_id AND b.work_date=NEW.work_date AND b.ended_at IS NULL) BEGIN SELECT RAISE(ABORT, 'PAYROLL_OPEN_BREAK'); END`),
+    db.prepare("DROP TRIGGER IF EXISTS payroll_lock_open_break_guard"),
     db.prepare("DROP TRIGGER IF EXISTS payroll_lock_unpaired_attendance_guard"),
     db.prepare("DROP TRIGGER IF EXISTS payroll_lock_unpaired_policy_guard"),
     db.prepare("DROP TRIGGER IF EXISTS payroll_lock_unpaired_salary_guard"),
@@ -247,37 +251,18 @@ async function installLockSourceGuard() {
   ]);
 }
 
-async function assertPayrollSourcesComplete(preview: PayrollPreview, now: Date) {
-  const nowMs = now.getTime();
-  const timezone = preview.slips[0]?.snapshot.outlet.timezone ?? "Asia/Jakarta";
-  const today = dateInZone(now, timezone);
-  if (preview.period.dateTo >= today) {
+function assertPayrollSourcesComplete(review: PayrollPreview["attendanceReview"]) {
+  if (review.periodOpen) {
     throw new ApiProblem(409, "PAYROLL_PERIOD_NOT_ENDED", "Payroll hanya dapat dikunci setelah seluruh periode berakhir.");
   }
-  const db = await getD1();
-  const openBreak = await db
-    .prepare("SELECT employee_id,work_date FROM employee_breaks WHERE outlet_id=? AND work_date BETWEEN ? AND ? AND ended_at IS NULL LIMIT 1")
-    .bind(preview.period.outletId, preview.period.dateFrom, preview.period.dateTo)
-    .first<{ employee_id: string; work_date: string }>();
-  if (openBreak) {
-    throw new ApiProblem(409, "PAYROLL_OPEN_BREAK", "Masih ada istirahat yang belum diakhiri dalam periode.", { employeeId: openBreak.employee_id, workDate: openBreak.work_date });
+  if (review.openShiftDate) {
+    throw new ApiProblem(409, "PAYROLL_PERIOD_NOT_ENDED", "Masih ada shift dalam periode yang belum berakhir.", { workDate: review.openShiftDate });
   }
-  for (const slip of preview.slips) {
-    const records = await listAttendanceRecords({ employeeId: slip.employeeId, fromWorkDate: preview.period.dateFrom, toWorkDate: preview.period.dateTo, limit: 10_000 });
-    for (const item of slip.snapshot.items) {
-      const scheduled = item.rosterStart && item.rosterEnd
-        ? shiftInterval(item.workDate, item.rosterStart, item.rosterEnd, item.workTimezone ?? timezone)
-        : null;
-      if (scheduled && scheduled.end > nowMs) {
-        throw new ApiProblem(409, "PAYROLL_PERIOD_NOT_ENDED", "Masih ada shift dalam periode yang belum berakhir.", { workDate: item.workDate });
-      }
-      const dayRecords = records.filter((record) => record.workDate === item.workDate);
-      const checkIns = dayRecords.filter((record) => record.type === "Masuk").length;
-      const checkOuts = dayRecords.filter((record) => record.type === "Pulang").length;
-      if (checkIns !== checkOuts && !(scheduled && checkIns + checkOuts === 1)) {
-        throw new ApiProblem(409, "PAYROLL_UNPAIRED_ATTENDANCE", "Masih ada check-in atau check-out yang belum berpasangan.", { employeeId: slip.employeeId, workDate: item.workDate });
-      }
-    }
+  const punch = review.unpaired[0];
+  if (punch) {
+    throw new ApiProblem(409, "PAYROLL_UNPAIRED_ATTENDANCE", "Masih ada check-in atau check-out yang belum berpasangan.", {
+      employeeId: punch.employeeId, workDate: punch.workDate,
+    });
   }
 }
 
@@ -349,8 +334,8 @@ async function initializePayrollSchema() {
   await db.batch([
     db.prepare(`CREATE TRIGGER IF NOT EXISTS payroll_guard_attendance_insert BEFORE INSERT ON attendance_records WHEN EXISTS (SELECT 1 FROM payroll_employee_lock_days l WHERE l.employee_id=NEW.employee_id AND l.work_date=NEW.work_date) BEGIN SELECT RAISE(ABORT, 'PAYROLL_LOCKED'); END`),
     db.prepare(`CREATE TRIGGER IF NOT EXISTS payroll_guard_attendance_update BEFORE UPDATE ON attendance_records WHEN EXISTS (SELECT 1 FROM payroll_employee_lock_days l WHERE (l.employee_id=OLD.employee_id AND l.work_date=OLD.work_date) OR (l.employee_id=NEW.employee_id AND l.work_date=NEW.work_date)) BEGIN SELECT RAISE(ABORT, 'PAYROLL_LOCKED'); END`),
-    db.prepare(`CREATE TRIGGER IF NOT EXISTS payroll_guard_checkout_open_break_insert BEFORE INSERT ON attendance_records WHEN NEW.type='Pulang' AND EXISTS (SELECT 1 FROM employee_breaks b WHERE b.employee_id=NEW.employee_id AND b.ended_at IS NULL) BEGIN SELECT RAISE(ABORT, 'OPEN_BREAK'); END`),
-    db.prepare(`CREATE TRIGGER IF NOT EXISTS payroll_guard_checkout_open_break_update BEFORE UPDATE OF type ON attendance_records WHEN NEW.type='Pulang' AND EXISTS (SELECT 1 FROM employee_breaks b WHERE b.employee_id=NEW.employee_id AND b.ended_at IS NULL) BEGIN SELECT RAISE(ABORT, 'OPEN_BREAK'); END`),
+    db.prepare("DROP TRIGGER IF EXISTS payroll_guard_checkout_open_break_insert"),
+    db.prepare("DROP TRIGGER IF EXISTS payroll_guard_checkout_open_break_update"),
     db.prepare(`CREATE TRIGGER IF NOT EXISTS payroll_guard_attendance_delete BEFORE DELETE ON attendance_records WHEN EXISTS (SELECT 1 FROM payroll_employee_lock_days l WHERE l.employee_id=OLD.employee_id AND l.work_date=OLD.work_date) BEGIN SELECT RAISE(ABORT, 'PAYROLL_LOCKED'); END`),
     db.prepare(`CREATE TRIGGER IF NOT EXISTS payroll_guard_attendance_adjustment_insert BEFORE INSERT ON attendance_adjustments WHEN EXISTS (SELECT 1 FROM payroll_employee_lock_days l WHERE l.employee_id=NEW.employee_id AND l.work_date=NEW.work_date) BEGIN SELECT RAISE(ABORT, 'PAYROLL_LOCKED'); END`),
     db.prepare(`CREATE TRIGGER IF NOT EXISTS payroll_guard_break_insert BEFORE INSERT ON employee_breaks WHEN EXISTS (SELECT 1 FROM payroll_employee_lock_days l WHERE l.employee_id=NEW.employee_id AND l.work_date=NEW.work_date) BEGIN SELECT RAISE(ABORT, 'PAYROLL_LOCKED'); END`),
@@ -395,22 +380,6 @@ export async function assertPayrollUnlocked(employeeId: string, workDate: string
   const db = await getD1();
   const row = await db.prepare("SELECT period_id FROM payroll_employee_lock_days WHERE employee_id=? AND work_date=? LIMIT 1").bind(employeeId, workDate).first<{ period_id: string }>();
   if (row) throw new ApiProblem(409, "PAYROLL_LOCKED", "Payroll tanggal ini telah dikunci dan data sumber tidak dapat diubah.", { periodId: row.period_id, workDate });
-}
-export async function assertNoOpenBreak(employeeId: string) {
-  await ensurePayrollSchema();
-  const db = await getD1();
-  const open = await db
-    .prepare("SELECT id,work_date FROM employee_breaks WHERE employee_id=? AND ended_at IS NULL LIMIT 1")
-    .bind(employeeId)
-    .first<{ id: string; work_date: string }>();
-  if (open) {
-    throw new ApiProblem(
-      409,
-      "OPEN_BREAK",
-      "Akhiri istirahat aktif sebelum melakukan check-out.",
-      { breakId: open.id, workDate: open.work_date },
-    );
-  }
 }
 
 export async function listPayrollRates(employeeIds?: string[]) {
@@ -590,7 +559,6 @@ export async function endMonthlyPayrollRate(input: { rateId: string; effectiveTo
 }
 
 function intervalOverlapMinutes(first: { start: number; end: number }, second: { start: number; end: number }) { return Math.max(0, Math.min(first.end, second.end) - Math.max(first.start, second.start)) / 60_000; }
-function subtractBreakMinutes(interval: { start: number; end: number }, breaks: BreakRow[]) { return breaks.reduce((total, entry) => entry.ended_at ? total + intervalOverlapMinutes(interval, { start: Date.parse(entry.started_at), end: Date.parse(entry.ended_at) }) : total, 0); }
 function attendanceInterval(records: ApiAttendanceRecord[]) {
   const starts = records.filter((record) => record.type === "Masuk").map((record) => Date.parse(record.time)).filter(Number.isFinite);
   const ends = records.filter((record) => record.type === "Pulang").map((record) => Date.parse(record.time)).filter(Number.isFinite);
@@ -624,7 +592,7 @@ async function payrollRoster(from: string, to: string) {
   return results;
 }
 
-function overtimeMetrics(assignment: PayrollRoster | undefined, records: ApiAttendanceRecord[], breaks: BreakRow[], absent: boolean) {
+function overtimeMetrics(assignment: PayrollRoster | undefined, records: ApiAttendanceRecord[], absent: boolean) {
   if (!assignment || assignment.kind !== "work" || absent) return null;
   let checkIn: ApiAttendanceRecord | undefined;
   let checkOut: ApiAttendanceRecord | undefined;
@@ -644,16 +612,11 @@ function overtimeMetrics(assignment: PayrollRoster | undefined, records: ApiAtte
   const start = Date.parse(checkIn.time), end = Date.parse(checkOut.time);
   if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start ||
       !Number.isFinite(assignment.endAt) || assignment.endAt <= assignment.startAt) return null;
-  const interval = { start: Math.max(assignment.endAt, start), end };
-  const actualMinutes = Math.max(0, end - interval.start) / 60_000;
-  const breakMinutes = subtractBreakMinutes(interval, breaks.filter((entry) => entry.outlet_id === assignment.outletId));
-  // Pay only completed minutes after deducting the exact overlapping break duration.
-  const payableMinutes = Math.floor(Math.max(0, actualMinutes - breakMinutes));
+  const minutes = Math.max(0, Math.floor((end - Math.max(assignment.endAt, start)) / 60_000));
   return {
     scheduledEnd: new Date(assignment.endAt).toISOString(),
     checkIn: new Date(start).toISOString(), checkOut: new Date(end).toISOString(),
-    actualMinutes: Math.floor(actualMinutes), breakMinutes: Math.floor(actualMinutes) - payableMinutes,
-    payableMinutes,
+    actualMinutes: minutes, payableMinutes: minutes,
   };
 }
 
@@ -661,18 +624,14 @@ export async function listOvertimeEntries(input: { from: string; to: string; emp
   if (input.outletIds?.length === 0) return [];
   await ensurePayrollSchema();
   assertDateRange(input.from, input.to);
-  const db = await getD1();
-  const [roster, attendance, absences, master, { results: breaks = [] }] = await Promise.all([
+  const [roster, attendance, absences, master] = await Promise.all([
     payrollRoster(input.from, input.to),
     listAttendanceRecords({ employeeId: input.employeeId, fromWorkDate: input.from, toWorkDate: input.to, limit: null }),
     listApprovedAbsences(input.from, input.to),
     listAdminMasterData(),
-    db.prepare(`SELECT * FROM employee_breaks WHERE work_date BETWEEN ? AND ?${input.employeeId ? " AND employee_id=?" : ""}`)
-      .bind(input.from, input.to, ...(input.employeeId ? [input.employeeId] : [])).all<BreakRow>(),
   ]);
   const dayKey = (employeeId: string, workDate: string | undefined) => `${employeeId}:${workDate}`;
   const punches = groupPayrollRows(attendance, (row) => dayKey(row.employeeId, row.workDate));
-  const breakGroups = groupPayrollRows(breaks, (row) => dayKey(row.employee_id, row.work_date));
   const absenceDays = new Set(absences.map((row) => dayKey(row.employeeId, row.workDate)));
   const names = new Map(master.employees.map((row) => [row.id, row.name]));
   const outlets = new Map(master.outlets.map((row) => [row.id, row]));
@@ -681,7 +640,7 @@ export async function listOvertimeEntries(input: { from: string; to: string; emp
     if (input.employeeId && assignment.employeeId !== input.employeeId) continue;
     if (input.outletIds && !input.outletIds.includes(assignment.outletId)) continue;
     const key = dayKey(assignment.employeeId, assignment.workDate);
-    const metrics = overtimeMetrics(assignment, punches.get(key) ?? [], breakGroups.get(key) ?? [], absenceDays.has(key));
+    const metrics = overtimeMetrics(assignment, punches.get(key) ?? [], absenceDays.has(key));
     if (!metrics || metrics.actualMinutes <= 0) continue;
     entries.push({ id: assignment.id, employeeId: assignment.employeeId,
       employeeName: names.get(assignment.employeeId) ?? assignment.employeeId,
@@ -690,35 +649,6 @@ export async function listOvertimeEntries(input: { from: string; to: string; emp
       workDate: assignment.workDate, ...metrics });
   }
   return entries;
-}
-
-export async function getEmployeeBreakState(employeeId: string, from: string, to: string) {
-  await ensurePayrollSchema(); const db = await getD1();
-  const { results = [] } = await db.prepare("SELECT * FROM employee_breaks WHERE employee_id=? AND (ended_at IS NULL OR work_date BETWEEN ? AND ?) ORDER BY started_at DESC").bind(employeeId, from, to).all<BreakRow>();
-  return results.map((row) => ({ id: row.id, employeeId: row.employee_id, outletId: row.outlet_id, workDate: row.work_date, startedAt: row.started_at, endedAt: row.ended_at }));
-}
-
-export async function startEmployeeBreak(input: { employeeId: string; requestId: string }) {
-  await ensurePayrollSchema(); const db = await getD1();
-  const checkIn = await db.prepare("SELECT work_date,outlet_id FROM attendance_records WHERE employee_id=? AND type='Masuk' AND deleted=0 AND NOT EXISTS (SELECT 1 FROM attendance_records p WHERE p.employee_id=attendance_records.employee_id AND p.work_date=attendance_records.work_date AND p.type='Pulang' AND p.deleted=0) ORDER BY time DESC LIMIT 1").bind(input.employeeId).first<{ work_date: string; outlet_id: string }>();
-  if (!checkIn) throw new ApiProblem(409, "ACTIVE_CHECK_IN_REQUIRED", "Istirahat hanya dapat dimulai saat sedang check-in.");
-  await assertPayrollUnlocked(input.employeeId, checkIn.work_date);
-  const id = crypto.randomUUID();
-  try { await db.prepare("INSERT INTO employee_breaks (id,employee_id,outlet_id,work_date,started_at) VALUES (?,?,?,?,?)").bind(id, input.employeeId, checkIn.outlet_id, checkIn.work_date, new Date().toISOString()).run(); }
-  catch (error) { if (String(error).includes("UNIQUE")) throw new ApiProblem(409, "BREAK_ALREADY_OPEN", "Masih ada istirahat yang belum diakhiri."); throw error; }
-  await appendAuditLog({ action: "employee.break.start", actor: { id: input.employeeId, role: "employee", type: "employee" }, targetType: "employee_break", targetId: id, requestId: input.requestId, details: { workDate: checkIn.work_date } });
-  return id;
-}
-
-export async function endEmployeeBreak(employeeId: string, requestId: string) {
-  await ensurePayrollSchema(); const db = await getD1();
-  const open = await db.prepare("SELECT * FROM employee_breaks WHERE employee_id=? AND ended_at IS NULL LIMIT 1").bind(employeeId).first<BreakRow>();
-  if (!open) throw new ApiProblem(409, "NO_OPEN_BREAK", "Tidak ada istirahat aktif.");
-  await assertPayrollUnlocked(employeeId, open.work_date);
-  const endedAt = new Date().toISOString();
-  const result = await db.prepare("UPDATE employee_breaks SET ended_at=? WHERE id=? AND ended_at IS NULL").bind(endedAt, open.id).run();
-  if ((result.meta?.changes ?? 0) !== 1) throw new ApiProblem(409, "BREAK_ALREADY_ENDED", "Istirahat sudah diakhiri.");
-  await appendAuditLog({ action: "employee.break.end", actor: { id: employeeId, role: "employee", type: "employee" }, targetType: "employee_break", targetId: open.id, requestId, details: { endedAt } });
 }
 
 async function attendancePolicyRows(outletIds?: string[], through?: string) {
@@ -798,15 +728,14 @@ type PayrollLockSources = {
   additionsJson: string;
 };
 
-async function computePreview(periodId: string, outletId: string, dateFrom: string, dateTo: string, lock?: PayrollLockSources): Promise<PayrollPreview> {
+async function computePreview(periodId: string, outletId: string, dateFrom: string, dateTo: string, lock?: PayrollLockSources): Promise<Omit<PayrollPreview, "pendingRequests">> {
   const db = await getD1();
-  const [master, roster, absences, { results: rateRows = [] }, { results: bulkMeals = [] }, { results: breaks = [] }, attendance, additionsRow] = await Promise.all([
+  const [master, roster, absences, { results: rateRows = [] }, { results: bulkMeals = [] }, attendance, additionsRow] = await Promise.all([
     listAdminMasterData(),
     payrollRoster(dateFrom, dateTo),
     listApprovedAbsences(dateFrom, dateTo),
     db.prepare(`${RATE_SELECT} WHERE r.effective_from<=? AND COALESCE(r.effective_to,'9999-12-31')>=? ORDER BY r.effective_from DESC`).bind(dateTo, dateFrom).all<RateRow>(),
     db.prepare(`${BULK_MEAL_SELECT} WHERE effective_from<=? ORDER BY effective_from DESC`).bind(dateTo).all<BulkMealRate>(),
-    db.prepare("SELECT * FROM employee_breaks WHERE work_date BETWEEN ? AND ?").bind(dateFrom, dateTo).all<BreakRow>(),
     listAttendanceRecords({ fromWorkDate: dateFrom, toWorkDate: dateTo, limit: null }),
     db.prepare(`SELECT (${PAYROLL_ADDITIONS_SQL}) additions`).bind(periodId).first<{ additions: string }>(),
   ]);
@@ -830,11 +759,15 @@ async function computePreview(periodId: string, outletId: string, dateFrom: stri
   const rateGroups = groupPayrollRows(rateRows.filter((row) => employeeIds.has(row.employee_id)).map(mapRate), (row) => row.employeeId);
   const rosterGroups = groupPayrollRows(roster.filter((row) => row.kind === "work"), (row) => row.employeeId);
   const absenceGroups = groupPayrollRows(absences, (row) => row.employeeId);
-  const breakGroups = groupPayrollRows(breaks, (row) => row.employee_id);
   const attendanceGroups = groupPayrollRows(attendance, (row) => row.employeeId);
   const timezones = new Map(master.outlets.map((row) => [row.id, row.timezone ?? "Asia/Jakarta"]));
   const timezone = timezones.get(outletId) ?? "Asia/Jakarta";
   const now = lock?.now.getTime() ?? Date.now();
+  const attendanceReview: PayrollPreview["attendanceReview"] = {
+    periodOpen: dateTo >= dateInZone(new Date(now), timezone),
+    openShiftDate: null,
+    unpaired: [],
+  };
   const datedPolicies = (await attendancePolicyRows([outletId], dateTo)).map((row) => ({
     policy: mapAttendancePolicy(row), revision: row.revision,
   }));
@@ -864,7 +797,6 @@ async function computePreview(periodId: string, outletId: string, dateFrom: stri
     const employeeRoster = new Map(rosterGroups.get(employee.id)?.map((row) => [row.workDate, row]));
     const employeeAbsences = new Map(absenceGroups.get(employee.id)?.map((row) => [row.workDate, row]));
     const employeePunches = groupPayrollRows(attendanceGroups.get(employee.id) ?? [], (row) => row.workDate);
-    const employeeBreaks = groupPayrollRows(breakGroups.get(employee.id) ?? [], (row) => row.work_date);
     const rateIds = lock ? new Map<string, { rateId: string; mealRevision: string }>() : undefined;
     const items: PayrollDayItem[] = [];
     const uncoveredWorkDates: string[] = [];
@@ -881,7 +813,6 @@ async function computePreview(periodId: string, outletId: string, dateFrom: stri
         continue;
       }
       const monthlySalary = rate.monthlyBaseSalary;
-      const dayBreaks = employeeBreaks.get(workDate) ?? [];
       const acceptedRecords = records.filter((record) => record.status !== "Ditolak");
       const attendanceTime = attendanceInterval(acceptedRecords);
       const bulkMeal = employeeMeals?.find((entry) => entry.effectiveFrom <= workDate);
@@ -890,13 +821,22 @@ async function computePreview(periodId: string, outletId: string, dateFrom: stri
         ? dailyMeal : 0;
       const workTimezone = assignment ? timezones.get(assignment.outletId) ?? timezone : timezone;
       const scheduled = assignment ? { start: assignment.startAt, end: assignment.endAt } : null;
+      if (scheduled && scheduled.end > now) attendanceReview.openShiftDate ??= workDate;
+      if (records.length > 1 || (records.length === 1 && !scheduled)) {
+        let checkIns = 0, checkOuts = 0;
+        for (const { type } of records) {
+          if (type === "Masuk") checkIns++;
+          else if (type === "Pulang") checkOuts++;
+        }
+        if (checkIns !== checkOuts && !(scheduled && checkIns + checkOuts === 1)) {
+          attendanceReview.unpaired.push({ employeeId: employee.id, employeeName: employee.name, workDate });
+        }
+      }
       const scheduledMinutes = scheduled ? Math.round((scheduled.end - scheduled.start) / 60_000) : 0;
-      const actualRegularRaw = scheduled && attendanceTime ? intervalOverlapMinutes(scheduled, attendanceTime) : 0;
-      const breakMinutes = scheduled && attendanceTime ? subtractBreakMinutes({ start: Math.max(scheduled.start, attendanceTime.start), end: Math.min(scheduled.end, attendanceTime.end) }, dayBreaks) : 0;
-      const actualRegularMinutes = Math.max(0, Math.round(actualRegularRaw - breakMinutes));
+      const actualRegularMinutes = scheduled && attendanceTime ? Math.round(intervalOverlapMinutes(scheduled, attendanceTime)) : 0;
       const payableRegularMinutes = absence ? (absence.paid ? scheduledMinutes : 0) : actualRegularMinutes;
       const { actualMinutes: actualOvertimeMinutes, payableMinutes: payableOvertimeMinutes } =
-        overtimeMetrics(assignment, records, dayBreaks, !!absence) ?? { actualMinutes: 0, payableMinutes: 0 };
+        overtimeMetrics(assignment, records, !!absence) ?? { actualMinutes: 0, payableMinutes: 0 };
       if (employee.status === "Nonaktif" && !rate.effectiveTo) needsEndDate = true;
       const attendancePolicy = policyByDay.get(workDate)?.policy;
       const deductionRates = attendancePolicy?.basisPoints ?? DEFAULT_DEDUCTION_RATES;
@@ -918,7 +858,7 @@ async function computePreview(periodId: string, outletId: string, dateFrom: stri
         workDate, rosterStart: assignment?.start ?? null, rosterEnd: assignment?.end ?? null,
         absenceKind: absence?.kind ?? null, absencePaid: absence?.paid ?? false,
         scheduledMinutes, actualRegularMinutes, payableRegularMinutes, actualOvertimeMinutes, payableOvertimeMinutes,
-        breakMinutes: Math.round(breakMinutes), regularAmount, overtimeAmount: roundMoney(rate.overtimeHourlyRate, payableOvertimeMinutes),
+        regularAmount, overtimeAmount: roundMoney(rate.overtimeHourlyRate, payableOvertimeMinutes),
         mealAllowanceAmount,
         deductionsAmount, deductionReason, deductionLines,
         attendancePolicy: { effectiveFrom: attendancePolicy?.effectiveFrom ?? null, monthlyBaseSalary: monthlySalary },
@@ -955,24 +895,33 @@ async function computePreview(periodId: string, outletId: string, dateFrom: stri
     const employeeName = master.employees.find(({ id }) => id === employeeId)?.name ?? employeeId;
     return entries.map((entry) => ({ ...entry, employeeId, employeeName }));
   }).flat();
-  return { period: { id: periodId, outletId, outletName: outlet.name, dateFrom, dateTo, status: "preview", employeeCount: slips.length, regularAmount: total("regularAmount"), overtimeAmount: total("overtimeAmount"), deductionsAmount: total("deductionsAmount"), originalNetAmount: total("originalNetAmount"), adjustmentTotal: 0, finalNetAmount: total("originalNetAmount"), createdAt: new Date(now).toISOString(), lockedAt: null }, slips, missingRateEmployees, inactiveMonthlyEmployees, unassignedAdditions };
+  return { period: { id: periodId, outletId, outletName: outlet.name, dateFrom, dateTo, status: "preview", employeeCount: slips.length, regularAmount: total("regularAmount"), overtimeAmount: total("overtimeAmount"), deductionsAmount: total("deductionsAmount"), originalNetAmount: total("originalNetAmount"), adjustmentTotal: 0, finalNetAmount: total("originalNetAmount"), createdAt: new Date(now).toISOString(), lockedAt: null }, slips, missingRateEmployees, inactiveMonthlyEmployees, unassignedAdditions, attendanceReview };
 }
 
-export async function createPayrollPreview(input: { outletId: string; dateFrom: string; dateTo: string; actorAdminId: string; requestId: string }) {
+async function reviewPreview(periodId: string, outletId: string, dateFrom: string, dateTo: string, outletRequestsOnly: boolean): Promise<PayrollPreview> {
+  const preview = await computePreview(periodId, outletId, dateFrom, dateTo);
+  const db = await getD1();
+  const days = outletRequestsOnly ? [] : preview.slips.flatMap(({ employeeId, snapshot }) =>
+    snapshot.items.map(({ workDate }) => ({ employeeId, workDate })));
+  const pendingRequests = await payrollPendingRequests(db, { outlet_id: outletId, date_from: dateFrom, date_to: dateTo }, JSON.stringify(days));
+  return { ...preview, pendingRequests };
+}
+
+export async function createPayrollPreview(input: { outletId: string; dateFrom: string; dateTo: string; actorAdminId: string; requestId: string; outletRequestsOnly: boolean }) {
   await ensurePayrollSchema(); assertDateRange(input.dateFrom, input.dateTo); const db = await getD1();
   const locked = await db.prepare("SELECT id FROM payroll_periods WHERE outlet_id=? AND status='locked' AND date_from<=? AND date_to>=? LIMIT 1").bind(input.outletId, input.dateTo, input.dateFrom).first<{ id: string }>();
   if (locked) throw new ApiProblem(409, "PAYROLL_PERIOD_OVERLAP", "Rentang payroll bertumpang tindih dengan periode terkunci.", { periodId: locked.id });
   const id = crypto.randomUUID(); await db.prepare("INSERT INTO payroll_periods (id,outlet_id,date_from,date_to,created_by_admin_id) VALUES (?,?,?,?,?)").bind(id, input.outletId, input.dateFrom, input.dateTo, input.actorAdminId).run();
-  const preview = await computePreview(id, input.outletId, input.dateFrom, input.dateTo);
+  const preview = await reviewPreview(id, input.outletId, input.dateFrom, input.dateTo, input.outletRequestsOnly);
   await appendAuditLog({ action: "payroll.preview.create", actor: { id: input.actorAdminId, role: "admin", type: "admin" }, targetType: "payroll_period", targetId: id, requestId: input.requestId, details: { outletId: input.outletId, dateFrom: input.dateFrom, dateTo: input.dateTo } });
   return preview;
 }
 
-export async function previewPayrollPeriod(periodId: string) {
+export async function previewPayrollPeriod(periodId: string, outletRequestsOnly: boolean) {
   await ensurePayrollSchema(); const db = await getD1(); const row = await db.prepare("SELECT * FROM payroll_periods WHERE id=?").bind(periodId).first<{ id: string; outlet_id: string; date_from: string; date_to: string; status: string }>();
   if (!row) throw new ApiProblem(404, "PAYROLL_PERIOD_NOT_FOUND", "Periode payroll tidak ditemukan.");
   if (row.status !== "preview") throw new ApiProblem(409, "PAYROLL_ALREADY_LOCKED", "Periode telah dikunci; gunakan slip snapshot.");
-  return computePreview(row.id, row.outlet_id, row.date_from, row.date_to);
+  return reviewPreview(row.id, row.outlet_id, row.date_from, row.date_to, outletRequestsOnly);
 }
 
 export async function changePayrollAddition(input: {
@@ -983,7 +932,8 @@ export async function changePayrollAddition(input: {
   await ensurePayrollSchema();
   const db = await getD1();
   const previewOnly = "EXISTS (SELECT 1 FROM payroll_periods WHERE id=? AND status='preview')";
-  const period = await db.prepare("SELECT status FROM payroll_periods WHERE id=?").bind(input.periodId).first<{ status: string }>();
+  const period = await db.prepare("SELECT status,outlet_id,date_from,date_to FROM payroll_periods WHERE id=?")
+    .bind(input.periodId).first<Pick<PeriodRow, "status" | "outlet_id" | "date_from" | "date_to">>();
   if (!period) throw new ApiProblem(404, "PAYROLL_PERIOD_NOT_FOUND", "Periode payroll tidak ditemukan.");
   const alreadyLocked = () => new ApiProblem(409, "PAYROLL_ALREADY_LOCKED", "Tambahan gaji hanya dapat diubah sebelum periode dikunci.");
   if (period.status !== "preview") throw alreadyLocked();
@@ -993,7 +943,7 @@ export async function changePayrollAddition(input: {
   let additionId: string;
   let statement: D1PreparedStatementLike;
   if (input.action === "add") {
-    const preview = await previewPayrollPeriod(input.periodId);
+    const preview = await computePreview(input.periodId, period.outlet_id, period.date_from, period.date_to);
     if (!preview.slips.some(({ employeeId }) => employeeId === input.employeeId)) {
       throw new ApiProblem(422, "PAYROLL_ADDITION_EMPLOYEE", "Karyawan tidak memiliki slip dalam pratinjau periode ini.");
     }
@@ -1022,8 +972,10 @@ export async function changePayrollAddition(input: {
   return additionId;
 }
 
-async function payrollPendingProblem(db: D1DatabaseLike,
-  period: Pick<PeriodRow, "outlet_id" | "date_from" | "date_to">, lockItemsJson: string) {
+const PENDING_PAYROLL_MESSAGE = "Tinjau pengajuan yang menahan penguncian payroll.";
+
+async function payrollPendingRequests(db: D1DatabaseLike,
+  period: Pick<PeriodRow, "outlet_id" | "date_from" | "date_to">, lockItemsJson: string): Promise<PayrollPendingRequests | null> {
   // Match both lock guards: pending work in the payroll outlet, or on any employee day being locked.
   const { results = [] } = await db.prepare(`WITH bounds AS (
     SELECT ? outlet_id, ? date_from, ? date_to
@@ -1038,9 +990,7 @@ async function payrollPendingProblem(db: D1DatabaseLike,
     .all<{ id: string }>();
   if (!results.length) return null;
   const workforceIds = results.map(({ id }) => id);
-  return new ApiProblem(409, "PAYROLL_PENDING_REQUESTS", "Tinjau pengajuan yang menahan penguncian payroll.", {
-    pendingWorkforce: workforceIds.length, workforceIds,
-  } satisfies PayrollPendingRequests);
+  return { pendingWorkforce: workforceIds.length, workforceIds };
 }
 
 export async function lockPayrollPeriod(input: { periodId: string; actorAdminId: string; requestId: string }) {
@@ -1059,13 +1009,13 @@ export async function lockPayrollPeriod(input: { periodId: string; actorAdminId:
     }));
   });
   const lockItemsJson = JSON.stringify(lockItems);
-  const pendingProblem = await payrollPendingProblem(db, period, lockItemsJson);
-  if (pendingProblem) throw pendingProblem;
+  const pendingRequests = await payrollPendingRequests(db, period, lockItemsJson);
+  if (pendingRequests) throw new ApiProblem(409, "PAYROLL_PENDING_REQUESTS", PENDING_PAYROLL_MESSAGE, pendingRequests);
   if (preview.unassignedAdditions.length) throw new ApiProblem(409, "PAYROLL_ADDITION_UNASSIGNED", "Hapus tambahan untuk karyawan yang tidak lagi memiliki slip, atau perbaiki data gajinya.");
   if (preview.missingRateEmployees.length) throw new ApiProblem(409, "PAYROLL_RATE_MISSING", "Tetapkan gaji pokok bulanan yang berlaku untuk karyawan dalam periode sebelum mengunci payroll.", { employees: preview.missingRateEmployees });
   if (!preview.slips.length) throw new ApiProblem(409, "PAYROLL_EMPTY", "Tidak ada data payroll yang dapat dikunci pada periode ini.");
   if (preview.inactiveMonthlyEmployees.length) throw new ApiProblem(409, "MONTHLY_RATE_END_REQUIRED", "Tentukan tanggal terakhir dibayar untuk karyawan nonaktif sebelum mengunci payroll.", { employees: preview.inactiveMonthlyEmployees });
-  await assertPayrollSourcesComplete(preview, now);
+  assertPayrollSourcesComplete(preview.attendanceReview);
   await installLockSourceGuard();
   const { results: fingerprints = [] } = await db.prepare(`WITH source AS (
     SELECT key, value->>'employeeId' employee_id, value->>'workDate' work_date FROM json_each(?)
@@ -1102,11 +1052,10 @@ export async function lockPayrollPeriod(input: { periodId: string; actorAdminId:
   } catch (error) {
     const message = String(error);
     if (message.includes("PAYROLL_PENDING_REQUESTS") || message.includes("PAYROLL_SOURCE_CHANGED")) {
-      const pending = await payrollPendingProblem(db, period, lockItemsJson);
-      if (pending) throw pending;
+      const pending = await payrollPendingRequests(db, period, lockItemsJson);
+      if (pending) throw new ApiProblem(409, "PAYROLL_PENDING_REQUESTS", PENDING_PAYROLL_MESSAGE, pending);
       throw new ApiProblem(409, "PAYROLL_SOURCE_CHANGED", "Data payroll berubah saat penguncian. Hitung ulang pratinjau.");
     }
-    if (message.includes("PAYROLL_OPEN_BREAK")) throw new ApiProblem(409, "PAYROLL_OPEN_BREAK", "Istirahat aktif muncul saat penguncian. Akhiri istirahat lalu hitung ulang.");
     if (message.includes("PAYROLL_UNPAIRED_ATTENDANCE")) throw new ApiProblem(409, "PAYROLL_UNPAIRED_ATTENDANCE", "Masih ada check-in atau check-out yang belum berpasangan.");
     if (message.includes("UNIQUE") || message.includes("constraint")) throw new ApiProblem(409, "PAYROLL_LOCK_CONFLICT", "Periode bertumpang tindih atau dikunci bersamaan oleh proses lain. Muat ulang data.");
     throw error;

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createHarness, seedLegacyStaffingRule } from "./crud-harness.mjs";
+import { createHarness, seedArchivedApproverDelegation, seedLegacyStaffingRule } from "./crud-harness.mjs";
 
 function dateFromToday(days) {
   const date = new Date();
@@ -28,18 +28,18 @@ test("workforce requests cover supported CRUD, private evidence, grants, and app
     permission: dateFromToday(14),
     sickCancel: dateFromToday(18),
     correction: dateFromToday(22),
-    delegation: dateFromToday(26),
+    awaySick: dateFromToday(26),
     employeeCancel: dateFromToday(30),
   };
   const mobile = await Promise.all([h.mobile(0), h.mobile(1), h.mobile(2)]);
   const adminRequests = (cookie, query = "") => h.api(`/api/operations/requests?from=${from}&to=${to}${query}`, { cookie });
   const mobileRequests = (index, query = "") => h.api(`/api/v1/mobile/requests?from=${from}&to=${to}${query}`, { headers: mobile[index] });
-  const saveRoster = (employeeIndex, workDate) => h.api("/api/operations/roster", {
+  const saveRoster = (employeeIndex, workDate, outletId = h.employees[employeeIndex].outletId) => h.api("/api/operations/roster", {
     cookie: h.adminCookie,
     body: {
       action: "assignment.save",
       employeeId: h.employees[employeeIndex].id,
-      outletId: h.employees[employeeIndex].outletId,
+      outletId,
       workDate,
       shiftKey: "shift1",
       kind: "work",
@@ -58,13 +58,14 @@ test("workforce requests cover supported CRUD, private evidence, grants, and app
   });
 
   await t.test("provisions dated roster through the public API", async () => {
-    for (const workDate of [dates.leave, dates.correction, dates.delegation]) {
+    for (const workDate of [dates.leave, dates.correction]) {
       await saveRoster(0, workDate);
     }
+    await saveRoster(0, dates.awaySick, h.outlets[1].id);
     const options = await mobileRequests(0);
     assert.deepEqual(
       options.correctionOptions.map(item => item.workDate).filter(value => Object.values(dates).includes(value)).sort(),
-      [dates.correction, dates.delegation, dates.leave].sort(),
+      [dates.correction, dates.awaySick, dates.leave].sort(),
     );
   });
 
@@ -150,6 +151,7 @@ test("workforce requests cover supported CRUD, private evidence, grants, and app
     seedLegacyStaffingRule(h);
     const approved = await decide(h.managerCookies[0], leaveId, "approve", { paid: true });
     assert.equal(approved.request.status, "approved");
+    assert.equal(approved.request.decidedByAdminId, h.managers[0].id);
     assert.equal(approved.request.paid, true);
     assert.equal(approved.request.chargedDays, 1);
     const master = await h.api("/api/master", { cookie: h.adminCookie });
@@ -168,28 +170,32 @@ test("workforce requests cover supported CRUD, private evidence, grants, and app
   });
 
   let permissionId;
-  await t.test("rejects permission requests and prevents creator self-approval", async () => {
-    const created = await h.api("/api/operations/requests", {
-      cookie: h.managerCookies[0],
-      body: {
-        action: "create",
-        employeeId: h.employees[0].id,
-        kind: "permission",
-        startDate: dates.permission,
-        endDate: dates.permission,
-        reason: "Personal administration appointment",
-        paid: false,
-      },
-    }, 201);
+  await t.test("takes absence requests only from employees and lets the outlet manager reject directly", async () => {
+    for (const kind of ["leave", "permission", "sick"]) {
+      await expectProblem(h, "/api/operations/requests", {
+        cookie: h.adminCookie,
+        body: {
+          action: "create", employeeId: h.employees[0].id, kind,
+          startDate: dates.permission, endDate: dates.permission,
+          reason: "Personal administration appointment", paid: false,
+        },
+      }, 422, "INVALID_FIELD");
+    }
+    const created = await createMobile(0, "permission", dates.permission, "Personal administration appointment");
     permissionId = created.request.id;
 
     await expectProblem(h, "/api/operations/requests", {
       cookie: h.managerCookies[0],
-      body: { action: "decide", requestId: permissionId, decision: "reject", decisionNote: "Self rejection attempt" },
-    }, 409, "SELF_APPROVAL_FORBIDDEN");
-    const rejected = await decide(h.adminCookie, permissionId, "reject");
+      body: { action: "decide", requestId: permissionId, decision: "reject", decisionNote: "" },
+    }, 422, "INVALID_FIELD");
+    const rejected = await decide(h.managerCookies[0], permissionId, "reject");
     assert.equal(rejected.request.status, "rejected");
     assert.equal(rejected.request.decisionNote, "reject after complete review");
+    assert.equal(rejected.request.decidedByAdminId, h.managers[0].id);
+    await expectProblem(h, "/api/operations/requests", {
+      cookie: h.adminCookie,
+      body: { action: "decide", requestId: permissionId, decision: "approve", decisionNote: "Already decided by the manager" },
+    }, 409, "REQUEST_ALREADY_DECIDED");
     assert.equal(h.db.prepare("SELECT COUNT(*) AS count FROM workforce_absences WHERE request_id=?").get(permissionId).count, 0);
   });
 
@@ -236,40 +242,45 @@ test("workforce requests cover supported CRUD, private evidence, grants, and app
     assert.throws(() => h.db.prepare("DELETE FROM attendance_adjustments WHERE id=?").run(adjustment.id), /ATTENDANCE_ADJUSTMENT_IMMUTABLE/);
   });
 
-  let delegatedId;
-  await t.test("creates, lists, applies, and deletes an approver delegation", async () => {
-    const created = await createMobile(0, "sick", dates.delegation, "Recovery leave with supporting evidence");
-    delegatedId = created.request.id;
-    assert.equal((await adminRequests(h.managerCookies[1])).requests.some(item => item.id === delegatedId), false);
+  let awaySickId;
+  await t.test("routes to the dated work outlet and ignores active historical delegations", async () => {
+    const delegationId = seedArchivedApproverDelegation(h, 1, dateFromToday(-1), dateFromToday(60));
+    assert.equal((await h.request("/api/operations/requests/delegations", { cookie: h.adminCookie })).status, 404);
+    const created = await createMobile(0, "sick", dates.awaySick, "Recovery leave with supporting evidence");
+    awaySickId = created.request.id;
+    assert.equal(created.request.outletId, h.outlets[1].id);
 
-    const delegation = await h.api("/api/operations/requests/delegations", {
-      cookie: h.managerCookies[0],
-      body: {
-        action: "create",
-        principalAdminId: h.managers[0].id,
-        delegateAdminId: h.managers[1].id,
-        outletId: h.outlets[0].id,
-        validFrom: dateFromToday(-1),
-        validTo: dateFromToday(60),
-        reason: "Temporary request approval coverage",
-      },
+    const query = `&status=pending&requestIds=${awaySickId}`;
+    assert.deepEqual((await adminRequests(h.managerCookies[0], query)).requests, []);
+    assert.deepEqual((await adminRequests(h.managerCookies[1], query)).requests.map(item => item.id), [awaySickId]);
+    for (const decision of ["approve", "reject"]) {
+      await expectProblem(h, "/api/operations/requests", {
+        cookie: h.managerCookies[0],
+        body: { action: "decide", requestId: awaySickId, decision, decisionNote: "Outside the manager's outlet scope" },
+      }, 403, "OUTLET_FORBIDDEN");
+    }
+
+    const evidence = new TextEncoder().encode("private sick evidence");
+    const upload = { method: "PUT", headers: { "content-type": "application/pdf" }, raw: evidence };
+    const attachment = `/api/operations/requests/${awaySickId}/attachment`;
+    await expectProblem(h, attachment, { ...upload, cookie: h.managerCookies[0] }, 403, "OUTLET_FORBIDDEN");
+    await h.api(`/api/v1/mobile/requests/${awaySickId}/attachment`, {
+      ...upload, headers: { ...upload.headers, ...mobile[0] },
     }, 201);
-    const delegatedList = await h.api("/api/operations/requests/delegations", { cookie: h.managerCookies[1] });
-    assert.equal(delegatedList.delegations.some(item => item.id === delegation.delegationId), true);
-    assert.equal((await adminRequests(h.managerCookies[1])).requests.some(item => item.id === delegatedId), true);
-
-    const approved = await decide(h.managerCookies[1], delegatedId, "approve", { paid: false });
-    assert.equal(approved.request.status, "approved");
-    await expectProblem(h, "/api/operations/requests/delegations", {
-      cookie: h.managerCookies[1],
-      body: { action: "delete", delegationId: delegation.delegationId },
-    }, 403, "FORBIDDEN");
-    await h.api("/api/operations/requests/delegations", {
+    for (const method of ["GET", "DELETE"]) {
+      await expectProblem(h, attachment, { method, cookie: h.managerCookies[0] }, 403, "OUTLET_FORBIDDEN");
+    }
+    const response = await h.request(attachment, { cookie: h.managerCookies[1] });
+    assert.equal(response.status, 200);
+    assert.deepEqual(new Uint8Array(await response.arrayBuffer()), evidence);
+    await expectProblem(h, `/api/operations/requests/balances?employeeId=${h.employees[2].id}&asOf=${dates.awaySick}`, {
       cookie: h.managerCookies[0],
-      body: { action: "delete", delegationId: delegation.delegationId },
-    });
-    assert.equal((await h.api("/api/operations/requests/delegations", { cookie: h.managerCookies[0] })).delegations.some(item => item.id === delegation.delegationId), false);
-    assert.equal((await adminRequests(h.managerCookies[1])).requests.some(item => item.id === delegatedId), false);
+    }, 403, "OUTLET_FORBIDDEN");
+
+    const approved = await decide(h.managerCookies[1], awaySickId, "approve", { paid: false });
+    assert.equal(approved.request.status, "approved");
+    assert.equal(approved.request.decidedByAdminId, h.managers[1].id);
+    assert.equal(h.db.prepare("SELECT id FROM workforce_approver_delegations WHERE id=?").get(delegationId).id, delegationId);
   });
 
   await t.test("rejects new requests on immutable payroll lock days", async () => {
@@ -314,7 +325,7 @@ test("workforce requests cover supported CRUD, private evidence, grants, and app
       [permissionId, ["permission", "rejected"]],
       [sickCancelledId, ["sick", "cancelled"]],
       [correctionId, ["correction", "approved"]],
-      [delegatedId, ["sick", "approved"]],
+      [awaySickId, ["sick", "approved"]],
       [employeeCancelledId, ["leave", "cancelled"]],
     ]);
     for (const [id, [kind, status]] of expected) {

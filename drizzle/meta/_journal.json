@@ -141,6 +141,13 @@
       "when": 1795580294562,
       "tag": "0019_automatic_overtime",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "6",
+      "when": 1795580294563,
+      "tag": "0020_retire_employee_breaks",
+      "breakpoints": true
     }
   ]
 }

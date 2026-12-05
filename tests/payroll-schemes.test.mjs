@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test, { after, before } from "node:test";
 import { createHarness } from "./crud-harness.mjs";
 
@@ -48,14 +49,37 @@ test("legacy daily rates and locked slips survive without feeding new monthly pa
     employee: { id: legacyEmployee.id, code: legacyEmployee.code, name: legacyEmployee.name, position: legacyEmployee.position, outletId },
     outlet: { id: outletId, name: h.outlets[0].name, timezone: "Asia/Jakarta" },
     period: { id: "daily-history", dateFrom: lockDate, dateTo: lockDate, lockedAt },
-    currency: "IDR", salaryScheme: "daily", rates: [], items: [],
-    totals: { regularAmount: 150_000, overtimeAmount: 0, deductionsAmount: 0, originalNetAmount: 150_000 },
+    currency: "IDR", salaryScheme: "daily", rates: [],
+    items: [{
+      workDate: lockDate, rosterStart: "08:00", rosterEnd: "16:00", absenceKind: null, absencePaid: false,
+      scheduledMinutes: 480, actualRegularMinutes: 450, payableRegularMinutes: 450, breakMinutes: 30,
+      actualOvertimeMinutes: 60, payableOvertimeMinutes: 30, regularAmount: 150_000, overtimeAmount: 10_000, deductionsAmount: 0,
+    }],
+    totals: {
+      scheduledMinutes: 480, actualRegularMinutes: 450, payableRegularMinutes: 450,
+      actualOvertimeMinutes: 60, payableOvertimeMinutes: 30, regularAmount: 150_000, overtimeAmount: 10_000,
+      deductionsAmount: 0, originalNetAmount: 160_000,
+    },
   };
   h.db.prepare(`INSERT INTO payroll_periods (id,outlet_id,date_from,date_to,status,created_by_admin_id,locked_by_admin_id,locked_at)
     VALUES ('daily-history',?,?,?,'locked',?,?,?)`).run(outletId, lockDate, lockDate, actor, actor, lockedAt);
   h.db.prepare(`INSERT INTO payroll_slips
     (id,period_id,employee_id,outlet_id,snapshot_json,regular_amount,overtime_amount,deductions_amount,original_net_amount)
-    VALUES ('daily-slip','daily-history',?,?,?,150000,0,0,150000)`).run(legacyEmployee.id, outletId, JSON.stringify(legacySnapshot));
+    VALUES ('daily-slip','daily-history',?,?,?,150000,10000,0,160000)`).run(legacyEmployee.id, outletId, JSON.stringify(legacySnapshot));
+  const archiveStart = `${lockDate}T04:00:00.000Z`;
+  h.db.prepare(`INSERT INTO employee_breaks (id,employee_id,outlet_id,work_date,started_at)
+    VALUES ('daily-break',?,?,?,?)`).run(legacyEmployee.id, outletId, lockDate, archiveStart);
+  const originalMigration = readFileSync(new URL("../drizzle/0008_payroll_operations.sql", import.meta.url), "utf8");
+  h.db.exec(originalMigration.split("--> statement-breakpoint")
+    .filter((statement) => /CREATE TRIGGER `payroll_(?:guard_checkout_open_break_(?:insert|update)|lock_open_break_guard)`/.test(statement)).join("\n"));
+  const migration = readFileSync(new URL("../drizzle/0020_retire_employee_breaks.sql", import.meta.url), "utf8");
+  h.db.exec(migration);
+  h.db.exec(migration);
+  h.db.prepare(`INSERT INTO payroll_employee_lock_days (employee_id,work_date,period_id,slip_id)
+    VALUES (?,?,'daily-history','daily-slip')`).run(legacyEmployee.id, lockDate);
+  const updatedDate = "2019-12-30";
+  attendance(h.db, { id: "archive-checkout-update", employeeId: legacyEmployee.id, outletId, workDate: updatedDate, type: "Masuk", time: "09:00" });
+  h.db.prepare("UPDATE attendance_records SET type='Pulang' WHERE id='archive-checkout-update'").run();
 
   const readRates = () => h.api(`${payrollPath}?from=2020-01-01&to=2020-01-31`, { cookie: h.adminCookie });
   assert.deepEqual((await readRates()).rates.map(({ employeeId }) => employeeId), [monthlyEmployee.id]);
@@ -95,10 +119,21 @@ test("legacy daily rates and locked slips survive without feeding new monthly pa
   assert.deepEqual((await h.api(`${payrollPath}?periodId=${first.period.id}`, { cookie: h.adminCookie })).slips.find((slip) => slip.employeeId === monthlyEmployee.id), monthlyLocked);
   const history = await h.api(`${payrollPath}?periodId=daily-history`, { cookie: h.adminCookie });
   assert.deepEqual(history.slips[0].snapshot, legacySnapshot);
-  assert.equal(history.slips[0].originalNetAmount, 150_000);
-  const printed = await h.request("/api/v1/mobile/payroll/slips/daily-slip/print", { headers: await h.mobile(1) });
+  assert.equal(history.slips[0].originalNetAmount, 160_000);
+  assert.deepEqual({ ...h.db.prepare("SELECT started_at,ended_at FROM employee_breaks WHERE id='daily-break'").get() },
+    { started_at: archiveStart, ended_at: null });
+  const mobile = await h.mobile(1);
+  const employeePayroll = await h.api("/api/v1/mobile/payroll", { headers: mobile });
+  const [item] = employeePayroll.slips.find(({ id }) => id === "daily-slip").snapshot.items;
+  assert.equal("breakMinutes" in item, false);
+  assert.equal(item.overtimeAmount, 10_000);
+  assert.equal(item.payableOvertimeMinutes, 30);
+  const printed = await h.request("/api/v1/mobile/payroll/slips/daily-slip/print", { headers: mobile });
   assert.equal(printed.status, 200);
-  assert.match(await printed.text(), /Harian/);
+  const printHtml = await printed.text();
+  assert.match(printHtml, /Harian/);
+  assert.match(printHtml, /<td>7\.50<\/td><td>7\.50<\/td><td>1\.00<\/td><td>0\.50<\/td>/);
+  assert.match(printHtml, /Total akhir<\/span><b>Rp\s*160\.000/);
 });
 
 test("monthly absence and attendance deductions use the employee salary basis without forfeiting calendar pay", async () => {

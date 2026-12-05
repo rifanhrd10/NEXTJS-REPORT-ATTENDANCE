@@ -74,7 +74,6 @@ export function handleApiError(error: unknown, requestIdValue: string) {
       ROSTER_CHANGED: "Jadwal berubah saat absensi diproses. Muat ulang jadwal dan ambil bukti baru.",
       ATTENDANCE_EXISTS: "Jadwal sudah memiliki absensi. Gunakan pengajuan koreksi.",
       ABSENCE_CONFLICT: "Absensi bertentangan dengan ketidakhadiran yang disetujui.",
-      OPEN_BREAK: "Akhiri istirahat sebelum absen pulang.",
     };
     for (const [code, message] of Object.entries(conflicts)) {
       if (error.message.includes(code)) return apiError(requestIdValue, 409, code, message);

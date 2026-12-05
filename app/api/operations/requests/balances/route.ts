@@ -20,7 +20,7 @@ export async function GET(request: Request) {
     const employee = await findEmployeeById(employeeId);
     if (!employee) throw new ApiProblem(404, "EMPLOYEE_NOT_FOUND", "Karyawan tidak ditemukan.");
     const asOf = dateKeyField(url.searchParams.get("asOf") ?? new Date().toISOString().slice(0, 10), "asOf");
-    if (!(await adminCanManageWorkforceOutlet(admin, employee.outletId, new Date().toISOString().slice(0, 10)))) {
+    if (!(await adminCanManageWorkforceOutlet(admin, employee.outletId))) {
       throw new ApiProblem(403, "OUTLET_FORBIDDEN", "Karyawan di luar cakupan admin.");
     }
     return apiJson({ balances: await listWorkforceBalances(employeeId, asOf), ok: true }, { requestId: id });

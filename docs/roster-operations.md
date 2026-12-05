@@ -16,6 +16,8 @@ Semua endpoint memerlukan cookie sesi admin. Mutasi memerlukan origin yang sama.
 
 Di **Tambah jadwal**, pilih satu karyawan dan outlet tugas. Jam shift otomatis mengikuti **Outlet & Shift**. **Shift Full** memakai jam masuk Shift 1 dan jam pulang Shift 2 sebagai satu interval (misalnya 08:00–22:00), dengan satu absen masuk dan satu absen pulang. Shift Full tidak membuat permohonan lembur. Pilih jenis hari dan terapkan pada satu atau beberapa tanggal sebelum menyimpan. Satu tanggal hanya punya satu jenis. Pilihan tetap ada saat berpindah bulan dan bisa diurungkan dari draf.
 
+**Salin jadwal minggu lalu** mengambil pola shift dan libur dari minggu sebelumnya untuk minggu yang sedang dibuka. Tinjau draf, ubah shift atau keluarkan tanggal yang tidak diperlukan, lalu simpan. Jadwal yang sudah terisi tidak ditimpa; jika muncul bentrok sebelum simpan, muat ulang draf dan tinjau kembali.
+
 Dari **Aksi jadwal** pada kartu karyawan, pilih **Ubah beberapa tanggal**. Jika karyawan punya jadwal di beberapa outlet, pilih outlet tugas terlebih dahulu. Pilih shift atau libur dan terapkan pada tanggal yang sudah memiliki jadwal, lalu cek **Ringkasan perubahan** sebelum menyimpan. Pilihan tetap ada saat berpindah bulan dan bisa diurungkan per tanggal. Tanggal kosong menggunakan **Tambah jadwal**. Tanggal dengan absensi mobile atau payroll terkunci ditandai dan tidak dapat diubah.
 
 Untuk menghapus jadwal sekaligus, pilih **Hapus beberapa tanggal** dari **Aksi jadwal**. Pilih tanggal di kalender, cek daftar jadwal yang akan dihapus, lalu klik **Hapus N jadwal**. Pilihan tetap ada saat berpindah bulan; jadwal yang dilindungi tidak bisa dipilih. Tambah, ubah, dan hapus jadwal tidak meminta alasan; aksi, pelaku, dan waktu otomatis tercatat di **Riwayat**.
@@ -39,11 +41,14 @@ Query: `from=YYYY-MM-DD`, `to=YYYY-MM-DD`, dan `outletId` opsional. Response suk
 
 Dengan `employeeId` dan `outletId`, endpoint mengembalikan `{ok,days}` untuk kalender ubah atau hapus. Setiap hari memuat `id`, `version`, `workDate`, `slot`, `start`, `end`, dan `blockedReason` (null jika tidak diblokir).
 
+Untuk draf salinan, kirim `copyWeek=YYYY-MM-DD` (Senin minggu tujuan), dengan `outletId` atau `employeeId` opsional. Respons `{ok,days}` berisi tanggal tujuan, data dan versi jadwal sumber, serta alasan jika tanggal tidak bisa dipilih. Cakupan outlet tetap mengikuti sesi admin.
+
 ### `POST /api/operations/roster`
 Body adalah object JSON dengan salah satu aksi:
 
 - `assignment.save`: `{action,id?,employeeId,outletId,workDate,shiftKey,kind,start?,end?,reason?}`. Saat jam tidak dikirim, jadwal mengambil jam shift outlet; edit yang tidak mengubah outlet, shift, atau status kerja mempertahankan jam snapshot. `shiftFull` selalu memakai jam turunan outlet atau snapshot yang sudah tersimpan.
 - `assignment.create-many`: `{action,employeeId,outletId,days:[{workDate,slot}],reason?}`. Kirim 1–31 tanggal berbeda; `slot` adalah `shift1`, `shift2`, `shiftFull`, atau `off`. Server mengambil jam shift per tanggal dari outlet dan menyimpan semua jadwal beserta riwayatnya dalam satu transaksi. Jika satu tanggal bentrok atau dilindungi, tidak ada jadwal dari kelompok itu yang disimpan.
+- `assignment.copy-week`: `{action,weekStart,outletId?,employeeId?,selection:[{id,version,slot}]}`. `id` dan `version` berasal dari jadwal sumber. Hanya tanggal yang dipilih dibuat; server memvalidasi ulang sumber dan tujuan dan menyimpan dalam satu transaksi. Data yang berubah atau tanggal yang sudah terisi membatalkan penyimpanan tanpa menimpa jadwal.
 - `assignment.update-many`: `{action,employeeId,outletId,updates:[{id,version,slot}],reason?}`. Kirim 1–31 perubahan dari satu karyawan dan outlet. ID, tanggal, dan outlet jadwal tetap sama; hanya tanggal yang dipilih diperbarui beserta riwayatnya. Slot baru mengambil jam dari outlet. Versi usang, tanggal terlindungi, atau bentrok membatalkan seluruh simpan.
 - `assignment.delete`: `{action,id,reason?}`.
 - `assignment.delete-many`: `{action,employeeId,outletId,selection:[{id,version}],reason?}`. Hapus 1–31 jadwal berbeda untuk satu karyawan dan outlet. Jika satu jadwal sudah berubah, hilang, atau dilindungi, tidak ada jadwal yang dihapus. Setiap penghapusan dan catatan riwayatnya disimpan dalam satu transaksi.

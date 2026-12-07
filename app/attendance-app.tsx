@@ -78,6 +78,8 @@ type Admin = {
   status: "Aktif" | "Nonaktif";
 };
 
+type MasterStatusEntity = "employee" | "region" | "position" | "outlet" | "admin";
+
 type CrudModal =
   | { type: "employee"; mode: "create" | "edit" }
   | { type: "region"; mode: "create" | "edit" }
@@ -86,8 +88,9 @@ type CrudModal =
   | { type: "admin"; mode: "create" | "edit" }
   | { type: "attendance"; mode: "edit" }
   | {
-      type: "delete";
-      entity: "employee" | "region" | "position" | "outlet" | "admin";
+      type: "master-status";
+      entity: MasterStatusEntity;
+      status: EmploymentStatus;
       id: string;
       label: string;
     }
@@ -574,6 +577,10 @@ export function AttendanceApp({
   const [reportAttendance, setReportAttendance] = useState<{ query: string; records: AttendanceRecord[]; absences: ApprovedAbsence[]; error?: string } | null>(null);
   const [employeeStatusView, setEmployeeStatusView] = useState<MasterStatusView>("current");
   const [positionStatusView, setPositionStatusView] = useState<MasterStatusView>("current");
+  const [regionStatusView, setRegionStatusView] = useState<MasterStatusView>("current");
+  const [outletStatusView, setOutletStatusView] = useState<MasterStatusView>("current");
+  const [adminStatusView, setAdminStatusView] = useState<MasterStatusView>("current");
+  const [savingMasterStatus, setSavingMasterStatus] = useState(false);
   const [employeeDraft, setEmployeeDraft] =
     useState<Omit<Employee, "id">>(emptyEmployee);
   const [employeePinDraft, setEmployeePinDraft] = useState("");
@@ -636,6 +643,9 @@ export function AttendanceApp({
     () => admins.filter((admin) => admin.status === "Aktif"),
     [admins],
   );
+  const listedRegions = regionStatusView === "inactive" ? regions.filter((region) => region.status === "Nonaktif") : activeRegions;
+  const listedOutlets = outletStatusView === "inactive" ? outlets.filter((outlet) => outlet.status === "Nonaktif") : activeOutlets;
+  const listedAdmins = adminStatusView === "inactive" ? admins.filter((admin) => admin.status === "Nonaktif") : activeAdmins;
   const outletDraftCoordinatesValid =
     coordinateIsValid(outletDraft.latitude) && coordinateIsValid(outletDraft.longitude);
   const outletDraftCoordinates = outletCoordinates(outletDraft);
@@ -1234,41 +1244,51 @@ export function AttendanceApp({
     setCrudModal({ type: "admin", mode: "create" });
   }
 
-  async function confirmDelete() {
-    if (!crudModal || crudModal.type !== "delete") return;
+  function openMasterStatus(entity: MasterStatusEntity, item: { id: string; name: string; status: EmploymentStatus }) {
+    setUiError("");
+    setCrudModal({
+      type: "master-status", entity, id: item.id, label: item.name,
+      status: item.status === "Nonaktif" ? "Aktif" : "Nonaktif",
+    });
+  }
+
+  async function confirmMasterStatus() {
+    if (crudModal?.type !== "master-status" || savingMasterStatus) return;
+    const { status } = crudModal;
+    setSavingMasterStatus(true);
     try {
       if (crudModal.entity === "employee") {
         const employee = employees.find((item) => item.id === crudModal.id);
         if (!employee) return;
-        const updated = { ...employee, status: "Nonaktif" as const };
+        const updated = { ...employee, status };
         await pushAdminMasterToApi({ employees: [updated] });
         setEmployees((items) => items.map((item) => item.id === updated.id ? updated : item));
       }
       if (crudModal.entity === "outlet") {
         const outlet = outlets.find((item) => item.id === crudModal.id);
         if (!outlet) return;
-        const updated = { ...outlet, status: "Nonaktif" as const };
+        const updated = { ...outlet, status };
         await pushAdminMasterToApi({ outlets: [updated] });
         setOutlets((items) => items.map((item) => item.id === updated.id ? updated : item));
       }
       if (crudModal.entity === "region") {
         const region = regions.find((item) => item.id === crudModal.id);
         if (!region) return;
-        const updated = { ...region, status: "Nonaktif" as const };
+        const updated = { ...region, status };
         await pushAdminMasterToApi({ regions: [updated] });
         setRegions((items) => items.map((item) => item.id === updated.id ? updated : item));
       }
       if (crudModal.entity === "position") {
         const position = positions.find((item) => item.id === crudModal.id);
         if (!position) return;
-        const updated = { ...position, status: "Nonaktif" as const };
+        const updated = { ...position, status };
         await pushAdminMasterToApi({ positions: [updated] });
         setPositions((items) => items.map((item) => item.id === updated.id ? updated : item));
       }
       if (crudModal.entity === "admin") {
         const admin = admins.find((item) => item.id === crudModal.id);
         if (!admin) return;
-        const updated = { ...admin, status: "Nonaktif" as const };
+        const updated = { ...admin, status };
         await pushAdminMasterToApi({ admins: [updated] });
         setAdmins((items) => items.map((item) => item.id === updated.id ? updated : item));
       }
@@ -1276,6 +1296,8 @@ export function AttendanceApp({
       setUiError("");
     } catch (error) {
       setUiError(error instanceof Error ? error.message : "Perubahan status gagal disimpan.");
+    } finally {
+      setSavingMasterStatus(false);
     }
   }
 
@@ -1407,8 +1429,9 @@ export function AttendanceApp({
             : visibleTab === "pengajuan" ? <p>Antrean permohonan karyawan</p>
             : visibleTab === "karyawan" ? <p>Data master · {employeeStatusView === "inactive" ? "Nonaktif" : "Aktif"}</p>
             : visibleTab === "posisi" ? <p>Data master · {positionStatusView === "inactive" ? "Nonaktif" : positionStatusView === "all" ? "Semua status" : "Aktif"}</p>
-            : visibleTab === "admin" ? <p>Sistem · Aktif</p>
-            : visibleTab === "wilayah" || visibleTab === "outlet" ? <p>Data master · Aktif</p> : null}
+            : visibleTab === "admin" ? <p>Sistem · {adminStatusView === "inactive" ? "Nonaktif" : "Aktif"}</p>
+            : visibleTab === "wilayah" ? <p>Data master · {regionStatusView === "inactive" ? "Nonaktif" : "Aktif"}</p>
+            : visibleTab === "outlet" ? <p>Data master · {outletStatusView === "inactive" ? "Nonaktif" : "Aktif"}</p> : null}
         </header>}
         {uiError && !crudModal ? <p className="form-error" role="alert">{uiError}</p> : null}
 
@@ -1490,17 +1513,9 @@ export function AttendanceApp({
                           </td>
                           <td className="table-action">
                             <ActionButtons
-                              deleteDisabled={employee.status === "Nonaktif"}
-                              deleteLabel="Nonaktifkan"
+                              statusDisabled={employee.status === "Nonaktif"}
                               onEdit={() => openEmployeeModal(employee)}
-                              onDelete={() =>
-                                setCrudModal({
-                                  type: "delete",
-                                  entity: "employee",
-                                  id: employee.id,
-                                  label: employee.name,
-                                })
-                              }
+                              onStatusChange={() => openMasterStatus("employee", employee)}
                             />
                           </td>
                         </tr>
@@ -1517,13 +1532,16 @@ export function AttendanceApp({
           <section className="content-grid">
             <AdminOverview eyebrow="Data master"
               actions={
-                <button className="primary-button" onClick={() => openRegionModal()} type="button">
-                  <UiIcon name="plus" size={16} />Tambah wilayah
-                </button>
+                <div className="master-list-actions">
+                  <MasterStatusFilter label="Status wilayah" value={regionStatusView} onChange={setRegionStatusView} includeAll={false} inactiveCount={regions.length - activeRegions.length} />
+                  <button className="primary-button" onClick={() => openRegionModal()} type="button">
+                    <UiIcon name="plus" size={16} />Tambah wilayah
+                  </button>
+                </div>
               }
               title="Daftar wilayah"
             >
-              {activeRegions.length > 0 ? <div className="table-wrap" role="region" aria-label="Daftar wilayah" tabIndex={0}>
+              {listedRegions.length > 0 ? <div className="table-wrap" role="region" aria-label="Daftar wilayah" tabIndex={0}>
                 <table className="master-table">
                   <thead>
                     <tr>
@@ -1535,7 +1553,7 @@ export function AttendanceApp({
                     </tr>
                   </thead>
                   <tbody>
-                    {activeRegions.map((region) => {
+                    {listedRegions.map((region) => {
                       const outletCount = outlets.filter(
                         (outlet) => outlet.regionId === region.id,
                       ).length;
@@ -1553,16 +1571,9 @@ export function AttendanceApp({
                           </td>
                           <td className="table-action">
                             <ActionButtons
-                              deleteLabel="Hapus"
+                              activate={region.status === "Nonaktif"}
                               onEdit={() => openRegionModal(region)}
-                              onDelete={() =>
-                                setCrudModal({
-                                  type: "delete",
-                                  entity: "region",
-                                  id: region.id,
-                                  label: region.name,
-                                })
-                              }
+                              onStatusChange={() => openMasterStatus("region", region)}
                             />
                           </td>
                         </tr>
@@ -1570,7 +1581,7 @@ export function AttendanceApp({
                     })}
                   </tbody>
                 </table>
-              </div> : <p className="empty-state">Belum ada wilayah.</p>}
+              </div> : <p className="empty-state">{regionStatusView === "inactive" ? "Tidak ada wilayah nonaktif." : "Belum ada wilayah aktif."}</p>}
             </AdminOverview>
           </section>
         ) : null}
@@ -1618,17 +1629,9 @@ export function AttendanceApp({
                           </td>
                           <td className="table-action">
                             <ActionButtons
-                              deleteDisabled={position.status === "Nonaktif"}
-                              deleteLabel="Nonaktifkan"
+                              statusDisabled={position.status === "Nonaktif"}
                               onEdit={() => openPositionModal(position)}
-                              onDelete={() =>
-                                setCrudModal({
-                                  type: "delete",
-                                  entity: "position",
-                                  id: position.id,
-                                  label: position.name,
-                                })
-                              }
+                              onStatusChange={() => openMasterStatus("position", position)}
                             />
                           </td>
                         </tr>
@@ -1645,16 +1648,19 @@ export function AttendanceApp({
           <section className="content-grid">
             <AdminOverview eyebrow="Data master"
               actions={
-                <button className="primary-button" onClick={() => openOutletModal()} type="button">
-                  <UiIcon name="plus" size={16} />Tambah outlet
-                </button>
+                <div className="master-list-actions">
+                  <MasterStatusFilter label="Status outlet" value={outletStatusView} onChange={setOutletStatusView} includeAll={false} inactiveCount={outlets.length - activeOutlets.length} />
+                  <button className="primary-button" onClick={() => openOutletModal()} type="button">
+                    <UiIcon name="plus" size={16} />Tambah outlet
+                  </button>
+                </div>
               }
               title="Daftar outlet"
             >
-              {activeOutlets.length > 0 ? <div className="table-wrap" role="region" aria-label="Daftar outlet" tabIndex={0}>
+              {listedOutlets.length > 0 ? <div className="table-wrap" role="region" aria-label="Daftar outlet" tabIndex={0}>
                 <table className="master-table">
                   <thead><tr><th>Outlet</th><th>Wilayah</th><th>Radius</th><th>Shift</th><th>Status</th><th className="table-action">Aksi</th></tr></thead>
-                  <tbody>{activeOutlets.map((outlet) => {
+                  <tbody>{listedOutlets.map((outlet) => {
                     const full = outletShift(outlet.shifts, "shiftFull");
                     return <tr key={outlet.id}>
                       <td><div className="employee-identity"><span className="employee-initials"><UiIcon name="store" size={18} /></span><div><strong>{outlet.name}</strong><small>{outlet.address}</small></div></div></td>
@@ -1666,13 +1672,12 @@ export function AttendanceApp({
                         <span><b>{shiftLabels.shiftFull}</b> {full ? `${full.start}–${full.end}` : "Tidak tersedia"}</span>
                       </div></td>
                       <td><span className={`badge ${statusTone(outlet.status)}`}>{outlet.status}</span></td>
-                      <td className="table-action"><ActionButtons deleteLabel="Hapus" onEdit={() => openOutletModal(outlet)} onDelete={() => setCrudModal({
-                        type: "delete", entity: "outlet", id: outlet.id, label: outlet.name,
-                      })} /></td>
+                      <td className="table-action"><ActionButtons activate={outlet.status === "Nonaktif"} onEdit={() => openOutletModal(outlet)}
+                        onStatusChange={() => openMasterStatus("outlet", outlet)} /></td>
                     </tr>;
                   })}</tbody>
                 </table>
-              </div> : <p className="empty-state">Belum ada outlet.</p>}
+              </div> : <p className="empty-state">{outletStatusView === "inactive" ? "Tidak ada outlet nonaktif." : "Belum ada outlet aktif."}</p>}
             </AdminOverview>
           </section>
         ) : null}
@@ -1681,13 +1686,16 @@ export function AttendanceApp({
           <section className="content-grid">
             <AdminOverview eyebrow="Akses sistem"
               actions={
-                <button className="primary-button" onClick={() => openAdminModal()} type="button">
-                  <UiIcon name="plus" size={16} />Tambah admin
-                </button>
+                <div className="master-list-actions">
+                  <MasterStatusFilter label="Status admin" value={adminStatusView} onChange={setAdminStatusView} includeAll={false} inactiveCount={admins.length - activeAdmins.length} />
+                  <button className="primary-button" onClick={() => openAdminModal()} type="button">
+                    <UiIcon name="plus" size={16} />Tambah admin
+                  </button>
+                </div>
               }
               title="Daftar admin"
             >
-              {activeAdmins.length > 0 ? <div className="table-wrap" role="region" aria-label="Daftar admin" tabIndex={0}>
+              {listedAdmins.length > 0 ? <div className="table-wrap" role="region" aria-label="Daftar admin" tabIndex={0}>
                 <table className="master-table">
                   <thead>
                     <tr>
@@ -1699,7 +1707,7 @@ export function AttendanceApp({
                     </tr>
                   </thead>
                   <tbody>
-                    {activeAdmins.map((admin) => (
+                    {listedAdmins.map((admin) => (
                       <tr key={admin.id}>
                         <td>
                           <div className="employee-identity"><span className="employee-initials">{admin.name.trim().split(/\s+/).slice(0, 2).map((part) => part[0]).join("")}</span><div><strong>{admin.name}</strong><small>{admin.username}</small></div></div>
@@ -1713,22 +1721,16 @@ export function AttendanceApp({
                         </td>
                         <td className="table-action">
                           <ActionButtons
+                            activate={admin.status === "Nonaktif"}
                             onEdit={() => openAdminModal(admin)}
-                            onDelete={() =>
-                              setCrudModal({
-                                type: "delete",
-                                entity: "admin",
-                                id: admin.id,
-                                label: admin.name,
-                              })
-                            }
+                            onStatusChange={() => openMasterStatus("admin", admin)}
                           />
                         </td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
-              </div> : <p className="empty-state">Belum ada admin.</p>}
+              </div> : <p className="empty-state">{adminStatusView === "inactive" ? "Tidak ada admin nonaktif." : "Belum ada admin aktif."}</p>}
             </AdminOverview>
           </section>
         ) : null}
@@ -1906,9 +1908,9 @@ export function AttendanceApp({
                   setOutletDraft({ ...outletDraft, regionId: event.target.value })
                 }
               >
-                {activeRegions.map((region) => (
+                {regions.filter((region) => region.status === "Aktif" || region.id === outletDraft.regionId).map((region) => (
                   <option key={region.id} value={region.id}>
-                    {region.name}
+                    {region.name}{region.status === "Nonaktif" ? " · Nonaktif" : ""}
                   </option>
                 ))}
               </select>
@@ -2382,8 +2384,8 @@ export function AttendanceApp({
                 }
               >
                 {adminDraft.role !== "Outlet Manager" ? <option>Semua outlet</option> : null}
-                {activeOutlets.map((outlet) => (
-                  <option key={outlet.id} value={outlet.id}>{outlet.name}</option>
+                {outlets.filter((outlet) => outlet.status === "Aktif" || outlet.id === adminDraft.outletScope).map((outlet) => (
+                  <option key={outlet.id} value={outlet.id}>{outlet.name}{outlet.status === "Nonaktif" ? " · Nonaktif" : ""}</option>
                 ))}
               </select>
             </label>
@@ -2482,19 +2484,22 @@ export function AttendanceApp({
         </CrudModalShell>
       ) : null}
 
-      {crudModal?.type === "delete" ? (
-        <CrudModalShell title={crudModal.entity === "employee" || crudModal.entity === "position" ? "Nonaktifkan data?" : "Hapus data?"} onClose={closeCrudModal} error={uiError}>
+      {crudModal?.type === "master-status" ? (
+        <CrudModalShell title={crudModal.status === "Aktif" ? "Aktifkan kembali?" : "Nonaktifkan data?"}
+          onClose={() => { if (!savingMasterStatus) closeCrudModal(); }} error={uiError}>
           <div className="modal-confirm">
             <p>
-              {crudModal.entity === "employee" ? <>Akses absensi <strong>{crudModal.label}</strong> ditutup. Riwayat absensi, pengajuan, dan payroll tetap tersimpan.</>
-                : crudModal.entity === "position" ? <><strong>{crudModal.label}</strong> dapat diaktifkan kembali dari filter Nonaktif.</>
-                : <><strong>{crudModal.label}</strong> akan dihapus. Riwayat absensi tetap tersimpan.</>}
+              {crudModal.status === "Aktif"
+                ? <><strong>{crudModal.label}</strong> akan kembali ke daftar Aktif.</>
+                : crudModal.entity === "employee"
+                  ? <>Akses absensi <strong>{crudModal.label}</strong> ditutup. Riwayat absensi, pengajuan, dan payroll tetap tersimpan.</>
+                  : <><strong>{crudModal.label}</strong> dipindahkan ke daftar Nonaktif. Data dan riwayat tetap tersimpan.</>}
             </p>
             <div className="button-row">
-              <button className="mini-button danger" onClick={confirmDelete} type="button">
-                {crudModal.entity === "employee" || crudModal.entity === "position" ? "Nonaktifkan" : "Hapus"}
+              <button className={crudModal.status === "Aktif" ? "primary-button" : "mini-button danger"} disabled={savingMasterStatus} onClick={confirmMasterStatus} type="button">
+                {savingMasterStatus ? "Menyimpan…" : crudModal.status === "Aktif" ? "Aktifkan kembali" : "Nonaktifkan"}
               </button>
-              <button className="ghost-button" onClick={closeCrudModal} type="button">
+              <button className="ghost-button" disabled={savingMasterStatus} onClick={closeCrudModal} type="button">
                 Batal
               </button>
             </div>
@@ -2884,15 +2889,15 @@ function CrudModalShell({
 }
 
 function ActionButtons({
-  deleteDisabled = false,
-  deleteLabel = "Nonaktif",
+  activate = false,
+  statusDisabled = false,
   onEdit,
-  onDelete,
+  onStatusChange,
 }: {
-  deleteDisabled?: boolean;
-  deleteLabel?: string;
+  activate?: boolean;
+  statusDisabled?: boolean;
   onEdit: () => void;
-  onDelete: () => void;
+  onStatusChange: () => void;
 }) {
   return (
     <div className="row-actions">
@@ -2900,12 +2905,12 @@ function ActionButtons({
         Edit
       </button>
       <button
-        className="mini-button danger"
-        disabled={deleteDisabled}
-        onClick={onDelete}
+        className={activate ? "mini-button" : "mini-button danger"}
+        disabled={statusDisabled}
+        onClick={onStatusChange}
         type="button"
       >
-        {deleteLabel}
+        {activate ? "Aktifkan kembali" : "Nonaktifkan"}
       </button>
     </div>
   );

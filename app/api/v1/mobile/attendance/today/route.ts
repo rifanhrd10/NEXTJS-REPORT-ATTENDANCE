@@ -2,12 +2,13 @@ import { apiJson, handleApiError, requestId } from "../../../../_lib/http";
 import { requireMobileSession } from "../../../../_lib/mobile-auth";
 import {
   loadMobileContext,
+  rosterCheckInWindow,
   todayResponse,
   workDateKey,
 } from "../../../../_lib/mobile-service";
 import { dateKeyField } from "../../../../_lib/validation";
 import { listAttendanceRecords } from "../../../../../../db/attendance-store";
-import { shiftDate, shiftInterval } from "../../../../../operations/time";
+import { shiftDate } from "../../../../../operations/time";
 import { getRosterAssignment } from "../../../../../../db/roster-store";
 
 export async function GET(request: Request) {
@@ -33,8 +34,8 @@ export async function GET(request: Request) {
           if (!assignment || assignment.kind !== "work") return [];
           const outlet = context.outlets.find((item) => item.id === assignment.outletId);
           if (!outlet) return [];
-          const interval = shiftInterval(assignment.workDate, assignment.start, assignment.end, outlet.timezone ?? "Asia/Jakarta");
-          return now.getTime() >= interval.start - (outlet.shiftDetectionWindowMinutes ?? 180) * 60000 && now.getTime() <= interval.end
+          const interval = rosterCheckInWindow(assignment, outlet);
+          return now.getTime() >= interval.opensAt && now.getTime() <= interval.end
             ? [{date: assignment.workDate, distance: Math.abs(now.getTime() - interval.start)}] : [];
         }).sort((a, b) => a.distance - b.distance)[0];
         if (active) date = active.date;

@@ -28,7 +28,7 @@ import { getEmployeeAbsence, listApprovedAbsences } from "../../../db/workforce-
 import { assertPayrollUnlocked } from "../../../db/payroll-store";
 import { attendanceDayPunches, attendanceMonthBounds } from "../../operations/attendance-report-model";
 import { outletShift } from "../../operations/shifts";
-import { shiftInterval } from "../../operations/time";
+import { dateInZone, shiftInterval } from "../../operations/time";
 
 export type AttendanceLocation = {
   accuracy: number;
@@ -239,6 +239,20 @@ export async function mobileProfileResponse(employee: ApiEmployee, now = new Dat
   };
 }
 
+export function rosterCheckInWindow(assignment: { workDate: string; start: string; end: string }, outlet: ApiOutlet) {
+  const timezone = outlet.timezone ?? "Asia/Jakarta";
+  const interval = shiftInterval(assignment.workDate, assignment.start, assignment.end, timezone);
+  return { ...interval, opensAt: interval.start - (outlet.shiftDetectionWindowMinutes ?? 180) * 60_000, timezone };
+}
+
+function rosterClockLabel(instant: number, timezone: string, workDate: string) {
+  const differentDate = dateInZone(new Date(instant), timezone) !== workDate;
+  return new Intl.DateTimeFormat("id-ID", {
+    ...(differentDate && { day: "numeric", month: "short" }),
+    hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: timezone, timeZoneName: "short",
+  }).format(instant);
+}
+
 export async function todayResponse(employee: ApiEmployee, date: string) {
   const records = await listAttendanceRecords({
     employeeId: employee.id,
@@ -256,9 +270,11 @@ export async function todayResponse(employee: ApiEmployee, date: string) {
   ) ?? null;
   const [assignment, absence] = await Promise.all([getRosterAssignment(employee.id, date), getEmployeeAbsence(employee.id, date)]);
   const outlet = await findOutletById(checkIn?.outletId ?? assignment?.outletId ?? employee.outletId);
+  const window = assignment?.kind === "work" && outlet?.status === "Aktif" && !checkIn ? rosterCheckInWindow(assignment, outlet) : null;
   return {
     outlet: outlet ? {id: outlet.id, name: outlet.name, timezone: outlet.timezone ?? "Asia/Jakarta"} : null,
     assignment,
+    checkInOpensLabel: window && assignment ? rosterClockLabel(window.opensAt, window.timezone, assignment.workDate) : null,
     absence,
     checkIn: publicRecord(checkIn),
     checkOut: publicRecord(checkOut),
@@ -364,20 +380,25 @@ async function resolveAttendanceTarget(principal: MobilePrincipal, payload: Atte
     const assignments = await Promise.all([-1, 0, 1].map((offset) =>
       getRosterAssignment(principal.employee.id, shiftDateKey(currentDate, offset)),
     ));
-    const candidates = assignments.flatMap((assignment) => {
+    const windows = assignments.flatMap((assignment) => {
       if (!assignment || assignment.kind !== "work") return [];
       const outlet = context.outlets.find((item) => item.id === assignment.outletId);
-      if (!outlet) return [];
-      const interval = shiftInterval(assignment.workDate, assignment.start, assignment.end, outlet.timezone ?? "Asia/Jakarta");
-      const window = (outlet.shiftDetectionWindowMinutes ?? 180) * 60000;
-      return now.getTime() >= interval.start - window && now.getTime() <= interval.end
-        ? [{assignment, outlet, interval}] : [];
-    }).sort((first, second) => Math.abs(now.getTime() - first.interval.start) - Math.abs(now.getTime() - second.interval.start));
-    const scheduled = candidates[0];
+      return outlet ? [{ assignment, outlet, interval: rosterCheckInWindow(assignment, outlet) }] : [];
+    });
+    const scheduled = windows
+      .filter(({ interval }) => now.getTime() >= interval.opensAt && now.getTime() <= interval.end)
+      .sort((first, second) => Math.abs(now.getTime() - first.interval.start) - Math.abs(now.getTime() - second.interval.start))[0];
     if (!scheduled) {
       const current = assignments[1];
-      throw new ApiProblem(422, current?.kind === "off" ? "SCHEDULED_OFF" : current ? "SHIFT_NOT_MATCHED" : "ROSTER_REQUIRED",
-        current?.kind === "off" ? "Hari ini dijadwalkan libur." : current ? "Waktu server di luar jadwal kerja." : "Jadwal kerja belum tersedia. Hubungi kepala toko.");
+      if (!current) throw new ApiProblem(422, "ROSTER_REQUIRED", "Jadwal kerja belum tersedia. Hubungi kepala toko.");
+      if (current.kind === "off") throw new ApiProblem(422, "SCHEDULED_OFF", "Hari ini dijadwalkan libur.");
+      const window = windows.find(({ assignment }) => assignment === current)?.interval;
+      if (!window) throw new ApiProblem(422, "SHIFT_NOT_MATCHED", "Outlet jadwal tidak aktif. Hubungi kepala toko.");
+      const early = now.getTime() < window.opensAt;
+      const time = rosterClockLabel(early ? window.opensAt : window.end, window.timezone, current.workDate);
+      throw new ApiProblem(422, "SHIFT_NOT_MATCHED", early
+        ? `Absen masuk belum dibuka. Anda bisa mulai absen pukul ${time}.`
+        : `Absen masuk sudah ditutup pukul ${time}. Hubungi kepala toko jika perlu koreksi.`);
     }
     const {assignment, outlet} = scheduled;
     if (await getEmployeeAbsence(principal.employee.id, assignment.workDate)) {

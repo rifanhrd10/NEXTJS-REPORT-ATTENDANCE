@@ -69,6 +69,8 @@ Authorization: Bearer <accessToken>
 
 Optional `date=YYYY-MM-DD` is validated semantically. Without it, the server resolves an open overnight check-in or the currently active dated roster, otherwise the employee outlet date. `phase` is `belum_masuk`, `sudah_masuk`, or `sudah_pulang`. The response also includes the dated `assignment`, approved `absence`, and relevant `outlet` when present.
 
+`checkInOpensLabel` gives the first check-in time in the assigned outlet's timezone (for example `11.00 WIB`), or `null` when no work shift is available or check-in is already recorded.
+
 The employee web app checks the current schedule when opening **Absensi**. It keeps the camera and submit controls hidden when check-in is blocked by a missing assignment, a scheduled day off, or an approved absence. **Periksa lagi** reloads the latest schedule without signing in again. An open check-in can still proceed to checkout.
 
 ### Monthly attendance history
@@ -151,7 +153,7 @@ Photos are stored privately only when attendance is submitted. There is no face 
 - `DEVICE_NOT_TRUSTED` / `ATTESTATION_NOT_CONFIGURED` — native integrity failure.
 - `STALE_CAPTURE` — take fresh GPS and camera evidence.
 - `OUT_OF_RADIUS` — location uncertainty exceeds outlet radius.
-- `SHIFT_NOT_MATCHED` — server time is outside configured shift detection windows.
+- `SHIFT_NOT_MATCHED` — check-in is outside the scheduled window. The message gives the local opening or closing time, separately from GPS and photo errors.
 - `CHECK_IN_REQUIRED`, `CHECK_IN_EXISTS`, `CHECK_OUT_EXISTS`, `CHECK_IN_EXPIRED` — attendance state conflict.
 - `INVALID_EVIDENCE` — missing or invalid photo format or size.
 - `STORAGE_UNAVAILABLE` — private evidence storage unavailable.

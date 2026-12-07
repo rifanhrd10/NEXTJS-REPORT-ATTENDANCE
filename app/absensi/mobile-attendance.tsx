@@ -54,6 +54,7 @@ type MobileRecord = {
 type TodayState = {
   outlet: {id: string; name: string; timezone: string} | null;
   assignment: {kind: "work" | "off"; start: string; end: string} | null;
+  checkInOpensLabel: string | null;
   absence: {kind: "leave" | "permission" | "sick"; paid: boolean} | null;
   checkIn: MobileRecord | null;
   checkOut: MobileRecord | null;
@@ -79,7 +80,7 @@ type SubmitPayload = {
 type CapturedPhoto = Pick<SubmitPayload, "capturedAt" | "clientEventId" | "employeeId" | "facePhoto" | "type">;
 type AttendanceReview =
   | { state: "checking" }
-  | { state: "failed"; message: string }
+  | { state: "failed"; kind: "schedule" | "location" | "photo" | "attendance"; message: string }
   | { state: "checked"; location: { outletName: string; distance: number }; payload: SubmitPayload };
 
 type OutboxItem = {
@@ -279,6 +280,16 @@ function locationErrorMessage(error: unknown) {
   return error instanceof Error ? error.message : "Lokasi tidak dapat diambil.";
 }
 
+function attendanceReviewFailure(error: unknown): Extract<AttendanceReview, { state: "failed" }> {
+  const code = error instanceof MobileApiError ? error.code : null;
+  const kind = code === "SHIFT_NOT_MATCHED" || code === "SCHEDULED_OFF" || code === "ROSTER_REQUIRED" || code === "APPROVED_ABSENCE"
+    ? "schedule" : code === "STALE_CAPTURE" ? "photo"
+    : code === null || code === "OUT_OF_RADIUS" || code === "NO_ACTIVE_OUTLET" ? "location" : "attendance";
+  return { state: "failed", kind, message: locationErrorMessage(error) };
+}
+
+const reviewLabels = { schedule: "Jadwal kerja", location: "Lokasi", photo: "Foto absensi", attendance: "Pemeriksaan absensi" } as const;
+
 
 function getCurrentPosition() {
   return new Promise<GeolocationPosition>((resolve, reject) => {
@@ -358,6 +369,7 @@ export function MobileAttendance() {
   const mode = today?.phase === "sudah_masuk" ? "Pulang" : "Masuk";
   const showSubmit = step === "attendance" && canCapture && photo !== null;
   const checked = review?.state === "checked" ? review : null;
+  const failedReview = review?.state === "failed" ? review : null;
   const photoExpiresAt = photo ? Date.parse(photo.capturedAt) + OUTBOX_MAX_AGE_MS : 0;
   const expired = photoExpiresAt > 0 && clock.getTime() >= photoExpiresAt;
   const canSend = showSubmit && checked?.payload.type === mode && !expired;
@@ -628,7 +640,7 @@ export function MobileAttendance() {
         setReview({ state: "checked", location: result.location, payload: { ...capture, ...locationPayload } });
       }
     } catch (failure) {
-      if (attempt === cameraStartId.current) setReview({ state: "failed", message: locationErrorMessage(failure) });
+      if (attempt === cameraStartId.current) setReview(attendanceReviewFailure(failure));
     }
   }
 
@@ -713,8 +725,8 @@ export function MobileAttendance() {
         recheckSchedule();
         return;
       }
-      if (submitError instanceof MobileApiError && ["STALE_CAPTURE", "OUT_OF_RADIUS"].includes(submitError.code)) {
-        setReview({ state: "failed", message: submitError.message });
+      if (submitError instanceof MobileApiError && ["SHIFT_NOT_MATCHED", "STALE_CAPTURE", "OUT_OF_RADIUS"].includes(submitError.code)) {
+        setReview(attendanceReviewFailure(submitError));
         return;
       }
       setError(locationErrorMessage(submitError));
@@ -814,6 +826,8 @@ export function MobileAttendance() {
     : today?.assignment?.kind === "off" ? "Tidak ada shift kerja hari ini."
     : today?.assignment ? `Shift ${today.assignment.start} – ${today.assignment.end}`
     : !complete && !homeMode ? "Jadwal belum tersedia. Hubungi kepala toko." : "";
+  const checkInHint = today?.phase === "belum_masuk" && !blockedReason && today.checkInOpensLabel
+    ? `Absen masuk mulai pukul ${today.checkInOpensLabel}.` : null;
   const overnight = step === "home" && today !== null && today.date !== dateInZone(clock, timezone);
 
   const success = step === "success" ? lastSuccess : null;
@@ -882,6 +896,7 @@ export function MobileAttendance() {
                 </div>
               </div>
               {homeNote && <p className="mobile-note">{homeNote}</p>}
+              {checkInHint && <p className="mobile-note">{checkInHint}</p>}
               <div className="mobile-check-grid">
                 <article className={today?.checkIn ? "ok" : ""}>
                   <div><UiIcon name={today?.checkIn ? "check" : "clock"} size={18} /><span>Masuk</span></div>
@@ -919,6 +934,7 @@ export function MobileAttendance() {
                   {(scheduleError || today?.phase !== "sudah_pulang") && <button className="secondary-button" type="button" onClick={recheckSchedule}>Periksa lagi</button>}
                 </div>
               ) : <>
+                {checkInHint && failedReview?.kind !== "schedule" && <p className="mobile-note">{checkInHint}</p>}
                 <div className="mobile-camera">
                   <video ref={videoRef} aria-label="Pratinjau kamera" autoPlay muted playsInline />
                   {photo ? (
@@ -939,18 +955,20 @@ export function MobileAttendance() {
                   <button className="primary-button" disabled={takingPhoto} onClick={takePhoto} type="button">{takingPhoto ? "Mengambil foto…" : "Ambil foto"}</button>
                 </div>}
                 {photo && <>
-                  <div className="mobile-capture-check" data-status={checked && !expired ? "valid" : expired || review?.state === "failed" ? "invalid" : undefined} role="status">
-                    <UiIcon name="location" size={18} />
-                    <div><strong>Lokasi</strong><p>{expired ? "Foto kedaluwarsa. Ambil foto baru." : checked
+                  <div className="mobile-capture-check" data-status={checked && !expired ? "valid" : expired || failedReview ? "invalid" : undefined} role="status">
+                    <UiIcon name={failedReview?.kind === "schedule" && !expired ? "clock" : expired || failedReview && failedReview.kind !== "location" ? "shield" : "location"} size={18} />
+                    <div><strong>{expired ? "Foto absensi" : failedReview ? reviewLabels[failedReview.kind] : "Lokasi"}</strong><p>{expired ? "Foto kedaluwarsa. Ambil foto baru." : checked
                       ? `Dalam radius ${checked.location.outletName} · ${checked.location.distance} m`
-                      : review?.state === "failed" ? review.message : "Memeriksa lokasi…"}</p></div>
+                      : failedReview?.message ?? "Memeriksa lokasi…"}</p></div>
                   </div>
                   <div className="mobile-capture-tools">
                     <button className="secondary-button" disabled={submitting || cameraStarting} onClick={startCamera} type="button">Foto ulang</button>
-                    {!expired && review?.state === "failed" &&
-                      <button className="secondary-button" disabled={submitting} onClick={() => void verifyCapture(photo)} type="button">
-                        Cek lokasi lagi
-                      </button>}
+                    {!expired && failedReview?.kind === "schedule"
+                      ? <button className="secondary-button" disabled={submitting} onClick={recheckSchedule} type="button">Periksa jadwal</button>
+                      : !expired && failedReview && failedReview.kind !== "photo" &&
+                        <button className="secondary-button" disabled={submitting} onClick={() => void verifyCapture(photo)} type="button">
+                          {failedReview.kind === "location" ? "Cek lokasi lagi" : "Coba lagi"}
+                        </button>}
                   </div>
                 </>}
               </>}

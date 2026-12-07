@@ -275,6 +275,7 @@ export async function todayResponse(employee: ApiEmployee, date: string) {
     outlet: outlet ? {id: outlet.id, name: outlet.name, timezone: outlet.timezone ?? "Asia/Jakarta"} : null,
     assignment,
     checkInOpensLabel: window && assignment ? rosterClockLabel(window.opensAt, window.timezone, assignment.workDate) : null,
+    checkInWaitMs: window ? Math.max(0, window.opensAt - Date.now()) : 0,
     absence,
     checkIn: publicRecord(checkIn),
     checkOut: publicRecord(checkOut),

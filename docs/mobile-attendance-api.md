@@ -70,8 +70,9 @@ Authorization: Bearer <accessToken>
 Optional `date=YYYY-MM-DD` is validated semantically. Without it, the server resolves an open overnight check-in or the currently active dated roster, otherwise the employee outlet date. `phase` is `belum_masuk`, `sudah_masuk`, or `sudah_pulang`. The response also includes the dated `assignment`, approved `absence`, and relevant `outlet` when present.
 
 `checkInOpensLabel` gives the first check-in time in the assigned outlet's timezone (for example `11.00 WIB`), or `null` when no work shift is available or check-in is already recorded.
+`checkInWaitMs` gives the server-calculated time remaining before check-in opens, or zero if there is no waiting period.
 
-The employee web app checks the current schedule when opening **Absensi**. It keeps the camera and submit controls hidden when check-in is blocked by a missing assignment, a scheduled day off, or an approved absence. **Periksa lagi** reloads the latest schedule without signing in again. An open check-in can still proceed to checkout.
+The employee web app checks the current schedule when opening **Absensi**. It keeps the camera and submit controls hidden before check-in opens or when blocked by a missing assignment, a scheduled day off, or an approved absence. The camera button becomes available when the wait ends. **Periksa jadwal** reloads the latest schedule without signing in again. An open check-in can still proceed to checkout.
 
 ### Monthly attendance history
 

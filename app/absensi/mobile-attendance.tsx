@@ -55,6 +55,7 @@ type TodayState = {
   outlet: {id: string; name: string; timezone: string} | null;
   assignment: {kind: "work" | "off"; start: string; end: string} | null;
   checkInOpensLabel: string | null;
+  checkInWaitMs: number;
   absence: {kind: "leave" | "permission" | "sick"; paid: boolean} | null;
   checkIn: MobileRecord | null;
   checkOut: MobileRecord | null;
@@ -364,7 +365,11 @@ export function MobileAttendance() {
   const streamRef = useRef<MediaStream | null>(null);
   const cameraStartId = useRef(0);
   const screenRef = useRef<HTMLDivElement>(null);
-  const blockedReason = scheduleError || attendanceBlockReason(today);
+  const scheduleBlockReason = scheduleError || attendanceBlockReason(today);
+  const checkInHint = today?.phase === "belum_masuk" && !scheduleBlockReason && today.checkInOpensLabel
+    ? `Absen masuk mulai pukul ${today.checkInOpensLabel}.` : null;
+  const waitingForCheckIn = Boolean(checkInHint && today && today.checkInWaitMs > 0);
+  const blockedReason = waitingForCheckIn ? checkInHint : scheduleBlockReason;
   const canCapture = !checkingSchedule && !blockedReason;
   const mode = today?.phase === "sudah_masuk" ? "Pulang" : "Masuk";
   const showSubmit = step === "attendance" && canCapture && photo !== null;
@@ -457,6 +462,14 @@ export function MobileAttendance() {
     const timer = window.setInterval(() => setClock(new Date()), 1_000);
     return () => window.clearInterval(timer);
   }, []);
+
+  useEffect(() => {
+    if (!today?.checkInWaitMs) return;
+    const timer = window.setTimeout(() => {
+      setToday((current) => current === today ? { ...today, checkInWaitMs: 0 } : current);
+    }, today.checkInWaitMs);
+    return () => window.clearTimeout(timer);
+  }, [today]);
 
   useEffect(() => {
     if ("serviceWorker" in navigator) {
@@ -820,14 +833,13 @@ export function MobileAttendance() {
   }).format(clock);
   const homeMode = canCapture && today ? mode : null;
   const complete = today?.phase === "sudah_pulang";
-  const homeStatus = checkingSchedule ? "Memeriksa jadwal" : scheduleError && !complete ? "Jadwal belum diperiksa" : homeAttendanceStatus(today);
+  const homeStatus = checkingSchedule ? "Memeriksa jadwal" : scheduleError && !complete ? "Jadwal belum diperiksa"
+    : waitingForCheckIn ? "Belum waktunya absen" : homeAttendanceStatus(today);
   const homeNote = scheduleError && !complete ? scheduleError
     : today?.absence ? `${approvedAbsenceLabels[today.absence.kind]} disetujui · ${today.absence.paid ? "Berbayar" : "Tidak berbayar"}`
     : today?.assignment?.kind === "off" ? "Tidak ada shift kerja hari ini."
     : today?.assignment ? `Shift ${today.assignment.start} – ${today.assignment.end}`
     : !complete && !homeMode ? "Jadwal belum tersedia. Hubungi kepala toko." : "";
-  const checkInHint = today?.phase === "belum_masuk" && !blockedReason && today.checkInOpensLabel
-    ? `Absen masuk mulai pukul ${today.checkInOpensLabel}.` : null;
   const overnight = step === "home" && today !== null && today.date !== dateInZone(clock, timezone);
 
   const success = step === "success" ? lastSuccess : null;
@@ -930,8 +942,9 @@ export function MobileAttendance() {
               </header>
               {checkingSchedule ? <p className="mobile-alert mobile-alert--info" role="status">Memeriksa jadwal absensi…</p> : blockedReason ? (
                 <div className="mobile-history-card">
+                  {waitingForCheckIn && <strong>Belum waktunya absen masuk</strong>}
                   <p className="mobile-note" role="status">{blockedReason}</p>
-                  {(scheduleError || today?.phase !== "sudah_pulang") && <button className="secondary-button" type="button" onClick={recheckSchedule}>Periksa lagi</button>}
+                  {(scheduleError || today?.phase !== "sudah_pulang") && <button className="secondary-button" type="button" onClick={recheckSchedule}>Periksa jadwal</button>}
                 </div>
               ) : <>
                 {checkInHint && failedReview?.kind !== "schedule" && <p className="mobile-note">{checkInHint}</p>}

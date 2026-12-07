@@ -17,13 +17,17 @@ test("check-in explains the outlet opening time and accepts the exact window bou
       accuracy: 5, latitude: 0, longitude: 0,
     } }, status);
   };
-  const today = await api("/api/v1/mobile/attendance/today", { headers: await mobile() });
+  const readToday = async () => api("/api/v1/mobile/attendance/today", { headers: await mobile() });
+  const today = await readToday();
   assert.equal(today.checkInOpensLabel, "11.00 WIB");
+  assert.equal(today.checkInWaitMs, 5_053_000);
   const early = await check("2026-12-07T02:35:47Z", 422);
   assert.equal(early.code, "SHIFT_NOT_MATCHED");
   assert.match(early.error, /mulai absen pukul 11\.00 WIB/);
   assert.equal((await check("2026-12-07T03:59:59Z", 422)).code, "SHIFT_NOT_MATCHED");
+  assert.equal((await readToday()).checkInWaitMs, 1_000);
   assert.equal((await check("2026-12-07T04:00:00Z", 200)).location.outletName, outlet.name);
+  assert.equal((await readToday()).checkInWaitMs, 0);
   assert.equal((await check("2026-12-07T15:00:00Z", 200)).location.outletName, outlet.name);
   const late = await check("2026-12-07T15:00:01Z", 422);
   assert.equal(late.code, "SHIFT_NOT_MATCHED");

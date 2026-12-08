@@ -127,6 +127,18 @@ Existing admin passwords are preserved. The seeded admin (`adm-1`) signs in as
 `superadmin`; other existing accounts receive `admin-<rowid>` usernames that
 Super Admins can view or change in **Daftar admin**.
 
+### VPS automatic deployment
+
+GitHub Actions checks pull requests to `main` and automatically deploys successful pushes to `main` to `hris.bayaro.id`. Manual runs must also target `main`. Lint, build, API tests, TypeScript, and deployment migration tests must pass before deployment. Production deployments run one at a time.
+
+The runner uploads a Linux-built release over SSH using the repository secrets `HRIS_DEPLOY_KEY` and `HRIS_KNOWN_HOSTS`. The dedicated SSH key is restricted to the server-side deployment command; do not use a personal root key. The deploy entrypoint is installed separately on the VPS at `/home/ubuntu/hris-deploy/deploy.sh`.
+
+The VPS keeps releases under `/www/wwwroot/hris.bayaro.id/releases` and the active release behind `current`. Database and private evidence live in `shared/state`, outside release directories. Environment secrets belong in `shared/.dev.vars` and are never packaged in CI. Each deployment stops attendance briefly, backs up state under `backups`, checks and applies SQL migrations, switches releases, and verifies `/api/health`. Failure restores the previous release and backed-up state. Failed state is retained for investigation. Backups and old releases require disk monitoring and periodic operator cleanup.
+
+The migration runner records checksums in `hris_deploy_migrations` and rejects edited or missing applied migrations. A legacy database without a ledger requires a one-time, explicit `deploy/migrate.py --adopt-legacy` bootstrap while the application is stopped; this verifies its baseline schema before adopting migrations 0000–0005. Normal CI deployments never automatically adopt an unknown schema.
+
+DNS and HTTPS certificate provisioning are independent of application deployment. A healthy loopback deployment does not prove that public DNS or TLS is configured.
+
 Health check: `GET /api/health`. A `503` means D1, R2, or a production verification provider is unavailable.
 
 Evidence retention: a Super Admin calls `POST /api/admin/maintenance/retention`. The endpoint deletes at most 1,000 expired evidence objects per call and records the action in the append-only audit log. Repeat while `hasMore` is true. Automate this call from an authenticated operations job.

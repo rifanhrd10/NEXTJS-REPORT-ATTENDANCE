@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { cookies } from "next/headers";
+import { cache } from "react";
 import { findAdminSession } from "../db/auth-store";
 import { ADMIN_SESSION_COOKIE } from "./api/_lib/admin-auth";
 import {
@@ -16,6 +17,8 @@ export const metadata: Metadata = {
     "Aplikasi absensi online dengan verifikasi wajah, lokasi outlet, shift, laporan absensi, dan penggajian.",
 };
 
+const getRequestNow = cache(() => Date.now());
+
 export default async function Home() {
   const cookieStore = await cookies();
   const token = cookieStore.get(ADMIN_SESSION_COOKIE)?.value;
@@ -30,7 +33,7 @@ export default async function Home() {
     <AttendanceApp
       initialActiveTab={initialActiveTab}
       initialAdmin={admin}
-      initialNow={Date.now()}
+      initialNow={getRequestNow()}
       initialReportEmployeeDetailId={initialReportState?.employeeDetailId ?? null}
       initialReportMonth={initialReportState?.month ?? null}
     />

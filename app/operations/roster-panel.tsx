@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { UiIcon } from "../ui-icon";
 import { RosterBatchEditor } from "./roster-batch-editor";
@@ -221,28 +221,34 @@ export function RosterAdminPanel({ today }: { today: string }) {
   if (outletFilter && section !== "schedule") params.set("outletId", outletFilter);
   const query = params.toString();
   const data = loaded?.key === query ? loaded.data : null;
-  const load = useCallback(async () => {
-    const request = ++latestLoad.current;
-    if (section === "history" && !historyRangeValid) {
-      setLoading(false);
-      setError("Pilih rentang tanggal riwayat yang valid.");
-      return;
-    }
-    setLoading(true);
-    setError("");
-    try {
-      const payload: AdminData = await responseJson(await fetch(`/api/operations/roster?${query}`, { credentials: "same-origin" }));
-      if (request === latestLoad.current) {
-        setLoaded({ key: query, data: payload });
-        setOutletFilter((id) => id && !payload.options.outlets.some((outlet) => outlet.id === id) ? "" : id);
+  const rangeValid = section !== "history" || historyRangeValid;
+  const [loadKey, setLoadKey] = useState({ query, refresh, rangeValid });
+  if (loadKey.query !== query || loadKey.refresh !== refresh || loadKey.rangeValid !== rangeValid) {
+    setLoadKey({ query, refresh, rangeValid });
+    setLoading(rangeValid);
+    setError(rangeValid ? "" : "Pilih rentang tanggal riwayat yang valid.");
+  }
+  useEffect(() => {
+    const loads = latestLoad;
+    const request = ++loads.current;
+    if (rangeValid) {
+      async function load() {
+        try {
+          const payload: AdminData = await responseJson(await fetch(`/api/operations/roster?${query}`, { credentials: "same-origin" }));
+          if (request === latestLoad.current) {
+            setLoaded({ key: query, data: payload });
+            setOutletFilter((id) => id && !payload.options.outlets.some((outlet) => outlet.id === id) ? "" : id);
+          }
+        } catch (failure) {
+          if (request === latestLoad.current) setError(failure instanceof Error ? failure.message : "Data roster gagal dimuat.");
+        } finally {
+          if (request === latestLoad.current) setLoading(false);
+        }
       }
-    } catch (failure) {
-      if (request === latestLoad.current) setError(failure instanceof Error ? failure.message : "Data roster gagal dimuat.");
-    } finally {
-      if (request === latestLoad.current) setLoading(false);
+      void load();
     }
-  }, [query, section, historyRangeValid]);
-  useEffect(() => { void load(); }, [load, refresh]);
+    return () => { ++loads.current; };
+  }, [query, refresh, rangeValid]);
   useEffect(()=>{if(!assignmentFormOpen)return;const frame=requestAnimationFrame(()=>{assignmentFormRef.current?.scrollIntoView({behavior:"smooth",block:"start"});assignmentFormRef.current?.querySelector<HTMLElement>("select, input")?.focus({preventScroll:true});});return()=>cancelAnimationFrame(frame);},[assignmentFormOpen,editingAssignment?.id]);
   const master = loaded?.data.options;
   const outlets = master?.outlets ?? [];
@@ -370,7 +376,7 @@ export function RosterAdminPanel({ today }: { today: string }) {
             {outlets.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
           </select>
         </label>
-        <button className="secondary-button roster-refresh-button" type="button" aria-label="Perbarui jadwal" title="Perbarui jadwal" disabled={loading || copyOpen} onClick={() => void load()}>
+        <button className="secondary-button roster-refresh-button" type="button" aria-label="Perbarui jadwal" title="Perbarui jadwal" disabled={loading || copyOpen} onClick={() => setRefresh((version) => version + 1)}>
           <UiIcon name="refresh" size={17} />
         </button>
       </div>
@@ -490,31 +496,45 @@ export function RosterEmployeePanel(){
   const query = new URLSearchParams({from,to}).toString();
   const data = loaded?.key === query ? loaded.data : null;
   const rangeValid = Boolean(from && to && from <= to);
-  const load = useCallback(async () => {
-    const request = ++latestLoad.current;
-    if (!rangeValid) {
-      setLoading(false);
-      setError("Pilih rentang tanggal jadwal yang valid.");
-      return;
-    }
-    setLoading(true);
-    try {
-      const payload: EmployeeData = await mobileFetch(`/api/v1/mobile/roster?${query}`);
-      if (request === latestLoad.current) {
-        setLoaded({key:query,data:payload});
-        setError("");
+  const [refresh, setRefresh] = useState(0);
+  const [loadKey, setLoadKey] = useState({ query, refresh, rangeValid });
+  if (loadKey.query !== query || loadKey.refresh !== refresh || loadKey.rangeValid !== rangeValid) {
+    setLoadKey({ query, refresh, rangeValid });
+    setLoading(rangeValid);
+    if (!rangeValid) setError("Pilih rentang tanggal jadwal yang valid.");
+    else if (loadKey.query !== query) setError("");
+  }
+  useEffect(() => {
+    const loads = latestLoad;
+    const request = ++loads.current;
+    if (rangeValid) {
+      async function load() {
+        try {
+          const payload: EmployeeData = await mobileFetch(`/api/v1/mobile/roster?${query}`);
+          if (request === latestLoad.current) {
+            setLoaded({key:query,data:payload});
+            setError("");
+          }
+        } catch (reason) {
+          if (request === latestLoad.current) setError(reason instanceof Error ? reason.message : "Jadwal gagal dimuat.");
+        } finally {
+          if (request === latestLoad.current) setLoading(false);
+        }
       }
-    } catch (reason) {
-      if (request === latestLoad.current) setError(reason instanceof Error ? reason.message : "Jadwal gagal dimuat.");
-    } finally {
-      if (request === latestLoad.current) setLoading(false);
+      void load();
     }
-  }, [query,rangeValid]);
-  useEffect(()=>{void load();const timer=window.setInterval(()=>{if(document.visibilityState==="visible")void load();},30_000);const visible=()=>{if(document.visibilityState==="visible")void load();};document.addEventListener("visibilitychange",visible);return()=>{++latestLoad.current;window.clearInterval(timer);document.removeEventListener("visibilitychange",visible);};},[load]);
+    return () => { ++loads.current; };
+  }, [query, refresh, rangeValid]);
+  useEffect(() => {
+    const visible = () => { if (document.visibilityState === "visible") setRefresh((version) => version + 1); };
+    const timer = window.setInterval(visible, 30_000);
+    document.addEventListener("visibilitychange", visible);
+    return () => { window.clearInterval(timer); document.removeEventListener("visibilitychange", visible); };
+  }, []);
   const assignments = data?.assignments ?? [];
   const changes = data?.changes ?? [];
   const visibleDays = 3;
-  return <section className="roster-panel roster-employee" aria-label="Jadwal kerja saya"><div className="section-toolbar roster-toolbar"><h2 className="section-heading">Jadwal</h2><button className="secondary-button roster-icon-button" type="button" onClick={()=>void load()} disabled={loading}><UiIcon name="refresh" size={16}/>Perbarui</button></div>{error?<p className="form-error" role="alert">{error}</p>:null}
+  return <section className="roster-panel roster-employee" aria-label="Jadwal kerja saya"><div className="section-toolbar roster-toolbar"><h2 className="section-heading">Jadwal</h2><button className="secondary-button roster-icon-button" type="button" onClick={()=>setRefresh((version) => version + 1)} disabled={loading}><UiIcon name="refresh" size={16}/>Perbarui</button></div>{error?<p className="form-error" role="alert">{error}</p>:null}
     <details className="employee-disclosure">
       <summary><span><strong>Periode jadwal</strong><small>{from && to && from <= to ? formatDisplayDateRange(from, to) : "Pilih rentang tanggal"}</small></span><UiIcon name="chevron-down" size={16}/></summary>
       <div className="roster-filters">

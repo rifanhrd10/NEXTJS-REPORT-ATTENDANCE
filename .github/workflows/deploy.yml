@@ -24,24 +24,43 @@ jobs:
         with:
           node-version: '22.22.0'
           cache: npm
+      - name: Restore installed dependencies
+        id: dependencies
+        uses: actions/cache@0400d5f644dc74513175e3cd8d07132dd4860809
+        with:
+          path: node_modules
+          key: modules-${{ runner.os }}-${{ runner.arch }}-node22.22.0-${{ hashFiles('package-lock.json') }}
       - name: Install dependencies
-        run: npm ci
-      - name: Check deployment scripts
+        if: steps.dependencies.outputs.cache-hit != 'true'
+        run: npm ci --no-audit --no-fund
+      - name: Verify release
+        shell: bash
         run: |
           bash -n deploy/deploy.sh
           python3 -m unittest discover -s deploy -p 'test_*.py' -v
-      - name: Lint
-        run: npm run lint
-      - name: Build and test
-        run: npm test
-      - name: Typecheck
-        run: npx tsc --noEmit
+          npm run lint > "$RUNNER_TEMP/lint.log" 2>&1 & lint_pid=$!
+          npm test > "$RUNNER_TEMP/test.log" 2>&1 & test_pid=$!
+          npx tsc --noEmit > "$RUNNER_TEMP/typecheck.log" 2>&1 & typecheck_pid=$!
+          status=0
+          for check in "lint:$lint_pid" "test:$test_pid" "typecheck:$typecheck_pid"; do
+            name=${check%%:*}
+            if wait "${check#*:}"; then
+              echo "::group::$name passed"
+            else
+              status=1
+              echo "::group::$name FAILED"
+            fi
+            cat "$RUNNER_TEMP/$name.log"
+            echo '::endgroup::'
+          done
+          exit "$status"
       - name: Package release
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         run: |
           printf '%s\n' "$GITHUB_SHA" > REVISION
           find dist -type f \( -name '.env*' -o -name '.dev.vars*' \) -delete
-          tar --exclude='dist/server/.wrangler' --exclude='__pycache__' -czf "$RUNNER_TEMP/hris-release.tar.gz" dist node_modules drizzle deploy REVISION
+          tar --exclude='dist/server/.wrangler' --exclude='__pycache__' -I 'pigz -1' -cf "$RUNNER_TEMP/hris-release.tar.gz" dist node_modules drizzle deploy REVISION
+          du -h "$RUNNER_TEMP/hris-release.tar.gz"
       - name: Deploy to VPS
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         env:

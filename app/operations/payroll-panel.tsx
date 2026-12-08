@@ -251,6 +251,11 @@ export function PayrollAdminPanel({ today, initialPeriodId = "", onReviewWorkfor
   const outletNames = useMemo(() => new Map(data.outlets.map(({ id, name }) => [id, name])), [data.outlets]);
   const activeEmployees = useMemo(() => data.employees.filter(({ status }) => status === "Aktif"), [data.employees]);
   const [loading, setLoading] = useState(true);
+  const [loadingSelection, setLoadingSelection] = useState(selection);
+  if (loadingSelection !== selection) {
+    setLoadingSelection(selection);
+    setLoading(true);
+  }
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const ready = loadedSelection === selection;
@@ -277,11 +282,10 @@ export function PayrollAdminPanel({ today, initialPeriodId = "", onReviewWorkfor
     setDraftId("");
     setError("");
   }
-  const load = useCallback(async () => {
+  const load = useCallback(() => {
     const sequence = ++loadSequence.current;
-    setLoading(true);
-    try {
-      const payload = await json(await fetch(query, { credentials: "include" })) as unknown as AdminData;
+    return fetch(query, { credentials: "include" }).then(json).then((result) => {
+      const payload = result as unknown as AdminData;
       if (sequence !== loadSequence.current) return;
       setData(payload);
       setLoadedSelection(selection);
@@ -290,13 +294,17 @@ export function PayrollAdminPanel({ today, initialPeriodId = "", onReviewWorkfor
         deepLink.current = "";
         setPeriodForm(periodSelection(outletId, dateFrom, dateTo));
       }
-    } catch (reason) {
+    }).catch((reason) => {
       if (sequence === loadSequence.current) setError(reason instanceof Error ? reason.message : "Data penggajian gagal dimuat.");
-    } finally {
+    }).finally(() => {
       if (sequence === loadSequence.current) setLoading(false);
-    }
+    });
   }, [query, selection]);
-  useEffect(() => { void load(); return () => { loadSequence.current++; }; }, [load]);
+  useEffect(() => {
+    const sequence = loadSequence;
+    void load();
+    return () => { sequence.current++; };
+  }, [load]);
 
   async function mutate(body: Record<string, unknown>) {
     setBusy(true); setError("");
@@ -304,7 +312,7 @@ export function PayrollAdminPanel({ today, initialPeriodId = "", onReviewWorkfor
     catch (reason) { setError(reason instanceof Error ? reason.message : "Perubahan payroll gagal disimpan."); throw reason; }
     finally { setBusy(false); }
   }
-  async function reloadSelection() { await load(); }
+  async function reloadSelection() { setLoading(true); await load(); }
   async function endMonthlyRate(event: FormEvent) {
     event.preventDefault();
     try { await mutate({ action: "end-monthly-rate", rateId: monthlyEndForm.rateId, effectiveTo: monthlyEndForm.effectiveTo }); setMonthlyEndForm({ rateId: "", effectiveTo: today }); await reloadSelection(); } catch {}

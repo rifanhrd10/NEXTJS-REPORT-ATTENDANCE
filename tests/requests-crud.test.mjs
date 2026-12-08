@@ -357,4 +357,83 @@ test("workforce requests cover supported CRUD, private evidence, grants, and app
     assert.deepEqual((await inOutlet(h.adminCookie, h.outlets[1].id)).requests.map(({ id }) => id), [second.request.id]);
     assert.deepEqual((await inOutlet(h.managerCookies[0], h.outlets[1].id)).requests, []);
   });
+
+  const createAdminCorrection = async (cookie, workDate) => (await h.api("/api/operations/requests", {
+    cookie,
+    body: {
+      action: "create", kind: "correction", employeeId: h.employees[0].id,
+      startDate: workDate, endDate: workDate, reason: "Review missing attendance from admin",
+      records: [{ outletId: h.outlets[0].id, shiftKey: "shift1", type: "Masuk", time: `${workDate}T01:05:00.000Z` }],
+    },
+  }, 201)).request;
+
+  await t.test("Super Admin can approve, reject, and cancel own corrections with audit history", async () => {
+    for (const [index, action] of ["approve", "reject", "cancel"].entries()) {
+      const workDate = dateFromToday(45 + index);
+      await saveRoster(0, workDate);
+      const created = await createAdminCorrection(h.adminCookie, workDate);
+      const result = action === "cancel"
+        ? await h.api("/api/operations/requests", { cookie: h.adminCookie, body: { action, requestId: created.id } })
+        : await decide(h.adminCookie, created.id, action);
+      assert.equal(result.request.status, { approve: "approved", reject: "rejected", cancel: "cancelled" }[action]);
+      const audit = h.db.prepare("SELECT actor_id,actor_role FROM audit_logs WHERE target_id=? AND action=?")
+        .get(created.id, `workforce.request.${action}`);
+      assert.equal(audit.actor_id, created.createdByAdminId);
+      assert.equal(audit.actor_role, "Super Admin");
+      const adjustment = h.db.prepare("SELECT records_json FROM attendance_adjustments WHERE request_id=?").get(created.id);
+      if (action === "approve") {
+        assert.equal(JSON.parse(adjustment.records_json)[0].time, `${workDate}T01:05:00.000Z`);
+      } else {
+        assert.equal(adjustment, undefined);
+      }
+      await expectProblem(h, "/api/operations/requests", {
+        cookie: h.adminCookie,
+        body: { action: "decide", requestId: created.id, decision: "approve", decisionNote: "Attempt repeated decision" },
+      }, 409, "REQUEST_ALREADY_DECIDED");
+    }
+  });
+
+  await t.test("HR Admin and Outlet Manager cannot approve or reject their own corrections", async () => {
+    const hr = { id: "request-hr", username: "request-hr", email: "hr@crud.test", name: "Request HR", role: "HR Admin", outletScope: "Semua outlet", status: "Aktif" };
+    await h.api("/api/master", {
+      cookie: h.adminCookie,
+      body: { admins: [hr], adminPasswords: [{ adminId: hr.id, password: "request-hr-password-2026" }] },
+    });
+    const hrCookie = await h.login(hr.username, "request-hr-password-2026");
+    for (const [index, cookie] of [hrCookie, h.managerCookies[0]].entries()) {
+      const workDate = dateFromToday(50 + index);
+      await saveRoster(0, workDate);
+      const created = await createAdminCorrection(cookie, workDate);
+      for (const decision of ["approve", "reject"]) {
+        await expectProblem(h, "/api/operations/requests", {
+          cookie, body: { action: "decide", requestId: created.id, decision, decisionNote: "Review own correction" },
+        }, 409, "SELF_APPROVAL_FORBIDDEN");
+      }
+      assert.equal(h.db.prepare("SELECT status FROM workforce_requests WHERE id=?").get(created.id).status, "pending");
+      assert.equal(h.db.prepare("SELECT COUNT(*) count FROM attendance_adjustments WHERE request_id=?").get(created.id).count, 0);
+    }
+  });
+
+  await t.test("Super Admin self-approval still respects locked payroll dates", async () => {
+    const workDate = dateFromToday(55);
+    await saveRoster(0, workDate);
+    const created = await createAdminCorrection(h.adminCookie, workDate);
+    const adminId = created.createdByAdminId;
+    h.db.prepare(`INSERT INTO payroll_periods
+      (id,outlet_id,date_from,date_to,status,created_by_admin_id,locked_by_admin_id,locked_at,expected_lock_days)
+      VALUES (?,?,?,?,?,?,?,?,?)`)
+      .run("self-approval-lock", h.outlets[0].id, workDate, workDate, "locked", adminId, adminId, new Date().toISOString(), 1);
+    h.db.prepare(`INSERT INTO payroll_slips
+      (id,period_id,employee_id,outlet_id,snapshot_json,regular_amount,overtime_amount,deductions_amount,original_net_amount)
+      VALUES (?,?,?,?,?,?,?,?,?)`)
+      .run("self-approval-slip", "self-approval-lock", h.employees[0].id, h.outlets[0].id, "{}", 0, 0, 0, 0);
+    h.db.prepare("INSERT INTO payroll_employee_lock_days(employee_id,work_date,period_id,slip_id) VALUES (?,?,?,?)")
+      .run(h.employees[0].id, workDate, "self-approval-lock", "self-approval-slip");
+    await expectProblem(h, "/api/operations/requests", {
+      cookie: h.adminCookie,
+      body: { action: "decide", requestId: created.id, decision: "approve", decisionNote: "Review locked payroll" },
+    }, 409, "PAYROLL_LOCKED");
+    assert.equal(h.db.prepare("SELECT status FROM workforce_requests WHERE id=?").get(created.id).status, "pending");
+    assert.equal(h.db.prepare("SELECT COUNT(*) count FROM attendance_adjustments WHERE request_id=?").get(created.id).count, 0);
+  });
 });

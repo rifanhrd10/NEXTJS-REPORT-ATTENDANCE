@@ -807,7 +807,7 @@ export async function decideWorkforceRequest(input: {
     throw new ApiProblem(403, "OUTLET_FORBIDDEN", "Permohonan berada di luar cakupan admin.");
   }
   if (request.status !== "pending") throw new ApiProblem(409, "REQUEST_ALREADY_DECIDED", "Permohonan tidak lagi menunggu keputusan.");
-  if (request.createdByAdminId === input.actor.id) {
+  if (request.createdByAdminId === input.actor.id && input.actor.role !== "Super Admin") {
     throw new ApiProblem(409, "SELF_APPROVAL_FORBIDDEN", "Pembuat permohonan tidak boleh memutus permohonannya sendiri.");
   }
   const note = input.decisionNote.trim();

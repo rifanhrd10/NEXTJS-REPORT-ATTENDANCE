@@ -585,12 +585,14 @@ test("authentication, authorization, attendance, and evidence are isolated end t
       cookie: adminCookie,
       body: {action: "decide", requestId: correction.request.id, decision: "approve", decisionNote: "Koreksi diperiksa dari bukti"},
     });
-    assert.equal(selfApproval.status, 409);
+    assert.equal(selfApproval.status, 200, JSON.stringify(await selfApproval.clone().json()));
+    assert.equal((await json(selfApproval)).request.status, "approved");
     const approvedCorrection = await request("/api/operations/requests", {
       cookie: login.cookie,
       body: {action: "decide", requestId: correction.request.id, decision: "approve", decisionNote: "Koreksi diperiksa dari bukti"},
     });
-    assert.equal(approvedCorrection.status, 200, JSON.stringify(await approvedCorrection.clone().json()));
+    assert.equal(approvedCorrection.status, 409);
+    assert.equal((await json(approvedCorrection)).code, "REQUEST_ALREADY_DECIDED");
     const rawAfter = d1.scalar("SELECT time, status FROM attendance_records WHERE id = '" + firstBody.record.id + "'");
     assert.deepEqual(rawAfter, rawBefore);
     assert.equal(d1.scalar("SELECT COUNT(*) AS total FROM attendance_adjustments").total, 1);

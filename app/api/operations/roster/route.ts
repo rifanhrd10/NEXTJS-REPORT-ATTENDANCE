@@ -106,27 +106,38 @@ export async function POST(request: Request) {
       });
       return apiJson({ ok: true, created }, { status: 201, requestId: id });
     }
-    if (action === "assignment.save" || action === "assignment.create-many" || action === "assignment.update-many") {
-      const reason = text(body, "reason", false) || (action === "assignment.create-many" || (action === "assignment.save" && !body.id)
-        ? "Jadwal dibuat" : "Jadwal diubah");
+    if (action === "assignment.create-many") {
+      const reason = text(body, "reason", false) || "Jadwal dibuat";
+      const outletId = text(body, "outletId");
+      const employeeIds = Array.isArray(body.employeeIds)
+        ? body.employeeIds.map((item) => {
+            if (typeof item !== "string" || !item.trim() || item.length > 500) {
+              throw new ApiProblem(422, "INVALID_FIELD", "employeeIds tidak valid.");
+            }
+            return item.trim();
+          })
+        : [text(body, "employeeId")];
+      if (!employeeIds.length) throw new ApiProblem(422, "EMPLOYEE_INVALID", "Pilih minimal satu karyawan aktif.");
+      if (!Array.isArray(body.days) || !body.days.length || body.days.length > MAX_ROSTER_PLAN_DAYS) {
+        throw new ApiProblem(422, "INVALID_DATES", `Pilih 1–${MAX_ROSTER_PLAN_DAYS} tanggal.`);
+      }
+      const days = body.days.map((day) => {
+        if (!day || typeof day !== "object" || typeof day.workDate !== "string" || !isRosterSlot(day.slot)) {
+          throw new ApiProblem(422, "INVALID_DATES", "Setiap tanggal harus memiliki pilihan shift atau libur.");
+        }
+        return { workDate: day.workDate, slot: day.slot };
+      });
+      const skipExisting = body.skipExisting === true;
+      const { assignments, skippedCount } = await createRosterAssignments(admin, { employeeIds, outletId, reason, days, skipExisting });
+      return apiJson({ ok: true, assignments, skippedCount }, { status: 201, requestId: id });
+    }
+    if (action === "assignment.save" || action === "assignment.update-many") {
+      const reason = text(body, "reason", false) || (!body.id && action === "assignment.save" ? "Jadwal dibuat" : "Jadwal diubah");
       const target = { employeeId: text(body, "employeeId"), outletId: text(body, "outletId"), reason };
       if (action === "assignment.update-many") {
         const updates = rosterDayUpdates(body.updates, MAX_ROSTER_PLAN_DAYS);
         const updated = await updateRosterAssignments(admin, { ...target, updates });
         return apiJson({ ok: true, updated }, { requestId: id });
-      }
-      if (action === "assignment.create-many") {
-        if (!Array.isArray(body.days) || !body.days.length || body.days.length > MAX_ROSTER_PLAN_DAYS) {
-          throw new ApiProblem(422, "INVALID_DATES", `Pilih 1–${MAX_ROSTER_PLAN_DAYS} tanggal.`);
-        }
-        const days = body.days.map((day) => {
-          if (!day || typeof day !== "object" || typeof day.workDate !== "string" || !isRosterSlot(day.slot)) {
-            throw new ApiProblem(422, "INVALID_DATES", "Setiap tanggal harus memiliki pilihan shift atau libur.");
-          }
-          return { workDate: day.workDate, slot: day.slot };
-        });
-        const assignments = await createRosterAssignments(admin, { ...target, days });
-        return apiJson({ ok: true, assignments }, { status: 201, requestId: id });
       }
       const kind = body.kind;
       if (kind !== "work" && kind !== "off") throw new ApiProblem(422, "INVALID_FIELD", "kind tidak valid.");

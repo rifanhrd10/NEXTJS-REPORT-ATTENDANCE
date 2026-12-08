@@ -1,5 +1,5 @@
 import { ApiProblem } from "../app/api/_lib/http";
-import { MAX_ROSTER_COPY_ROWS, MAX_ROSTER_PLAN_DAYS, type RosterCopyDay, type RosterDayUpdate, type RosterDayVersion, type RosterPlanDay, type RosterSlot, type SavedRosterDay } from "../app/operations/roster-plan";
+import { MAX_ROSTER_COPY_ROWS, MAX_ROSTER_CREATE_ROWS, MAX_ROSTER_PLAN_DAYS, type RosterCopyDay, type RosterDayUpdate, type RosterDayVersion, type RosterPlanDay, type RosterSlot, type SavedRosterDay } from "../app/operations/roster-plan";
 import { fullShiftHours, type ShiftKey } from "../app/operations/shifts";
 import { shiftDate, shiftInterval } from "../app/operations/time";
 import type { AdminPrincipal } from "./auth-store";
@@ -477,24 +477,81 @@ export async function copyRosterWeek(admin: AdminPrincipal, input: RosterCopySco
   return rows.length;
 }
 
-export async function createRosterAssignments(admin: AdminPrincipal, input: AssignmentContext & { days: RosterPlanDay[] }) {
-  const { days } = input;
+export async function createRosterAssignments(
+  admin: AdminPrincipal,
+  input: { employeeId?: string; employeeIds?: string[]; outletId: string; reason: string; days: RosterPlanDay[]; skipExisting?: boolean },
+) {
+  const { days, skipExisting = false } = input;
+  const rawEmployeeIds = Array.isArray(input.employeeIds) ? input.employeeIds : (input.employeeId ? [input.employeeId] : []);
+  const employeeIds = [...new Set(rawEmployeeIds.map((id) => id.trim()).filter(Boolean))];
+  if (!employeeIds.length) {
+    throw new ApiProblem(422, "EMPLOYEE_INVALID", "Pilih minimal satu karyawan aktif.");
+  }
   if (days.length < 1 || days.length > MAX_ROSTER_PLAN_DAYS || new Set(days.map((day) => day.workDate)).size !== days.length) {
     throw new ApiProblem(422, "INVALID_DATES", `Pilih 1–${MAX_ROSTER_PLAN_DAYS} tanggal berbeda. Satu tanggal hanya boleh memiliki satu shift atau libur.`);
   }
+  if (employeeIds.length * days.length > MAX_ROSTER_CREATE_ROWS) {
+    throw new ApiProblem(422, "INVALID_DATES", `Maksimal ${MAX_ROSTER_CREATE_ROWS} jadwal per penyimpanan. Kurangi jumlah karyawan atau tanggal.`);
+  }
   for (const { workDate } of days) validDate(workDate);
-  const { db, outlet, reason } = await loadAssignmentTarget(admin, input);
+
+  const reason = input.reason.trim();
+  if (!reason) throw new ApiProblem(422, "REASON_REQUIRED", "Alasan perubahan wajib diisi.");
+  if (!canAccess(admin, input.outletId)) throw new ApiProblem(403, "OUTLET_FORBIDDEN", "Outlet di luar cakupan admin.");
+  await ensureRosterSchema();
+  const db = await getD1();
+
+  const { results: employeeRows = [] } = await db.prepare(`SELECT id, name, outlet_id, status FROM employees
+    WHERE id IN (SELECT value FROM json_each(?))`).bind(JSON.stringify(employeeIds))
+    .all<{ id: string; name: string; outlet_id: string; status: string }>();
+  if (employeeRows.length !== employeeIds.length || employeeRows.some((row) => row.status === "Nonaktif")) {
+    throw new ApiProblem(422, "EMPLOYEE_INVALID", "Karyawan aktif tidak ditemukan.");
+  }
+  if (admin.role === "Outlet Manager" && employeeRows.some((row) => row.outlet_id !== admin.outletScope)) {
+    throw new ApiProblem(403, "EMPLOYEE_FORBIDDEN", "Karyawan di luar cakupan outlet admin.");
+  }
+  const outlet = await db.prepare(`SELECT timezone,shift_1_start,shift_1_end,shift_2_start,shift_2_end
+    FROM outlets WHERE id=? AND status='Aktif'`).bind(input.outletId).first<AssignmentOutlet>();
+  if (!outlet) throw new ApiProblem(422, "OUTLET_INVALID", "Outlet aktif tidak ditemukan.");
+
+  const { results: existingRows = [] } = await db.prepare(`SELECT e.name, r.employee_id, r.work_date FROM roster_assignments r
+    JOIN employees e ON e.id = r.employee_id
+    WHERE r.employee_id IN (SELECT value FROM json_each(?))
+      AND r.work_date IN (SELECT value FROM json_each(?))
+    ORDER BY r.work_date, e.name`)
+    .bind(JSON.stringify(employeeIds), JSON.stringify(days.map((day) => day.workDate)))
+    .all<{ name: string; employee_id: string; work_date: string }>();
+  if (!skipExisting && existingRows.length > 0) {
+    const conflict = existingRows[0];
+    throw new ApiProblem(409, "ROSTER_CONFLICT", `${conflict.name} sudah memiliki jadwal pada ${conflict.work_date}.`);
+  }
+  const existingKeys = new Set(existingRows.map((row) => `${row.employee_id}:${row.work_date}`));
+
   await ensureRosterPayrollGuards(db);
   await ensureRosterIntegrityGuards(db);
 
-  const assignments = days.map(({ workDate, slot }): RosterAssignment => {
+  const dayPlans = days.map(({ workDate, slot }) => {
     const selection = shiftSelection(slot);
     const { start, end } = outletHours(outlet, selection);
     checkShiftHours(start, end);
-    return { id: crypto.randomUUID(), employeeId: input.employeeId, outletId: input.outletId, workDate, ...selection, start, end };
+    return { workDate, ...selection, start, end };
   });
+  const assignments: RosterAssignment[] = [];
+  let skippedCount = 0;
+  for (const employeeId of employeeIds) {
+    for (const plan of dayPlans) {
+      if (skipExisting && existingKeys.has(`${employeeId}:${plan.workDate}`)) {
+        skippedCount += 1;
+        continue;
+      }
+      assignments.push({ id: crypto.randomUUID(), employeeId, outletId: input.outletId, ...plan });
+    }
+  }
+  if (!assignments.length) {
+    throw new ApiProblem(409, "ROSTER_CONFLICT", "Semua tanggal yang dipilih sudah memiliki jadwal untuk karyawan tersebut.");
+  }
   await insertRosterCreations(db, admin, reason, assignments.map((item) => rosterCreationRow(item, outlet.timezone)));
-  return assignments;
+  return { assignments, skippedCount };
 }
 
 function staleRosterPlan() {
@@ -643,8 +700,10 @@ export async function deleteRosterAssignments(admin: AdminPrincipal, input: Assi
 
 export async function listRosterHistory(from:string,to:string,outletId?:string){
   validRange(from,to);await ensureRosterSchema();const db=await getD1();
-  const {results=[]}=await db.prepare(`SELECT h.*,e.name employee_name FROM roster_change_history h
-    JOIN employees e ON e.id=h.employee_id WHERE h.work_date BETWEEN ? AND ? ORDER BY h.created_at DESC LIMIT 500`)
+  const {results=[]}=await db.prepare(`SELECT h.*,e.name employee_name,a.name actor_name FROM roster_change_history h
+    JOIN employees e ON e.id=h.employee_id
+    LEFT JOIN admins a ON h.actor_type='admin' AND a.id=h.actor_id
+    WHERE h.work_date BETWEEN ? AND ? ORDER BY h.created_at DESC, h.work_date ASC LIMIT 500`)
     .bind(from,to).all<Record<string,unknown>>();
   if(!outletId)return results;
   return results.filter((row)=>{

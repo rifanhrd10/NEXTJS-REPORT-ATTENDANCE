@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { RosterDatePicker, type RosterShiftOptions } from "./roster-date-picker";
-import { type RosterDayUpdate, type RosterPlanDay, type RosterSlot, type SavedRosterDay } from "./roster-plan";
+import { type RosterDayUpdate, type RosterPickEntry, type RosterPlanDay, type RosterSlot, type SavedRosterDay } from "./roster-plan";
 import { formatDisplayDate } from "./time";
 
 type DraftChange = RosterPlanDay & { before: SavedRosterDay };
@@ -48,15 +48,20 @@ export function RosterBatchEditor({ today, target, options, mode, loadDays, onSa
   const blocked = result?.days.filter((day) => day.blockedReason) ?? [];
 
   function pick(workDate: string, slot: RosterSlot | null) {
-    const current = saved.get(workDate);
-    if (!current || current.blockedReason) return;
+    pickMany([{ workDate, slot }]);
+  }
+
+  function pickMany(entries: RosterPickEntry[]) {
     setChanges((draft) => {
-      const existing = draft.find((day) => day.workDate === workDate);
-      if (existing?.slot === slot) return draft;
-      const before = existing?.before ?? current;
-      const otherDays = draft.filter((day) => day.workDate !== workDate);
-      return !slot || (!deleting && before.slot === slot) ? otherDays : [...otherDays, { workDate, before, slot }]
-        .sort((a, b) => a.workDate.localeCompare(b.workDate));
+      const next = new Map(draft.map((day) => [day.workDate, day]));
+      for (const { workDate, slot } of entries) {
+        const current = saved.get(workDate);
+        if (!current || current.blockedReason) continue;
+        const before = next.get(workDate)?.before ?? current;
+        if (!slot || (!deleting && before.slot === slot)) next.delete(workDate);
+        else next.set(workDate, { workDate, before, slot });
+      }
+      return [...next.values()].sort((a, b) => a.workDate.localeCompare(b.workDate));
     });
   }
 
@@ -85,7 +90,7 @@ export function RosterBatchEditor({ today, target, options, mode, loadDays, onSa
     <p className="roster-help roster-span"><strong>{target.employeeName ?? employeeId}</strong> · {target.outletName ?? outletId}</p>
     <div className="roster-batch-workspace roster-span">
       <div className="roster-batch-calendar">
-        <RosterDatePicker today={today} days={changes} options={options} onPick={pick} disabled={saving}
+        <RosterDatePicker today={today} days={changes} options={options} onPick={pick} onPickMany={pickMany} disabled={saving}
           edit={{ month, onMonthChange: setMonth, saved, deleteMode: deleting }} />
         {!result && <p className="roster-help" role="status">Memuat jadwal bulan ini…</p>}
         {result?.error && <p className="form-error" role="alert">{result.error}</p>}

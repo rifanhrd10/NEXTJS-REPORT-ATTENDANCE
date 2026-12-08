@@ -131,6 +131,80 @@ test("manual roster CRUD and retired shift swaps", async (t) => {
     assert.deepEqual(employeeRead.assignments.map(snapshot), expected);
   });
 
+  await t.test("create-many assigns multiple employees atomically and rejects partial conflicts", async () => {
+    const path = "/api/operations/roster";
+    const bulkBody = {
+      action: "assignment.create-many",
+      employeeIds: [employees[0].id, employees[1].id],
+      outletId: outlets[0].id,
+      days: [
+        { workDate: "2040-03-01", slot: "shift1" },
+        { workDate: "2040-03-02", slot: "off" },
+      ],
+    };
+    const created = await api(path, { cookie: adminCookie, body: bulkBody }, 201);
+    assert.equal(created.assignments.length, 4);
+    assert.deepEqual(
+      created.assignments.map((item) => [item.employeeId, item.workDate, item.kind]),
+      [
+        [employees[0].id, "2040-03-01", "work"],
+        [employees[0].id, "2040-03-02", "off"],
+        [employees[1].id, "2040-03-01", "work"],
+        [employees[1].id, "2040-03-02", "off"],
+      ],
+    );
+
+    // If one of the employees already has a date, neither employee receives any new date.
+    const conflictBody = await expectProblem(path, {
+      cookie: adminCookie,
+      body: {
+        action: "assignment.create-many",
+        employeeIds: [employees[2].id, employees[1].id],
+        outletId: outlets[0].id,
+        days: [
+          { workDate: "2040-03-03", slot: "shift1" },
+          { workDate: "2040-03-01", slot: "shift2" },
+        ],
+      },
+    }, 409, "ROSTER_CONFLICT");
+    assert.match(conflictBody.error, new RegExp(employees[1].name));
+    const afterConflict = await api(`${path}?from=2040-03-01&to=2040-03-03`, { cookie: adminCookie });
+    assert.equal(afterConflict.assignments.some((item) => item.employeeId === employees[2].id && item.workDate === "2040-03-03"), false);
+
+    // With skipExisting: true, existing employee/date pairs are skipped without overwriting or failing others.
+    const skippedRes = await api(path, {
+      cookie: adminCookie,
+      body: {
+        action: "assignment.create-many",
+        employeeIds: [employees[2].id, employees[1].id],
+        outletId: outlets[0].id,
+        skipExisting: true,
+        days: [
+          { workDate: "2040-03-01", slot: "shift2" },
+          { workDate: "2040-03-03", slot: "shift1" },
+        ],
+      },
+    }, 201);
+    assert.equal(skippedRes.skippedCount, 1);
+    assert.equal(skippedRes.assignments.length, 3);
+    const afterSkip = await api(`${path}?from=2040-03-01&to=2040-03-03`, { cookie: adminCookie });
+    assert.equal(afterSkip.assignments.find((item) => item.employeeId === employees[1].id && item.workDate === "2040-03-01")?.shiftKey, "shift1");
+    assert.equal(afterSkip.assignments.find((item) => item.employeeId === employees[1].id && item.workDate === "2040-03-03")?.shiftKey, "shift1");
+    assert.equal(afterSkip.assignments.find((item) => item.employeeId === employees[2].id && item.workDate === "2040-03-01")?.shiftKey, "shift2");
+
+    // If every selected date already exists for every selected employee, return 409 ROSTER_CONFLICT.
+    await expectProblem(path, {
+      cookie: adminCookie,
+      body: {
+        action: "assignment.create-many",
+        employeeIds: [employees[1].id],
+        outletId: outlets[0].id,
+        skipExisting: true,
+        days: [{ workDate: "2040-03-01", slot: "shift2" }],
+      },
+    }, 409, "ROSTER_CONFLICT");
+  });
+
   await t.test("saved dates change atomically, using final overnight intervals and rejecting stale versions", async () => {
     const path = "/api/operations/roster";
     const range = `${path}?from=2040-09-01&to=2040-09-05`;

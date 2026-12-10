@@ -2,6 +2,7 @@ import { ApiProblem } from "../app/api/_lib/http";
 import { dateInZone, shiftDate, zonedInstant } from "../app/operations/time";
 import { deductionAmount, deductionRules, type AttendanceDeductionPolicy, type DeductionKey, type DeductionRates } from "../app/operations/attendance-deductions";
 import { effectiveMealAmount } from "../app/operations/payroll-meal";
+import { isValidCutoffDay, payrollCycleForDate } from "../app/operations/payroll-period";
 import { listAttendanceRecords, listAdminMasterData, type ApiAttendanceRecord } from "./attendance-store";
 import { appendAuditLog, type AuditActor } from "./audit-store";
 import { getD1, type D1DatabaseLike, type D1PreparedStatementLike } from "./runtime";
@@ -150,6 +151,12 @@ export type PayrollPendingRequests = {
   workforceIds: string[];
 };
 
+export type PayrollOutletSetting = {
+  outletId: string;
+  cutoffDay: number | null;
+  updatedAt: string;
+};
+
 type RateRow = { id: string; employee_id: string; overtime_hourly_rate: number; effective_from: string; effective_to: string | null; created_at: string; monthly_base_salary: number; meal_allowance_daily: number | null; payroll_outlet_id: string };
 type PeriodRow = { id: string; outlet_id: string; outlet_name: string; date_from: string; date_to: string; status: "preview" | "locked"; created_at: string; locked_at: string | null; employee_count: number; regular_amount: number; overtime_amount: number; deductions_amount: number; original_net_amount: number; adjustment_total: number };
 type SlipRow = { id: string; period_id: string; employee_id: string; outlet_id: string; snapshot_json: string; original_net_amount: number; created_at: string; adjustment_total: number };
@@ -252,12 +259,6 @@ async function installLockSourceGuard() {
 }
 
 function assertPayrollSourcesComplete(review: PayrollPreview["attendanceReview"]) {
-  if (review.periodOpen) {
-    throw new ApiProblem(409, "PAYROLL_PERIOD_NOT_ENDED", "Payroll hanya dapat dikunci setelah seluruh periode berakhir.");
-  }
-  if (review.openShiftDate) {
-    throw new ApiProblem(409, "PAYROLL_PERIOD_NOT_ENDED", "Masih ada shift dalam periode yang belum berakhir.", { workDate: review.openShiftDate });
-  }
   const punch = review.unpaired[0];
   if (punch) {
     throw new ApiProblem(409, "PAYROLL_UNPAIRED_ATTENDANCE", "Masih ada check-in atau check-out yang belum berpasangan.", {
@@ -299,6 +300,7 @@ async function initializePayrollSchema() {
     )`),
     db.prepare(`CREATE TABLE IF NOT EXISTS payroll_employee_lock_days (employee_id TEXT NOT NULL, work_date TEXT NOT NULL, period_id TEXT NOT NULL, slip_id TEXT NOT NULL, FOREIGN KEY (employee_id) REFERENCES employees(id), FOREIGN KEY (period_id) REFERENCES payroll_periods(id), FOREIGN KEY (slip_id) REFERENCES payroll_slips(id))`),
     db.prepare(`CREATE TABLE IF NOT EXISTS payroll_attendance_policies (outlet_id TEXT NOT NULL REFERENCES outlets(id), effective_from TEXT NOT NULL, monthly_base_salary INTEGER NOT NULL, rates_json TEXT NOT NULL, revision TEXT NOT NULL)`),
+    db.prepare(`CREATE TABLE IF NOT EXISTS payroll_outlet_settings (outlet_id TEXT PRIMARY KEY NOT NULL REFERENCES outlets(id), cutoff_day INTEGER CHECK (cutoff_day IS NULL OR (cutoff_day BETWEEN 1 AND 28)), updated_by_admin_id TEXT NOT NULL REFERENCES admins(id), updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`),
   ]);
   await db.batch([
     db.prepare(`CREATE TRIGGER IF NOT EXISTS payroll_bulk_meal_no_locked_dates BEFORE INSERT ON payroll_bulk_meal_rates
@@ -442,16 +444,83 @@ function validateRateTerms(input: RateTerms) {
   }
 }
 
-export async function createPayrollRate(input: RateTerms & {
-  employeeId: string; replaceOpenRate?: boolean; actorAdminId: string; requestId: string;
-}) {
-  await ensurePayrollSchema();
-  validateRateTerms(input);
-  const db = await getD1();
+function buildCreateRateStatements(
+  db: D1DatabaseLike,
+  input: RateTerms & { employeeId: string; replaceOpenRate?: boolean; overwriteUnlockedOverlap?: boolean; actorAdminId: string },
+) {
   const id = crypto.randomUUID();
   const mealAllowanceDaily = input.mealAllowanceDaily ?? null;
   const statements: D1PreparedStatementLike[] = [];
-  if (input.replaceOpenRate) {
+  if (input.overwriteUnlockedOverlap) {
+    const newFrom = input.effectiveFrom;
+    const newTo = input.effectiveTo ?? "9999-12-31";
+    statements.push(
+      db.prepare(`DELETE FROM payroll_monthly_rates
+        WHERE rate_id IN (
+          SELECT r.id FROM payroll_rates r
+          JOIN payroll_monthly_rates m ON m.rate_id=r.id
+          WHERE r.employee_id=?
+            AND r.effective_from>=?
+            AND COALESCE(r.effective_to,'9999-12-31')<=?
+            AND NOT EXISTS (
+              SELECT 1 FROM payroll_employee_lock_days l
+              WHERE l.employee_id=r.employee_id
+                AND l.work_date BETWEEN r.effective_from AND COALESCE(r.effective_to,'9999-12-31')
+            )
+            AND NOT EXISTS (
+              SELECT 1 FROM payroll_period_days d
+              WHERE d.outlet_id=m.payroll_outlet_id
+                AND d.work_date BETWEEN r.effective_from AND COALESCE(r.effective_to,'9999-12-31')
+            )
+        )`).bind(input.employeeId, newFrom, newTo),
+      db.prepare(`DELETE FROM payroll_rates
+        WHERE employee_id=?
+          AND regular_daily_rate IS NULL
+          AND effective_from>=?
+          AND COALESCE(effective_to,'9999-12-31')<=?
+          AND NOT EXISTS (SELECT 1 FROM payroll_monthly_rates m WHERE m.rate_id=payroll_rates.id)`).bind(input.employeeId, newFrom, newTo),
+      db.prepare(`UPDATE payroll_rates SET effective_to=?
+        WHERE employee_id=?
+          AND effective_from<?
+          AND COALESCE(effective_to,'9999-12-31')>=?
+          AND COALESCE(effective_to,'9999-12-31')<=?
+          AND EXISTS (
+            SELECT 1 FROM payroll_monthly_rates m
+            WHERE m.rate_id=payroll_rates.id
+              AND NOT EXISTS (
+                SELECT 1 FROM payroll_period_days d
+                WHERE d.outlet_id=m.payroll_outlet_id AND d.work_date>=?
+              )
+          )
+          AND NOT EXISTS (
+            SELECT 1 FROM payroll_employee_lock_days l
+            WHERE l.employee_id=? AND l.work_date>=?
+          )`).bind(shiftDate(newFrom, -1), input.employeeId, newFrom, newFrom, newTo, newFrom, input.employeeId, newFrom),
+    );
+    if (input.effectiveTo != null) {
+      statements.push(
+        db.prepare(`UPDATE payroll_rates SET effective_from=?
+          WHERE employee_id=?
+            AND effective_from>=?
+            AND effective_from<=?
+            AND COALESCE(effective_to,'9999-12-31')>?
+            AND EXISTS (
+              SELECT 1 FROM payroll_monthly_rates m
+              WHERE m.rate_id=payroll_rates.id
+                AND NOT EXISTS (
+                  SELECT 1 FROM payroll_period_days d
+                  WHERE d.outlet_id=m.payroll_outlet_id
+                    AND d.work_date BETWEEN payroll_rates.effective_from AND ?
+                )
+            )
+            AND NOT EXISTS (
+              SELECT 1 FROM payroll_employee_lock_days l
+              WHERE l.employee_id=?
+                AND l.work_date BETWEEN payroll_rates.effective_from AND ?
+            )`).bind(shiftDate(newTo, 1), input.employeeId, newFrom, newTo, newTo, newTo, input.employeeId, newTo),
+      );
+    }
+  } else if (input.replaceOpenRate) {
     statements.push(db.prepare(`UPDATE payroll_rates SET effective_to=?
       WHERE employee_id=? AND effective_to IS NULL AND effective_from<?
       AND EXISTS (SELECT 1 FROM payroll_monthly_rates m WHERE m.rate_id=payroll_rates.id)
@@ -467,14 +536,71 @@ export async function createPayrollRate(input: RateTerms & {
   if (mealAllowanceDaily != null) {
     statements.push(db.prepare("INSERT INTO payroll_meal_rates (rate_id,daily_amount) VALUES (?,?)").bind(id, mealAllowanceDaily));
   }
+  return { id, mealAllowanceDaily, statements };
+}
+
+export async function createPayrollRate(input: RateTerms & {
+  employeeId: string; replaceOpenRate?: boolean; overwriteUnlockedOverlap?: boolean; actorAdminId: string; requestId: string;
+}) {
+  await ensurePayrollSchema();
+  validateRateTerms(input);
+  const db = await getD1();
+  const { id, mealAllowanceDaily, statements } = buildCreateRateStatements(db, input);
   try {
     await db.batch(statements);
   } catch (error) {
     if (String(error).includes("PAYROLL_RATE_OVERLAP") || String(error).includes("UNIQUE")) throw new ApiProblem(409, "RATE_OVERLAP", "Periode tarif bertumpang tindih dengan konfigurasi yang sudah ada.");
     throw error;
   }
-  await appendAuditLog({ action: "payroll.rate.create", actor: { id: input.actorAdminId, role: "admin", type: "admin" }, targetType: "payroll_rate", targetId: id, requestId: input.requestId, details: { employeeId: input.employeeId, effectiveFrom: input.effectiveFrom, effectiveTo: input.effectiveTo ?? null, monthlyBaseSalary: input.monthlyBaseSalary, overtimeHourlyRate: input.overtimeHourlyRate, mealAllowanceDaily, replaceOpenRate: input.replaceOpenRate ?? false } });
+  await appendAuditLog({ action: "payroll.rate.create", actor: { id: input.actorAdminId, role: "admin", type: "admin" }, targetType: "payroll_rate", targetId: id, requestId: input.requestId, details: { employeeId: input.employeeId, effectiveFrom: input.effectiveFrom, effectiveTo: input.effectiveTo ?? null, monthlyBaseSalary: input.monthlyBaseSalary, overtimeHourlyRate: input.overtimeHourlyRate, mealAllowanceDaily, replaceOpenRate: input.replaceOpenRate ?? false, overwriteUnlockedOverlap: input.overwriteUnlockedOverlap ?? false } });
   return id;
+}
+
+export async function setBulkPayrollRates(input: RateTerms & {
+  employeeIds: string[]; overwriteUnlockedOverlap?: boolean; actor: AuditActor; requestId: string;
+}) {
+  await ensurePayrollSchema();
+  validateRateTerms(input);
+  const uniqueIds = Array.from(new Set(input.employeeIds.map((id) => id.trim()).filter(Boolean)));
+  if (!uniqueIds.length) throw new ApiProblem(422, "INVALID_FIELD", "Pilih minimal satu karyawan aktif.");
+  if (uniqueIds.length > 200) throw new ApiProblem(422, "INVALID_FIELD", "Maksimal 200 karyawan per simpan massal.");
+  const db = await getD1();
+  const revision = crypto.randomUUID();
+  const statements: D1PreparedStatementLike[] = [];
+  for (const employeeId of uniqueIds) {
+    const built = buildCreateRateStatements(db, {
+      ...input,
+      employeeId,
+      overwriteUnlockedOverlap: input.overwriteUnlockedOverlap ?? true,
+      actorAdminId: input.actor.id,
+    });
+    statements.push(...built.statements);
+  }
+  try {
+    await db.batch(statements);
+  } catch (error) {
+    if (String(error).includes("PAYROLL_RATE_OVERLAP") || String(error).includes("UNIQUE")) {
+      throw new ApiProblem(409, "RATE_OVERLAP", "Sebagian tarif karyawan bertumpang tindih dengan periode terkunci atau konfigurasi yang sudah ada.");
+    }
+    throw error;
+  }
+  await appendAuditLog({
+    action: "payroll.rate.bulk-set",
+    actor: input.actor,
+    targetType: "payroll_bulk_rate",
+    targetId: revision,
+    requestId: input.requestId,
+    details: {
+      employeeIds: uniqueIds,
+      employeeCount: uniqueIds.length,
+      effectiveFrom: input.effectiveFrom,
+      effectiveTo: input.effectiveTo ?? null,
+      monthlyBaseSalary: input.monthlyBaseSalary,
+      overtimeHourlyRate: input.overtimeHourlyRate,
+      mealAllowanceDaily: input.mealAllowanceDaily ?? null,
+    },
+  });
+  return uniqueIds.length;
 }
 
 export async function changeScheduledPayrollRate(input: {
@@ -668,6 +794,51 @@ function mapAttendancePolicy(row: PolicyRow): AttendanceDeductionPolicy {
   return { outletId: row.outlet_id, effectiveFrom: row.effective_from, basisPoints: JSON.parse(row.rates_json) as DeductionRates };
 }
 
+export async function listPayrollOutletSettings(outletIds?: string[]): Promise<PayrollOutletSetting[]> {
+  if (outletIds?.length === 0) return [];
+  await ensurePayrollSchema();
+  const db = await getD1();
+  const where = outletIds?.length ? `WHERE outlet_id IN (${outletIds.map(() => "?").join(",")})` : "";
+  const { results = [] } = await db.prepare(
+    `SELECT outlet_id,cutoff_day,updated_at FROM payroll_outlet_settings ${where}`,
+  ).bind(...(outletIds ?? [])).all<{ outlet_id: string; cutoff_day: number | null; updated_at: string }>();
+  return results.map((row) => ({
+    outletId: row.outlet_id,
+    cutoffDay: row.cutoff_day,
+    updatedAt: row.updated_at,
+  }));
+}
+
+export async function savePayrollOutletCutoff(input: {
+  outletId: string;
+  cutoffDay: number | null;
+  actorAdminId: string;
+  requestId: string;
+}): Promise<PayrollOutletSetting> {
+  await ensurePayrollSchema();
+  if (input.cutoffDay !== null && !isValidCutoffDay(input.cutoffDay)) {
+    throw new ApiProblem(422, "INVALID_CUTOFF_DAY", "Tanggal cut-off harus antara 1 sampai 28 atau akhir bulan.");
+  }
+  const db = await getD1();
+  if (!(await db.prepare("SELECT id FROM outlets WHERE id=?").bind(input.outletId).first())) {
+    throw new ApiProblem(404, "OUTLET_NOT_FOUND", "Outlet tidak ditemukan.");
+  }
+  const updatedAt = new Date().toISOString();
+  await db.prepare(
+    `INSERT INTO payroll_outlet_settings(outlet_id,cutoff_day,updated_by_admin_id,updated_at) VALUES (?,?,?,?)
+     ON CONFLICT(outlet_id) DO UPDATE SET cutoff_day=excluded.cutoff_day,updated_by_admin_id=excluded.updated_by_admin_id,updated_at=excluded.updated_at`,
+  ).bind(input.outletId, input.cutoffDay, input.actorAdminId, updatedAt).run();
+  await appendAuditLog({
+    action: "payroll.cutoff.save",
+    actor: { id: input.actorAdminId, role: "admin", type: "admin" },
+    targetType: "outlet",
+    targetId: input.outletId,
+    requestId: input.requestId,
+    details: { outletId: input.outletId, cutoffDay: input.cutoffDay },
+  });
+  return { outletId: input.outletId, cutoffDay: input.cutoffDay, updatedAt };
+}
+
 export async function listAttendanceDeductionPolicies(outletIds?: string[]) {
   return (await attendancePolicyRows(outletIds)).map(mapAttendancePolicy);
 }
@@ -730,7 +901,7 @@ type PayrollLockSources = {
 
 async function computePreview(periodId: string, outletId: string, dateFrom: string, dateTo: string, lock?: PayrollLockSources): Promise<Omit<PayrollPreview, "pendingRequests">> {
   const db = await getD1();
-  const [master, roster, absences, { results: rateRows = [] }, { results: bulkMeals = [] }, attendance, additionsRow] = await Promise.all([
+  const [master, roster, absences, { results: rateRows = [] }, { results: bulkMeals = [] }, attendance, additionsRow, outletSettings] = await Promise.all([
     listAdminMasterData(),
     payrollRoster(dateFrom, dateTo),
     listApprovedAbsences(dateFrom, dateTo),
@@ -738,7 +909,9 @@ async function computePreview(periodId: string, outletId: string, dateFrom: stri
     db.prepare(`${BULK_MEAL_SELECT} WHERE effective_from<=? ORDER BY effective_from DESC`).bind(dateTo).all<BulkMealRate>(),
     listAttendanceRecords({ fromWorkDate: dateFrom, toWorkDate: dateTo, limit: null }),
     db.prepare(`SELECT (${PAYROLL_ADDITIONS_SQL}) additions`).bind(periodId).first<{ additions: string }>(),
+    listPayrollOutletSettings([outletId]),
   ]);
+  const outletCutoffDay = outletSettings[0]?.cutoffDay ?? null;
   const outlet = master.outlets.find((item) => item.id === outletId);
   if (!outlet) throw new ApiProblem(404, "OUTLET_NOT_FOUND", "Outlet tidak ditemukan.");
   const additionsJson = additionsRow?.additions ?? "[]";
@@ -772,11 +945,6 @@ async function computePreview(periodId: string, outletId: string, dateFrom: stri
     policy: mapAttendancePolicy(row), revision: row.revision,
   }));
   const days = datesBetween(dateFrom, dateTo);
-  const monthLengths = new Map<string, number>();
-  for (const day of days) {
-    const month = day.slice(0, 7);
-    if (!monthLengths.has(month)) monthLengths.set(month, new Date(Date.UTC(Number(day.slice(0, 4)), Number(day.slice(5, 7)), 0)).getUTCDate());
-  }
   const policyByDay = new Map(days.map((day) => [day, datedPolicies.find(({ policy }) => policy.effectiveFrom <= day)]));
   if (lock) {
     for (const [day, entry] of policyByDay) lock.policyRevisions.set(day, entry?.revision ?? "");
@@ -848,11 +1016,10 @@ async function computePreview(periodId: string, outletId: string, dateFrom: stri
       const deductionReason = deductionLines.map(({ key, basisPoints }) =>
         `${deductionRules.find((rule) => rule.key === key)!.label} (${basisPoints / 100}%)`,
       ).join("; ") || null;
-      const day = Number(workDate.slice(8));
-      const daysInMonth = monthLengths.get(workDate.slice(0, 7))!;
-      // Cumulative rounding makes adjacent slices sum to the exact monthly rate.
+      const { dayIndex, cycleLength } = payrollCycleForDate(workDate, outletCutoffDay);
+      // Cumulative rounding makes adjacent slices sum to the exact monthly rate across the configured cycle.
       const regularAmount = absence && !absence.paid ? 0
-        : Math.round(monthlySalary * day / daysInMonth) - Math.round(monthlySalary * (day - 1) / daysInMonth);
+        : Math.round(monthlySalary * dayIndex / cycleLength) - Math.round(monthlySalary * (dayIndex - 1) / cycleLength);
       rateIds?.set(workDate, { rateId: rate.id, mealRevision: bulkMeal?.revision ?? "" });
       items.push({
         workDate, rosterStart: assignment?.start ?? null, rosterEnd: assignment?.end ?? null,

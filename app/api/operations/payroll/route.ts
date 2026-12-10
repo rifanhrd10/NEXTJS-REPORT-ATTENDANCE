@@ -10,13 +10,16 @@ import {
   listOvertimeEntries,
   listAttendanceDeductionPolicies,
   listBulkMealRates,
+  listPayrollOutletSettings,
   listPayrollPeriods,
   listPayrollRates,
   listPayrollSlips,
   lockPayrollPeriod,
   previewPayrollPeriod,
   saveAttendanceDeductionPolicy,
+  savePayrollOutletCutoff,
   setBulkMealRate,
+  setBulkPayrollRates,
 } from "../../../../db/payroll-store";
 import { deductionRules, type DeductionRates } from "../../../operations/attendance-deductions";
 import { requireAdmin } from "../../_lib/admin-auth";
@@ -76,19 +79,20 @@ export async function GET(request: Request) {
     if (periodId && !selectedPeriod) selectedPeriod = (await listPayrollPeriods({ outletIds })).find((period) => period.id === periodId);
     if (periodId && !selectedPeriod) throw new ApiProblem(404, "PAYROLL_PERIOD_NOT_FOUND", "Periode payroll tidak ditemukan dalam scope admin.");
     const canEditDeductions = admin.role === "Super Admin" || admin.role === "HR Admin";
-    const [overtime, rates, slips, preview, deductionPolicies, bulkMealRates] = await Promise.all([
+    const [overtime, rates, slips, preview, deductionPolicies, bulkMealRates, cutoffSettings] = await Promise.all([
       listOvertimeEntries({ from, to, outletIds }),
       listPayrollRates(),
       selectedPeriod?.status === "locked" ? listPayrollSlips({ periodId, outletIds }) : Promise.resolve([]),
       selectedPeriod?.status === "preview" ? previewPayrollPeriod(selectedPeriod.id, admin.role === "Outlet Manager") : Promise.resolve(null),
       listAttendanceDeductionPolicies(outletIds),
       canEditDeductions && url.searchParams.get("includeBulkMeals") === "1" ? listBulkMealRates() : Promise.resolve([]),
+      listPayrollOutletSettings(outletIds),
     ]);
     const employees = master.employees
       .filter((employee) => !outletIds || outletIds.includes(employee.outletId))
       .map(({ id: employeeId, code, name, outletId, position, status }) => ({ employeeId, code, name, outletId, position, status }));
     const scopedRates = !outletIds ? rates : rates.filter((rate) => outletIds.includes(rate.payrollOutletId));
-    return apiJson({ ok: true, from, to, periods, overtime, rates: scopedRates, slips, employees, outlets: master.outlets.filter((outlet) => !outletIds || outletIds.includes(outlet.id)), deductionPolicies, bulkMealRates, canEditDeductions, ...(preview ? { preview } : {}) }, { requestId: id });
+    return apiJson({ ok: true, from, to, periods, overtime, rates: scopedRates, slips, employees, outlets: master.outlets.filter((outlet) => !outletIds || outletIds.includes(outlet.id)), deductionPolicies, bulkMealRates, cutoffSettings, canEditDeductions, ...(preview ? { preview } : {}) }, { requestId: id });
   } catch (error) { return handleApiError(error, id); }
 }
 
@@ -98,7 +102,7 @@ export async function POST(request: Request) {
     requireSameOrigin(request);
     const admin = await requireAdmin(request, ["Super Admin", "HR Admin", "Outlet Manager"]);
     const body = await readJsonBody(request, 64 * 1024);
-    const action = enumField(body, "action", ["set-bulk-meal-rate", "create-rate", "edit-scheduled-rate", "cancel-scheduled-rate", "end-monthly-rate", "create-preview", "refresh-preview", "lock", "add-adjustment", "save-deduction-policy", "add-earning", "edit-earning", "delete-earning"] as const);
+    const action = enumField(body, "action", ["set-bulk-meal-rate", "set-bulk-employee-rates", "create-rate", "edit-scheduled-rate", "cancel-scheduled-rate", "end-monthly-rate", "create-preview", "refresh-preview", "lock", "add-adjustment", "save-deduction-policy", "save-cutoff-setting", "add-earning", "edit-earning", "delete-earning"] as const);
     if (action === "set-bulk-meal-rate") {
       if (admin.role === "Outlet Manager") throw new ApiProblem(403, "FORBIDDEN", "Manager outlet tidak dapat mengatur tarif payroll.");
       const employeeCount = await setBulkMealRate({
@@ -107,6 +111,37 @@ export async function POST(request: Request) {
         actor: { id: admin.id, type: "admin", role: admin.role }, requestId: id,
       });
       return apiJson({ ok: true, employeeCount }, { requestId: id });
+    }
+    if (action === "set-bulk-employee-rates") {
+      if (admin.role === "Outlet Manager") throw new ApiProblem(403, "FORBIDDEN", "Manager outlet tidak dapat mengatur tarif payroll.");
+      if (!Array.isArray(body.employeeIds) || body.employeeIds.length === 0) {
+        throw new ApiProblem(422, "INVALID_FIELD", "Pilih minimal satu karyawan aktif.", { field: "employeeIds" });
+      }
+      if (body.employeeIds.length > 200) {
+        throw new ApiProblem(422, "INVALID_FIELD", "Maksimal 200 karyawan per simpan massal.", { field: "employeeIds" });
+      }
+      const requestedIds = body.employeeIds.map((entry) => {
+        if (typeof entry !== "string" || !entry.trim()) {
+          throw new ApiProblem(422, "INVALID_FIELD", "Daftar karyawan tidak valid.", { field: "employeeIds" });
+        }
+        return entry.trim();
+      });
+      const master = await listAdminMasterData();
+      const employeesById = new Map(master.employees.map((employee) => [employee.id, employee]));
+      for (const empId of requestedIds) {
+        const employee = employeesById.get(empId);
+        if (!employee) throw new ApiProblem(404, "EMPLOYEE_NOT_FOUND", "Karyawan tidak ditemukan.");
+        if (employee.status !== "Aktif") throw new ApiProblem(422, "EMPLOYEE_INACTIVE", `${employee.name} berstatus nonaktif.`);
+        await requireOutletScope(admin, employee.outletId);
+      }
+      const employeeCount = await setBulkPayrollRates({
+        employeeIds: requestedIds,
+        ...rateTerms(body),
+        overwriteUnlockedOverlap: booleanField(body, "overwriteUnlockedOverlap", { optional: true }),
+        actor: { id: admin.id, type: "admin", role: admin.role },
+        requestId: id,
+      });
+      return apiJson({ ok: true, employeeCount }, { requestId: id, status: 201 });
     }
     if (action === "add-earning" || action === "edit-earning" || action === "delete-earning") {
       if (admin.role === "Outlet Manager") throw new ApiProblem(403, "FORBIDDEN", "Manager outlet tidak dapat mengubah tambahan gaji.");
@@ -134,6 +169,20 @@ export async function POST(request: Request) {
       await saveAttendanceDeductionPolicy({ outletId, effectiveFrom, basisPoints }, { id: admin.id, type: "admin", role: admin.role }, id);
       return apiJson({ ok: true }, { requestId: id });
     }
+    if (action === "save-cutoff-setting") {
+      if (admin.role === "Outlet Manager") throw new ApiProblem(403, "FORBIDDEN", "Manager outlet tidak dapat mengatur tanggal cut-off.");
+      const outletId = stringField(body, "outletId", { min: 1, max: 128 });
+      const outlet = (await listAdminMasterData()).outlets.find((item) => item.id === outletId);
+      if (!outlet) throw new ApiProblem(404, "OUTLET_NOT_FOUND", "Outlet tidak ditemukan.");
+      let cutoffDay: number | null = null;
+      if (body.cutoffDay !== null && body.cutoffDay !== undefined) {
+        const value = numberField(body, "cutoffDay", { min: 1, max: 28 });
+        if (!Number.isInteger(value)) throw new ApiProblem(422, "INVALID_FIELD", "Tanggal cut-off harus berupa bilangan bulat 1 sampai 28.", { field: "cutoffDay" });
+        cutoffDay = value;
+      }
+      const setting = await savePayrollOutletCutoff({ outletId, cutoffDay, actorAdminId: admin.id, requestId: id });
+      return apiJson({ ok: true, setting }, { requestId: id });
+    }
     if (action === "edit-scheduled-rate" || action === "cancel-scheduled-rate") {
       if (admin.role === "Outlet Manager") throw new ApiProblem(403, "FORBIDDEN", "Manager outlet tidak dapat mengatur tarif payroll.");
       const rateId = await changeScheduledPayrollRate({
@@ -151,6 +200,7 @@ export async function POST(request: Request) {
         employeeId,
         ...rateTerms(body),
         replaceOpenRate: booleanField(body, "replaceOpenRate", { optional: true }),
+        overwriteUnlockedOverlap: booleanField(body, "overwriteUnlockedOverlap", { optional: true }),
         actorAdminId: admin.id, requestId: id,
       });
       return apiJson({ ok: true, rateId }, { requestId: id, status: 201 });

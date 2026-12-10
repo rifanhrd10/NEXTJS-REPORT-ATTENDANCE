@@ -111,6 +111,28 @@ input[type="file"]::file-selector-button { border: 0; border-radius: 6px; backgr
 textarea { min-height: 104px; resize: vertical; line-height: 1.6; }
 input::placeholder, textarea::placeholder { color: #a0acbe; font-weight: 400; }
 input:disabled, select:disabled, textarea:disabled { cursor: not-allowed; background: #f7f8fb; color: #97a3b4; }
+.password-field { position: relative; display: block; width: 100%; min-width: 0; }
+.password-field > input.password-field-input { padding-inline-end: 44px; }
+.password-toggle {
+  position: absolute;
+  inset-block: 4px;
+  inset-inline-end: 4px;
+  display: inline-grid;
+  place-items: center;
+  width: 34px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted, #718096);
+  transition: color 150ms, background 150ms;
+}
+.password-toggle:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--foreground, #18263e) 6%, transparent);
+  color: var(--foreground, #18263e);
+}
+.password-toggle:focus-visible { outline-offset: 1px; }
+.password-toggle:disabled { cursor: not-allowed; opacity: .45; }
 .muted, .hint, small { color: var(--muted); }
 .hint { margin: 0; font-size: var(--ui-label-size); line-height: 1.7; }
 .form-error { margin: 0; padding: 12px 14px; border: 1px solid #f4d6d8; border-radius: 10px; color: var(--danger); background: var(--danger-soft); font-size: var(--ui-label-size); line-height: 1.6; }

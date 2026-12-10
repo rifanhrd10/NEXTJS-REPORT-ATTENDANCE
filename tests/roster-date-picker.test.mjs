@@ -7,6 +7,7 @@ import { build } from "esbuild";
 const { outputFiles } = await build({
   stdin: {
     contents: `
+      export { PasswordInput } from "./app/password-input.tsx";
       export { RosterDatePicker } from "./app/operations/roster-date-picker.tsx";
       export { RosterEmployeeMultiSelect } from "./app/operations/roster-employee-picker.tsx";
       export { RosterHistoryPanel } from "./app/operations/roster-history.tsx";
@@ -25,6 +26,7 @@ const { outputFiles } = await build({
 const compiled = { exports: {} };
 new Function("require", "module", "exports", outputFiles[0].text)(createRequire(import.meta.url), compiled, compiled.exports);
 const {
+  PasswordInput,
   RosterDatePicker,
   RosterEmployeeMultiSelect,
   RosterHistoryPanel,
@@ -276,4 +278,16 @@ test("RosterHistoryPanel groups batch creations and shows shift transitions", ()
   assert.match(html, /Sore · 14:00–22:00/);
   assert.match(html, /Mont Blanc/);
   assert.match(html, /Super Admin/);
+});
+
+test("PasswordInput renders masked input and accessible eye toggle", () => {
+  const html = renderToStaticMarkup(createElement(PasswordInput, {
+    value: "rahasia123",
+    onChange: () => {},
+    toggleLabel: "kata sandi",
+  }));
+  assert.match(html, /type="password"/);
+  assert.match(html, /aria-label="Lihat kata sandi"/);
+  assert.match(html, /aria-pressed="false"/);
+  assert.match(html, /class="password-toggle"/);
 });

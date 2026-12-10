@@ -3,6 +3,7 @@
 import { Activity, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import type { MobileAttendanceHistory } from "../api/_lib/mobile-service";
+import { PasswordInput } from "../password-input";
 import { UiIcon } from "../ui-icon";
 import { EmployeeOperations } from "../operations/employee-operations";
 import type { BaseShiftKey, Shift, ShiftKey } from "../operations/shifts";
@@ -795,7 +796,7 @@ export function MobileAttendance() {
               </label>
               <label>
                 <span>PIN absensi</span>
-                <input
+                <PasswordInput
                   autoComplete="current-password"
                   inputMode="numeric"
                   maxLength={12}
@@ -803,7 +804,7 @@ export function MobileAttendance() {
                   pattern="\d{6,12}"
                   placeholder="6–12 digit PIN"
                   required
-                  type="password"
+                  toggleLabel="PIN absensi"
                   value={pin}
                   onChange={(event) => setPin(event.target.value.replace(/\D/g, "").slice(0, 12))}
                 />

@@ -12,6 +12,7 @@ export type DashboardDestination =
   | { tab: "kalender"; outletId?: string; date?: string; alerts?: "incomplete" | "attention"; outletDates?: Record<string, string> }
   | { tab: "pengajuan"; payrollReview?: PayrollApprovalScope }
   | { tab: "payroll"; periodId?: string }
+  | { tab: "laporan-payroll"; periodId?: string; month?: string }
   | { tab: "laporan" };
 
 type DashboardPanelProps = {

@@ -1,6 +1,6 @@
 import { type FormEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
 import type { OvertimeEntry, PayrollPreview, PayrollSlip } from "../../db/payroll-store";
-import { UiIcon } from "../ui-icon";
+import { UiIcon, type UiIconName } from "../ui-icon";
 import { RupiahInput } from "./rupiah-input";
 import { formatDisplayDate, formatDisplayDateRange, shiftDate } from "./time";
 
@@ -22,98 +22,410 @@ function formatDateSpans(dates: string[]) {
     spans.push(start === end ? formatDisplayDate(dates[start]) : formatDisplayDateRange(dates[start], dates[end]));
     start = end + 1;
   }
-  return spans.join(", ");
+  return spans;
+}
+
+function formatUncoveredSummary(dates: string[]) {
+  const spans = formatDateSpans(dates);
+  if (spans.length <= 2) return { summary: `Belum ada gaji pokok pada ${spans.join(", ")}`, full: spans.join(", ") };
+  return {
+    summary: `Belum ada gaji pokok di ${dates.length} hari kerja (${formatDisplayDateRange(dates[0], dates[dates.length - 1])})`,
+    full: spans.join(", "),
+  };
+}
+
+export function employeeInitials(name: string) {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (!parts.length) return "?";
+  return parts.length === 1 ? parts[0].slice(0, 2).toUpperCase() : `${parts[0][0]}${parts[1][0]}`.toUpperCase();
 }
 
 type SaveFields = (fields: Record<string, unknown>) => Promise<void>;
 type SlipRow = PayrollPreview["slips"][number] & Partial<Pick<PayrollSlip, "adjustmentTotal" | "finalNetAmount" | "adjustments">>;
-type OpenSlip = (employeeId: string, kind: "slip" | "addition") => void;
+type OpenSlip = (employeeId: string, kind: "slip" | "addition" | "correction") => void;
 
-export function PayrollSlipList({ slips, canAdd, onOpen }: { slips: SlipRow[]; canAdd?: boolean; onOpen: OpenSlip }) {
-  return <ul className="payroll-list payroll-slip-list" aria-label="Gaji per karyawan">
-    {slips.map(({ employeeId, snapshot, originalNetAmount, finalNetAmount }) => (
-      <li className="payroll-line" key={employeeId}>
-        <div><strong>{snapshot.employee.name}</strong><small>{snapshot.employee.code} · {snapshot.employee.position}</small></div>
-        <div className="payroll-net"><small>Gaji bersih</small><strong>{formatMoney(finalNetAmount ?? originalNetAmount, snapshot.currency)}</strong></div>
-        <div className="row-actions">
-          {canAdd && <button type="button" className="secondary-button payroll-add-shortcut"
-            aria-label={`Tambah gaji untuk ${snapshot.employee.name}`} onClick={() => onOpen(employeeId, "addition")}>+ Tambahan gaji</button>}
-          <button type="button" className="secondary-button" aria-label={`Rincian gaji ${snapshot.employee.name}`} onClick={() => onOpen(employeeId, "slip")}>Rincian</button>
-        </div>
-      </li>
-    ))}
-  </ul>;
+export function PayrollSlipList({ slips, canAdd, canCorrect, flush, periodId, uncoveredByEmployee, onOpen }: {
+  slips: SlipRow[]; canAdd?: boolean; canCorrect?: boolean; flush?: boolean; periodId?: string; uncoveredByEmployee?: Map<string, string[] | undefined>; onOpen: OpenSlip;
+}) {
+  const showMealColumn = slips.some(({ snapshot }) => (snapshot.totals?.mealAllowanceAmount ?? 0) > 0);
+  return <div className={`table-wrap payroll-table-wrap${flush ? " is-flush" : ""}`} role="region" aria-label="Gaji per karyawan" tabIndex={0}>
+    <table className="payroll-slip-table">
+      <thead>
+        <tr>
+          <th scope="col">Karyawan</th>
+          <th scope="col" className="table-number">Gaji pokok</th>
+          <th scope="col" className="table-number">Lembur</th>
+          {showMealColumn && <th scope="col" className="table-number">Uang makan</th>}
+          <th scope="col" className="table-number">Potongan</th>
+          <th scope="col" className="table-number">Bonus</th>
+          <th scope="col" className="table-number">Gaji bersih</th>
+          <th scope="col" className="table-action"><span className="sr-only">Aksi</span></th>
+        </tr>
+      </thead>
+      <tbody>
+        {slips.map(({ employeeId, snapshot, originalNetAmount, finalNetAmount, adjustmentTotal }, index) => {
+          const currency = snapshot.currency ?? "IDR";
+          const totals = snapshot.totals ?? {};
+          const isUncovered = uncoveredByEmployee?.has(employeeId) ?? false;
+          const regularAmount = totals.regularAmount;
+          const overtimeAmount = totals.overtimeAmount ?? 0;
+          const mealAmount = totals.mealAllowanceAmount ?? 0;
+          const deductionsAmount = totals.deductionsAmount ?? 0;
+          const additionsAmount = totals.additionsAmount ?? 0;
+          const adjustment = adjustmentTotal ?? 0;
+          return (
+            <tr key={employeeId}>
+              <td>
+                <div className="employee-identity">
+                  <span className="employee-initials" data-tone={index % 4} aria-hidden="true">{employeeInitials(snapshot.employee.name)}</span>
+                  <div className="payroll-slip-cell-identity">
+                    <div className="payroll-slip-name-row">
+                      <strong>{snapshot.employee.name}</strong>
+                      {isUncovered && <span className="payroll-chip warning">Gaji belum penuh</span>}
+                    </div>
+                    <small>{snapshot.employee.code} · {snapshot.employee.position}</small>
+                    {Boolean(snapshot.additions?.length) && (
+                      <div className="payroll-slip-additions-tags">
+                        {snapshot.additions?.map((item) => (
+                          <span key={item.id} className="payroll-chip good">
+                            {item.label} · {formatMoney(item.amount, currency)}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </td>
+              <td className="table-number">{regularAmount != null ? formatMoney(regularAmount, currency) : "-"}</td>
+              <td className="table-number">
+                {overtimeAmount > 0 ? <span className="is-good">+{formatMoney(overtimeAmount, currency)}</span> : <span className="is-muted">Rp 0</span>}
+              </td>
+              {showMealColumn && (
+                <td className="table-number">
+                  {mealAmount > 0 ? <span className="is-good">+{formatMoney(mealAmount, currency)}</span> : <span className="is-muted">Rp 0</span>}
+                </td>
+              )}
+              <td className="table-number">
+                {deductionsAmount > 0 ? <span className="is-danger">−{formatMoney(deductionsAmount, currency)}</span> : <span className="is-muted">Rp 0</span>}
+              </td>
+              <td className="table-number">
+                {additionsAmount > 0 ? <span className="is-primary">+{formatMoney(additionsAmount, currency)}</span> : <span className="is-muted">Rp 0</span>}
+              </td>
+              <td className="table-number">
+                <strong>{formatMoney(finalNetAmount ?? originalNetAmount, currency)}</strong>
+                {adjustment !== 0 && <small>Koreksi {signedMoney(adjustment, currency)}</small>}
+              </td>
+              <td className="table-action">
+                <div className="row-actions">
+                  {canAdd && (
+                    <button type="button" className="secondary-button payroll-add-shortcut payroll-btn-bonus"
+                      aria-label={`Tambah gaji untuk ${snapshot.employee.name}`} onClick={() => onOpen(employeeId, "addition")}>
+                      <UiIcon name="plus" size={15}/> Bonus
+                    </button>
+                  )}
+                  {canCorrect && (
+                    <button type="button" className="secondary-button payroll-btn-correct"
+                      aria-label={`Koreksi slip gaji ${snapshot.employee.name}`} onClick={() => onOpen(employeeId, "correction")}>
+                      <UiIcon name="edit" size={15}/> Koreksi
+                    </button>
+                  )}
+                  {!periodId && (
+                    <button type="button" className="secondary-button" aria-label={`Rincian gaji ${snapshot.employee.name}`} onClick={() => onOpen(employeeId, "slip")}>
+                      <UiIcon name="file" size={15}/> Rincian
+                    </button>
+                  )}
+                  {periodId && (
+                    <a className="secondary-button payroll-btn-pdf" target="_blank" rel="noreferrer"
+                      aria-label={`Unduh PDF gaji ${snapshot.employee.name}`} title="Buka / Unduh PDF"
+                      href={`/api/operations/payroll/pdf?periodId=${encodeURIComponent(periodId)}&employeeId=${encodeURIComponent(employeeId)}`}>
+                      <UiIcon name="download" size={15}/> PDF
+                    </a>
+                  )}
+                </div>
+              </td>
+            </tr>
+          );
+        })}
+      </tbody>
+    </table>
+  </div>;
 }
 
-export function PayrollTotal({ amount, partial, children }: { amount: number; partial?: boolean; children?: ReactNode }) {
+export function PayrollTotal({ amount, partial, hint, children }: { amount: number; partial?: boolean; hint?: string; children?: ReactNode }) {
   return <div className="payroll-total">
-    <div><span>{partial ? "Total sementara" : "Total gaji bersih"}</span><strong>{formatMoney(amount)}</strong></div>
+    <div>
+      <span>{partial ? "Total estimasi sementara" : "Total gaji bersih"}</span>
+      <strong>{formatMoney(amount)}</strong>
+      {hint && <small className="payroll-total-hint">{hint}</small>}
+    </div>
     {children}
   </div>;
 }
 
-export function PreviewResults({ preview, busy, canEdit, onSettings, onReviewRequests, onOpenSlip, onLock, onRemoveUnassigned }: {
+export function PreviewResults({ preview, busy, canEdit, onSettings, onSetupEmployeeRate, onEndEmployeeRate, onReviewRequests, onOpenSlip, onLock, onRemoveUnassigned }: {
   preview: PayrollPreview; busy: boolean; canEdit: boolean; onSettings: () => void;
+  onSetupEmployeeRate?: (employeeId: string, uncoveredWorkDates?: string[]) => void;
+  onEndEmployeeRate?: (employeeId: string) => void;
   onReviewRequests: (requests: NonNullable<PayrollPreview["pendingRequests"]>) => void;
   onOpenSlip: OpenSlip; onLock: () => void; onRemoveUnassigned: (id: string) => void;
 }) {
   const { period, missingRateEmployees, inactiveMonthlyEmployees, unassignedAdditions, slips, pendingRequests, attendanceReview } = preview;
   const mealAllowanceAmount = slips.reduce((total, slip) => total + (slip.snapshot.totals.mealAllowanceAmount ?? 0), 0);
+  const additionsAmount = slips.reduce((total, slip) => total + (slip.snapshot.totals.additionsAmount ?? 0), 0);
   const rateIssues = missingRateEmployees.length > 0 || inactiveMonthlyEmployees.length > 0;
-  const attendanceIssues = attendanceReview.periodOpen || attendanceReview.openShiftDate !== null || attendanceReview.unpaired.length > 0;
-  const hasBlockers = rateIssues || attendanceIssues || pendingRequests !== null || unassignedAdditions.length > 0;
-  return <section className="payroll-card payroll-preview" aria-label="Tinjau hasil hitung gaji">
-    <header className="payroll-heading">
-      <div><h4>Tinjau hasil hitung gaji</h4><p>{period.outletName} · {formatDisplayDateRange(period.dateFrom, period.dateTo)}</p></div>
-      {mealAllowanceAmount > 0 && <div><small>Total uang makan</small><div><strong>{formatMoney(mealAllowanceAmount)}</strong></div></div>}
-    </header>
-    {pendingRequests && <div className="payroll-warning payroll-issue">
-      <strong>{pendingRequests.pendingWorkforce} pengajuan perlu diputuskan sebelum payroll dikunci.</strong>
-      <button type="button" className="secondary-button" disabled={busy} onClick={() => onReviewRequests(pendingRequests)}>Tinjau pengajuan</button>
-    </div>}
-    {attendanceIssues && <div className="payroll-warning payroll-issue">
-      {attendanceReview.periodOpen
-        ? <p>Periode belum berakhir. Hitung ulang setelah {formatDisplayDate(period.dateTo)} sebelum mengunci.</p>
-        : attendanceReview.openShiftDate && <p>Shift {formatDisplayDate(attendanceReview.openShiftDate)} belum berakhir. Hitung ulang setelah shift selesai.</p>}
-      {attendanceReview.unpaired.length > 0 && <div>
-        <strong>Absensi perlu diperbaiki</strong>
-        <p>Selesaikan koreksi check-in atau check-out yang belum berpasangan, lalu hitung ulang.</p>
-        <ul className="payroll-item-list">{attendanceReview.unpaired.map(({ employeeId, employeeName, workDate }) => (
-          <li key={`${employeeId}:${workDate}`}>{employeeName} · {formatDisplayDate(workDate)}</li>
-        ))}</ul>
-      </div>}
-    </div>}
-    {rateIssues && <div className="form-error payroll-issue">
-      {missingRateEmployees.length > 0 && <div>
-        <strong>Tarif gaji pokok belum mencakup periode</strong>
-        <ul className="payroll-item-list">{missingRateEmployees.map(({ id, code, name, uncoveredWorkDates }) => <li key={id}>
-          <b>{name} · {code}</b> — {uncoveredWorkDates?.length
-            ? `Belum tercakup: ${formatDateSpans(uncoveredWorkDates)}`
-            : "Tidak ada tarif yang berlaku di periode ini."}
-        </li>)}</ul>
-      </div>}
-      {inactiveMonthlyEmployees.length > 0 && <div><strong>Tanggal terakhir dibayar belum diisi</strong>
-        <p>{inactiveMonthlyEmployees.map(({ code, name }) => `${code} ${name}`).join(", ")}</p>
-      </div>}
-      {canEdit && <button type="button" className="secondary-button" disabled={busy} onClick={onSettings}>Buka pengaturan gaji</button>}
-    </div>}
-    {unassignedAdditions.length > 0 && <section className="payroll-list" aria-label="Tambahan gaji tanpa slip">
-      <p className="payroll-warning">Perbaiki data gaji atau hapus tambahan untuk karyawan yang tidak lagi memiliki slip.</p>
-      {unassignedAdditions.map(({ id, label, amount, employeeName }) => <div className="payroll-line" key={id}>
-        <div><strong>{employeeName}</strong><small>{label} · {formatMoney(amount)}</small></div>
-        {canEdit && <button type="button" className="secondary-button" disabled={busy} onClick={() => onRemoveUnassigned(id)}>Hapus</button>}
-      </div>)}
-    </section>}
-    {slips.length ? <PayrollSlipList slips={slips} canAdd={canEdit} onOpen={onOpenSlip}/> : <p className="empty-state">Belum ada gaji yang bisa dihitung untuk periode ini.</p>}
-    {slips.length > 0 && canEdit && !hasBlockers && <p className="payroll-help">Periksa rincian gaji. Jika sudah sesuai, kunci periode untuk membuat slip.</p>}
-    {slips.length > 0 && <PayrollTotal amount={period.finalNetAmount} partial={hasBlockers}>
-      {canEdit && <button type="button" className="primary-button" disabled={busy || hasBlockers} onClick={onLock}>Kunci periode</button>}
-    </PayrollTotal>}
-  </section>;
+  const timingNotice = attendanceReview.periodOpen || attendanceReview.openShiftDate !== null;
+  const unpairedIssue = attendanceReview.unpaired.length > 0;
+  const hasBlockers = rateIssues || unpairedIssue || pendingRequests !== null || unassignedAdditions.length > 0;
+  const actionableCount = missingRateEmployees.length
+    + inactiveMonthlyEmployees.length
+    + (pendingRequests?.pendingWorkforce ?? 0)
+    + attendanceReview.unpaired.length
+    + unassignedAdditions.length;
+  const uncoveredByEmployee = new Map(missingRateEmployees.map(({ id, uncoveredWorkDates }) => [id, uncoveredWorkDates]));
+  const showSettingsFallback = canEdit && ((missingRateEmployees.length > 0 && !onSetupEmployeeRate) || (inactiveMonthlyEmployees.length > 0 && !onEndEmployeeRate));
+  const lockBlockerHint = !canEdit || !hasBlockers ? undefined
+    : missingRateEmployees.length > 0 ? "Lengkapi gaji pokok di atas sebelum mengunci periode."
+      : inactiveMonthlyEmployees.length > 0 ? "Isi tanggal berakhir karyawan nonaktif terlebih dahulu."
+        : pendingRequests ? "Putuskan pengajuan karyawan yang menunggu terlebih dahulu."
+          : unpairedIssue ? "Perbaiki absensi yang belum lengkap terlebih dahulu."
+            : "Hapus atau perbaiki tambahan gaji tanpa slip terlebih dahulu.";
+
+  return <div className="payroll-workspace" aria-label="Tinjau hasil hitung gaji">
+    <div className="payroll-hero-row">
+      <section className="payroll-hero" aria-label="Ringkasan penggajian">
+        <div className="payroll-hero-head">
+          <div>
+            <h2>{period.outletName}</h2>
+            <p>{formatDisplayDateRange(period.dateFrom, period.dateTo)}</p>
+          </div>
+          <span className={`payroll-hero-pill ${hasBlockers ? "is-pending" : "is-ready"}`}>
+            {hasBlockers ? "Belum siap dikunci" : "Siap dikunci"}
+          </span>
+        </div>
+
+        <div className="payroll-hero-amount">
+          <span>{hasBlockers ? "Estimasi gaji bersih" : "Total gaji bersih"}</span>
+          <strong className={(period.finalNetAmount ?? 0) < 0 ? "is-negative" : undefined}>{formatMoney(period.finalNetAmount ?? 0)}</strong>
+          {timingNotice && (
+            <p className="payroll-hero-note">
+              <UiIcon name="clock" size={14}/>
+              {attendanceReview.periodOpen ? (
+                <span><strong>Bulan gaji masih berjalan</strong> · Anda tetap dapat mengunci kapan saja bila hitungan sudah final.</span>
+              ) : attendanceReview.openShiftDate && (
+                <span><strong>Shift masih berlangsung</strong> · Shift {formatDisplayDate(attendanceReview.openShiftDate)} belum selesai. Tetap bisa dikunci kapan saja.</span>
+              )}
+            </p>
+          )}
+        </div>
+
+        <dl className="payroll-hero-metrics" aria-label="Ringkasan total periode">
+          <div><dt><UiIcon name="users" size={13}/> Karyawan</dt><dd>{slips.length} orang</dd></div>
+          <div><dt><UiIcon name="wallet" size={13}/> Gaji pokok</dt><dd>{formatMoney(period.regularAmount ?? 0)}</dd></div>
+          <div>
+            <dt><UiIcon name="clock" size={13}/> Lembur</dt>
+            <dd className={(period.overtimeAmount ?? 0) > 0 ? undefined : "is-muted"}>
+              {(period.overtimeAmount ?? 0) > 0 ? `+${formatMoney(period.overtimeAmount ?? 0)}` : "Rp 0"}
+            </dd>
+          </div>
+          <div>
+            <dt><UiIcon name="coffee" size={13}/> Uang makan</dt>
+            <dd className={mealAllowanceAmount > 0 ? undefined : "is-muted"}>
+              {mealAllowanceAmount > 0 ? `+${formatMoney(mealAllowanceAmount)}` : "Rp 0"}
+            </dd>
+          </div>
+          <div>
+            <dt><UiIcon name="shield" size={13}/> Potongan</dt>
+            <dd className={(period.deductionsAmount ?? 0) > 0 ? "is-coral" : "is-muted"}>
+              {(period.deductionsAmount ?? 0) > 0 ? `−${formatMoney(period.deductionsAmount ?? 0)}` : "Rp 0"}
+            </dd>
+          </div>
+          <div>
+            <dt><UiIcon name="plus" size={13}/> Bonus</dt>
+            <dd className={additionsAmount > 0 ? "is-sky" : "is-muted"}>
+              {additionsAmount > 0 ? `+${formatMoney(additionsAmount)}` : "Rp 0"}
+            </dd>
+          </div>
+        </dl>
+      </section>
+
+      <section className="payroll-card payroll-action-card" aria-label="Kesiapan dan tindakan">
+        <div className="payroll-action-head">
+          <h3 className="payroll-card-title"><span className="payroll-title-icon"><UiIcon name={hasBlockers ? "clock" : "check"} size={16}/></span>{actionableCount > 0 ? "Perlu diselesaikan" : hasBlockers ? "Status periode" : "Siap diterbitkan"}</h3>
+          {actionableCount > 0 && <span className="payroll-action-total">{actionableCount}</span>}
+        </div>
+
+        <div className="payroll-action-list">
+          {missingRateEmployees.length > 0 && (
+            <div className="payroll-action-group is-danger">
+              <div className="payroll-action-group-head">
+                <span className="payroll-action-count is-danger">{missingRateEmployees.length}</span>
+                <div>
+                  <b>Gaji pokok belum lengkap</b>
+                </div>
+                {showSettingsFallback && <button type="button" className="ghost-button payroll-inline-action" disabled={busy} onClick={onSettings}>Buka pengaturan gaji</button>}
+              </div>
+              <ul className="payroll-action-rows">
+                {missingRateEmployees.map(({ id, code, name, uncoveredWorkDates }) => {
+                  const uncovered = uncoveredWorkDates?.length ? formatUncoveredSummary(uncoveredWorkDates) : null;
+                  return <li className="payroll-action-row" key={id}>
+                    <div className="payroll-action-row-info">
+                      <strong>{name} · {code}</strong>
+                      <small title={uncovered?.full}>{uncovered ? uncovered.summary : "Gaji pokok bulanan belum diatur pada periode ini."}</small>
+                    </div>
+                    {canEdit && onSetupEmployeeRate && (
+                      <button type="button" className="primary-button payroll-inline-action" disabled={busy} onClick={() => onSetupEmployeeRate(id, uncoveredWorkDates)}>
+                        <UiIcon name="edit" size={14}/> Isi gaji
+                      </button>
+                    )}
+                  </li>;
+                })}
+              </ul>
+            </div>
+          )}
+
+          {inactiveMonthlyEmployees.length > 0 && (
+            <div className="payroll-action-group is-warning">
+              <div className="payroll-action-group-head">
+                <span className="payroll-action-count is-warning">{inactiveMonthlyEmployees.length}</span>
+                <div>
+                  <b>Karyawan nonaktif</b>
+                  <small>Isi tanggal terakhir dibayar.</small>
+                </div>
+                {!onEndEmployeeRate && missingRateEmployees.length === 0 && canEdit && (
+                  <button type="button" className="ghost-button payroll-inline-action" disabled={busy} onClick={onSettings}>Buka pengaturan gaji</button>
+                )}
+              </div>
+              <ul className="payroll-action-rows">
+                {inactiveMonthlyEmployees.map(({ id, code, name }) => (
+                  <li className="payroll-action-row" key={id}>
+                    <div className="payroll-action-row-info">
+                      <strong>{name} · {code}</strong>
+                      <small>Berhenti di hari kerja terakhir.</small>
+                    </div>
+                    {canEdit && onEndEmployeeRate && (
+                      <button type="button" className="secondary-button payroll-inline-action" disabled={busy} onClick={() => onEndEmployeeRate(id)}>
+                        Isi tanggal berakhir
+                      </button>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          {pendingRequests && (
+            <div className="payroll-action-group is-warning">
+              <div className="payroll-action-group-head">
+                <span className="payroll-action-count is-warning">{pendingRequests.pendingWorkforce}</span>
+                <div>
+                  <b>Pengajuan menunggu</b>
+                  <small>{pendingRequests.pendingWorkforce} pengajuan perlu diputuskan sebelum slip gaji diterbitkan.</small>
+                </div>
+              </div>
+              <div className="payroll-action-row-actions">
+                <button type="button" className="secondary-button payroll-inline-action" disabled={busy} onClick={() => onReviewRequests(pendingRequests)}>Tinjau pengajuan</button>
+              </div>
+            </div>
+          )}
+
+          {unpairedIssue && (
+            <div className="payroll-action-group is-warning">
+              <div className="payroll-action-group-head">
+                <span className="payroll-action-count is-warning">{attendanceReview.unpaired.length}</span>
+                <div>
+                  <b>Absensi belum lengkap</b>
+                  <small>Perbaiki absen masuk/pulang yang belum berpasangan.</small>
+                </div>
+              </div>
+              <div className="payroll-action-tags">
+                {attendanceReview.unpaired.map(({ employeeId, employeeName, workDate }) => (
+                  <span className="payroll-chip warning" key={`${employeeId}:${workDate}`}>
+                    {employeeName} · {formatDisplayDate(workDate)}
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {unassignedAdditions.length > 0 && (
+            <div className="payroll-action-group is-warning">
+              <div className="payroll-action-group-head">
+                <span className="payroll-action-count is-warning">{unassignedAdditions.length}</span>
+                <div>
+                  <b>Tambahan tanpa slip</b>
+                  <small>Hapus bonus untuk karyawan tanpa slip.</small>
+                </div>
+              </div>
+              <ul className="payroll-action-rows">
+                {unassignedAdditions.map(({ id, label, amount, employeeName }) => (
+                  <li className="payroll-action-row" key={id}>
+                    <div className="payroll-action-row-info">
+                      <strong>{employeeName}</strong>
+                      <small>{label} · {formatMoney(amount)}</small>
+                    </div>
+                    {canEdit && <button type="button" className="secondary-button payroll-inline-action" disabled={busy} onClick={() => onRemoveUnassigned(id)}>Hapus</button>}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          {actionableCount === 0 && (
+            <>
+              <div className="payroll-action-ready is-good">
+                <span className="payroll-action-count is-good">
+                  <UiIcon name="check" size={16}/>
+                </span>
+                <div>
+                  <b>Semua data sudah lengkap</b>
+                  <small>
+                    {timingNotice
+                      ? "Periode masih berjalan, namun slip sudah siap diterbitkan & dikunci kapan saja."
+                      : "Periksa daftar gaji di bawah, lalu kunci periode untuk menerbitkan slip final."}
+                  </small>
+                </div>
+              </div>
+              <ul className="payroll-readiness-checklist" aria-label="Checklist kesiapan periode">
+                <li><UiIcon name="check" size={14}/><span>Hak gaji seluruh karyawan lengkap</span></li>
+                <li><UiIcon name="check" size={14}/><span>Absensi masuk &amp; pulang berpasangan</span></li>
+                <li><UiIcon name="check" size={14}/><span>Tidak ada pengajuan menunggu</span></li>
+              </ul>
+            </>
+          )}
+        </div>
+
+        {slips.length > 0 && canEdit && (
+          <div className="payroll-action-footer">
+            <button type="button" className="primary-button full" disabled={busy || hasBlockers} onClick={onLock}>Kunci periode</button>
+            {lockBlockerHint && actionableCount > 0 && <small className="payroll-total-hint">{lockBlockerHint}</small>}
+          </div>
+        )}
+      </section>
+    </div>
+
+    <section className="payroll-card payroll-shell-card" aria-label="Daftar gaji karyawan">
+      <div className="payroll-shell-head">
+        <div>
+          <h3>Daftar gaji karyawan</h3>
+          <p className="payroll-help">Klik Bonus untuk insentif tambahan atau PDF untuk melihat rincian slip lengkap.</p>
+        </div>
+        <div className="payroll-shell-tools">
+          <span className="payroll-chip">{slips.length} karyawan</span>
+          {slips.length > 0 && period.id && (
+            <a className="secondary-button payroll-inline-action payroll-btn-pdf" target="_blank" rel="noreferrer"
+              href={`/api/operations/payroll/pdf?periodId=${encodeURIComponent(period.id)}`}>
+              <UiIcon name="download" size={15}/> Unduh semua PDF
+            </a>
+          )}
+        </div>
+      </div>
+      {slips.length ? <PayrollSlipList slips={slips} flush periodId={period.id} canAdd={canEdit} uncoveredByEmployee={uncoveredByEmployee} onOpen={onOpenSlip}/> : <p className="empty-state">Belum ada gaji yang bisa dihitung pada periode ini.</p>}
+    </section>
+  </div>;
 }
 
-export function PayrollDialog({ title, context, busy, error, onClose, children }: {
-  title: string; context: string; busy: boolean; error: string; onClose: () => void; children: ReactNode;
+export function PayrollDialog({ title, context, icon, size = "md", busy, error, onClose, children }: {
+  title: string; context: string; icon?: UiIconName; size?: "sm" | "md" | "lg"; busy: boolean; error: string; onClose: () => void; children: ReactNode;
 }) {
   const modal = useRef<HTMLDialogElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -123,11 +435,17 @@ export function PayrollDialog({ title, context, busy, error, onClose, children }
     modal.current?.scrollTo(0, 0);
     heading.current?.focus({ preventScroll: true });
   }, [title]);
-  return <dialog ref={modal} className="crud-modal payroll-dialog" aria-labelledby={titleId}
+  return <dialog ref={modal} className={`crud-modal payroll-dialog payroll-dialog--${size}`} aria-labelledby={titleId}
     onCancel={(event) => { if (busy) event.preventDefault(); }} onClose={onClose}>
-    <div className="modal-header">
-      <div><h3 ref={heading} tabIndex={-1} id={titleId}>{title}</h3><p className="modal-context">{context}</p></div>
-      <button type="button" className="modal-close" aria-label="Tutup" disabled={busy} onClick={() => modal.current?.close()}><UiIcon name="close" size={19}/></button>
+    <div className="modal-header payroll-dialog-head">
+      <div className="payroll-dialog-title-wrap">
+        {icon && <span className="payroll-dialog-icon"><UiIcon name={icon} size={18}/></span>}
+        <div>
+          <h3 ref={heading} tabIndex={-1} id={titleId}>{title}</h3>
+          <p className="modal-context">{context}</p>
+        </div>
+      </div>
+      <button type="button" className="modal-close" aria-label="Tutup" disabled={busy} onClick={() => modal.current?.close()}><UiIcon name="close" size={18}/></button>
     </div>
     <div className="modal-confirm payroll-dialog-body">
       {error && <p className="form-error" role="alert">{error}</p>}
@@ -151,10 +469,19 @@ export function OvertimeDetails({ item }: { item: OvertimeEntry }) {
   </>;
 }
 
+const additionQuickLabels = [
+  "Bonus target",
+  "Insentif shift",
+  "Uang transport",
+  "Tunjangan kerajinan",
+] as const;
+
 function PayrollAdditions({ slip, busy, onChange }: { slip: SlipRow; busy: boolean; onChange: SaveFields }) {
   const [form, setForm] = useState({ label: "", amount: "", additionId: "" });
   const description = useRef<HTMLInputElement>(null);
   const clearFields = () => setForm({ label: "", amount: "", additionId: "" });
+  const additions = slip.snapshot.additions ?? [];
+  const currency = slip.snapshot.currency ?? "IDR";
   async function submit(event: FormEvent) {
     event.preventDefault();
     try {
@@ -166,36 +493,59 @@ function PayrollAdditions({ slip, busy, onChange }: { slip: SlipRow; busy: boole
     } catch {}
   }
   return <div className="payroll-pane" aria-label="Tambahan gaji karyawan">
-    <form className="payroll-pane" onSubmit={submit}>
+    <form className="payroll-dialog-section payroll-pane" onSubmit={submit}>
       <div className="payroll-two">
         <label>Keterangan<input ref={description} required maxLength={120} placeholder="Contoh: Bonus capai target" disabled={busy} value={form.label} onChange={(event) => setForm({ ...form, label: event.target.value })}/></label>
         <label>Nominal (Rp)<RupiahInput min={1} disabled={busy} value={form.amount} onChange={(amount) => setForm({ ...form, amount })}/></label>
       </div>
-      <div className="row-actions">
-        <button className="primary-button" disabled={busy || !form.label.trim() || !form.amount}>{form.additionId ? "Simpan perubahan" : "Tambah item"}</button>
-        {form.additionId && <button type="button" className="secondary-button" disabled={busy} onClick={clearFields}>Batal edit</button>}
+      {!form.additionId && (
+        <div className="payroll-date-presets" role="group" aria-label="Pilihan cepat keterangan bonus">
+          {additionQuickLabels.map((preset) => (
+            <button key={preset} type="button" className="payroll-quick-pill is-compact" aria-pressed={form.label === preset} disabled={busy}
+              onClick={() => setForm({ ...form, label: preset })}>
+              {preset}
+            </button>
+          ))}
+        </div>
+      )}
+      <div className="payroll-dialog-actions payroll-dialog-actions--flush">
+        {form.additionId && <button type="button" className="secondary-button payroll-inline-action" disabled={busy} onClick={clearFields}>Batal edit</button>}
+        <button className="primary-button payroll-inline-action" disabled={busy || !form.label.trim() || !form.amount}>
+          <UiIcon name={form.additionId ? "check" : "plus"} size={15}/> {form.additionId ? "Simpan perubahan" : "Tambah bonus"}
+        </button>
       </div>
     </form>
-    {slip.snapshot.additions?.map((entry) => <div className="payroll-line" key={entry.id}>
-      <div><strong>{entry.label}</strong><small>{formatMoney(entry.amount, slip.snapshot.currency)}</small></div>
-      <div className="row-actions">
-        <button type="button" className="secondary-button" disabled={busy} aria-label={`Edit ${entry.label}`} onClick={() => {
-          setForm({ label: entry.label, amount: String(entry.amount), additionId: entry.id });
-          description.current?.focus();
-        }}>Edit</button>
-        <button type="button" className="secondary-button" disabled={busy} aria-label={`Hapus ${entry.label}`} onClick={async () => {
-          try {
-            await onChange({ action: "delete-earning", additionId: entry.id });
-            if (form.additionId === entry.id) clearFields();
-          } catch {}
-        }}>Hapus</button>
-      </div>
-    </div>)}
+    {additions.length > 0 ? (
+      <ul className="payroll-addition-list">
+        {additions.map((entry) => (
+          <li className="payroll-addition-item" key={entry.id}>
+            <div className="payroll-addition-info">
+              <strong>{entry.label}</strong>
+              <span className="is-primary">+{formatMoney(entry.amount, currency)}</span>
+            </div>
+            <div className="row-actions">
+              <button type="button" className="secondary-button payroll-inline-action" disabled={busy} aria-label={`Edit ${entry.label}`} onClick={() => {
+                setForm({ label: entry.label, amount: String(entry.amount), additionId: entry.id });
+                description.current?.focus();
+              }}>Edit</button>
+              <button type="button" className="secondary-button danger payroll-inline-action" disabled={busy} aria-label={`Hapus ${entry.label}`} onClick={async () => {
+                try {
+                  await onChange({ action: "delete-earning", additionId: entry.id });
+                  if (form.additionId === entry.id) clearFields();
+                } catch {}
+              }}>Hapus</button>
+            </div>
+          </li>
+        ))}
+      </ul>
+    ) : (
+      <p className="payroll-modal-empty">Belum ada bonus atau tambahan gaji di periode ini.</p>
+    )}
   </div>;
 }
 
-export function EmployeeSlipDetails({ slip, busy, openAdditions, onAddition, onOpenCorrection }: {
-  slip: SlipRow; busy: boolean; openAdditions: boolean; onAddition?: SaveFields; onOpenCorrection?: () => void;
+export function EmployeeSlipDetails({ slip, busy, openAdditions, pdfUrl, onAddition, onOpenCorrection }: {
+  slip: SlipRow; busy: boolean; openAdditions: boolean; pdfUrl?: string; onAddition?: SaveFields; onOpenCorrection?: () => void;
 }) {
   const [editingAdditions, setEditingAdditions] = useState(openAdditions);
   const { currency, totals, salaryScheme, items, additions, period } = slip.snapshot;
@@ -212,71 +562,222 @@ export function EmployeeSlipDetails({ slip, busy, openAdditions, onAddition, onO
   const calendarDays = (Date.parse(`${period.dateTo}T00:00:00Z`) - Date.parse(`${period.dateFrom}T00:00:00Z`)) / 86_400_000 + 1;
   const showBaseCalculation = salaryScheme === "monthly" && monthlySalaries.size > 0
     && (monthlySalaries.size > 1 || !monthlySalaries.has(totals.regularAmount) || payableDates.length !== calendarDays);
-  return <>
+  const overtimeAmount = totals.overtimeAmount ?? 0;
+  const mealAllowanceAmount = totals.mealAllowanceAmount ?? 0;
+  const deductionsAmount = totals.deductionsAmount ?? 0;
+  const additionsAmount = totals.additionsAmount ?? 0;
+  return <div className="payroll-pane payroll-slip-detail-stack">
     {!openAdditions && <>
-      <dl className="payroll-breakdown">
-        {salaryScheme !== "monthly" && <div><dt>Skema</dt><dd>{salaryScheme === "mixed" ? "Campuran (arsip)" : "Harian (arsip)"}</dd></div>}
-        <div><dt>{salaryScheme === "monthly" ? "Gaji pokok periode ini" : "Upah periode ini"}</dt><dd>{formatMoney(totals.regularAmount, currency)}</dd></div>
-        <div><dt>Upah lembur</dt><dd>{formatMoney(totals.overtimeAmount, currency)}</dd></div>
-        {totals.mealAllowanceAmount != null && <div><dt>Uang makan</dt><dd>{formatMoney(totals.mealAllowanceAmount, currency)}</dd></div>}
-        <div><dt>Potongan</dt><dd>{formatMoney(totals.deductionsAmount, currency)}</dd></div>
-        <div><dt>Tambahan gaji</dt><dd>{formatMoney(totals.additionsAmount ?? 0, currency)}</dd></div>
-        {Boolean(slip.adjustments?.length) && <div><dt>Gaji bersih awal</dt><dd>{formatMoney(slip.originalNetAmount, currency)}</dd></div>}
-      </dl>
-      {showBaseCalculation && <details className="payroll-fold">
-        <summary>Dasar perhitungan gaji pokok</summary>
-        <p className="payroll-help">Tarif bulanan: {Array.from(monthlySalaries, (value) => formatMoney(value, currency)).join(" / ")}.</p>
-        <p className="payroll-help">Dihitung: {payableDates.length} dari {calendarDays} hari kalender{payableDates.length ? ` · ${formatDateSpans(payableDates)}` : ""}.</p>
-      </details>}
-      {((totals.approvedOvertimeMinutes ?? 0) > 0 || totals.actualOvertimeMinutes > 0) && <details className="payroll-fold"><summary>Jam lembur</summary>
+      <div className="payroll-slip-hero">
+        <div className="payroll-slip-hero-top">
+          <div>
+            <span>Gaji bersih</span>
+            <strong>{formatMoney(slip.finalNetAmount ?? slip.originalNetAmount, currency)}</strong>
+          </div>
+          <span className="payroll-hero-pill is-ready">
+            {salaryScheme === "monthly" ? "Gaji bulanan" : salaryScheme === "mixed" ? "Campuran (arsip)" : "Harian (arsip)"}
+          </span>
+        </div>
+        <div className="payroll-slip-hero-strip" aria-label="Ringkasan nominal slip">
+          <div><span>Gaji pokok</span><b>{formatMoney(totals.regularAmount, currency)}</b></div>
+          <div><span>Lembur</span><b className={overtimeAmount > 0 ? "is-good" : "is-muted"}>{overtimeAmount > 0 ? `+${formatMoney(overtimeAmount, currency)}` : "Rp 0"}</b></div>
+          <div><span>Bonus &amp; makan</span><b className={(additionsAmount + mealAllowanceAmount) > 0 ? "is-primary" : "is-muted"}>{(additionsAmount + mealAllowanceAmount) > 0 ? `+${formatMoney(additionsAmount + mealAllowanceAmount, currency)}` : "Rp 0"}</b></div>
+          <div><span>Potongan</span><b className={deductionsAmount > 0 ? "is-danger" : "is-muted"}>{deductionsAmount > 0 ? `−${formatMoney(deductionsAmount, currency)}` : "Rp 0"}</b></div>
+        </div>
+      </div>
+
+      <section className="payroll-detail-subcard" aria-label="Rincian komponen gaji">
+        <div className="payroll-detail-subcard-head"><UiIcon name="wallet" size={15}/><strong>Komponen gaji</strong></div>
+        <dl className="payroll-breakdown">
+          <div><dt>{salaryScheme === "monthly" ? "Gaji pokok periode ini" : "Upah periode ini"}</dt><dd>{formatMoney(totals.regularAmount, currency)}</dd></div>
+          <div><dt>Upah lembur</dt><dd className={overtimeAmount > 0 ? "is-good" : "is-muted"}>{overtimeAmount > 0 ? `+${formatMoney(overtimeAmount, currency)}` : formatMoney(0, currency)}</dd></div>
+          {totals.mealAllowanceAmount != null && <div><dt>Uang makan</dt><dd className={mealAllowanceAmount > 0 ? "is-good" : "is-muted"}>{mealAllowanceAmount > 0 ? `+${formatMoney(mealAllowanceAmount, currency)}` : formatMoney(0, currency)}</dd></div>}
+          <div><dt>Potongan</dt><dd className={deductionsAmount > 0 ? "is-danger" : "is-muted"}>{deductionsAmount > 0 ? `−${formatMoney(deductionsAmount, currency)}` : formatMoney(0, currency)}</dd></div>
+          <div><dt>Tambahan gaji</dt><dd className={additionsAmount > 0 ? "is-primary" : "is-muted"}>{additionsAmount > 0 ? `+${formatMoney(additionsAmount, currency)}` : formatMoney(0, currency)}</dd></div>
+          {Boolean(slip.adjustments?.length) && <div><dt>Gaji bersih awal</dt><dd>{formatMoney(slip.originalNetAmount, currency)}</dd></div>}
+        </dl>
+      </section>
+
+      {showBaseCalculation && <section className="payroll-detail-subcard" aria-label="Dasar perhitungan gaji pokok">
+        <div className="payroll-detail-subcard-head"><UiIcon name="calendar" size={15}/><strong>Dasar perhitungan gaji pokok</strong></div>
+        <p className="payroll-help">Gaji bulanan: {Array.from(monthlySalaries, (value) => formatMoney(value, currency)).join(" / ")}.</p>
+        <p className="payroll-help">Dihitung: {payableDates.length} dari {calendarDays} hari kalender{payableDates.length ? ` · ${formatDateSpans(payableDates).join(", ")}` : ""}.</p>
+      </section>}
+
+      {((totals.approvedOvertimeMinutes ?? 0) > 0 || totals.actualOvertimeMinutes > 0) && <section className="payroll-detail-subcard" aria-label="Jam lembur">
+        <div className="payroll-detail-subcard-head"><UiIcon name="clock" size={15}/><strong>Jam lembur</strong></div>
         <dl className="payroll-breakdown">
           <div><dt>Aktual</dt><dd>{hours(totals.actualOvertimeMinutes)}</dd></div>
           <div><dt>Dibayar</dt><dd>{hours(totals.payableOvertimeMinutes)}</dd></div>
           {totals.approvedOvertimeMinutes != null && <div><dt>Persetujuan lembur historis</dt><dd>{hours(totals.approvedOvertimeMinutes)}</dd></div>}
         </dl>
-      </details>}
-      {deductions.length > 0 && <details className="payroll-fold"><summary>Rincian potongan</summary>
-        <ul className="payroll-item-list">{deductions.map(({ workDate, deductionReason, deductionsAmount }) => <li key={workDate}>{formatDisplayDate(workDate)} · {deductionReason} · {formatMoney(deductionsAmount, currency)}</li>)}</ul>
-      </details>}
-      {mealDays.length > 0 && <details className="payroll-fold"><summary>Rincian uang makan · {mealDays.length} hari</summary>
-        <ul className="payroll-item-list">{mealDays.map(({ workDate, mealAllowanceAmount }) => <li key={workDate}>{formatDisplayDate(workDate)} · {formatMoney(mealAllowanceAmount ?? 0, currency)}</li>)}</ul>
-      </details>}
+      </section>}
+
+      {deductions.length > 0 && <section className="payroll-detail-subcard" aria-label="Rincian potongan">
+        <div className="payroll-detail-subcard-head"><UiIcon name="shield" size={15}/><strong>Rincian potongan ({deductions.length} hari)</strong></div>
+        <div className="payroll-detail-summary-row">
+          <div>
+            <strong>{deductions.length} hari terkena potongan</strong>
+            <small>Detail potongan tiap tanggal tersedia lengkap di slip PDF.</small>
+          </div>
+          <span className="is-danger">−{formatMoney(deductionsAmount, currency)}</span>
+        </div>
+      </section>}
+
+      {mealDays.length > 0 && <section className="payroll-detail-subcard" aria-label="Rincian uang makan">
+        <div className="payroll-detail-subcard-head"><UiIcon name="coffee" size={15}/><strong>Rincian uang makan ({mealDays.length} hari)</strong></div>
+        <div className="payroll-detail-summary-row">
+          <div>
+            <strong>{mealDays.length} hari kerja mendapat uang makan</strong>
+            <small>Detail tanggal uang makan tersedia lengkap di slip PDF.</small>
+          </div>
+          <span className="is-good">+{formatMoney(mealAllowanceAmount, currency)}</span>
+        </div>
+      </section>}
     </>}
-    {onAddition ? <>
-      {!openAdditions && <button type="button" className="secondary-button" aria-expanded={editingAdditions} onClick={() => setEditingAdditions(!editingAdditions)}>
-        {editingAdditions ? "Tutup tambahan gaji" : "+ Tambahan gaji"}
-      </button>}
-      {editingAdditions && <PayrollAdditions slip={slip} busy={busy} onChange={onAddition}/>}
-    </> : Boolean(additions?.length) && <details className="payroll-fold"><summary>Rincian tambahan gaji</summary>
-      <ul className="payroll-item-list">{additions?.map(({ id, label, amount }) => <li key={id}>{label} · {formatMoney(amount, currency)}</li>)}</ul>
-    </details>}
-    {Boolean(slip.adjustments?.length) && <details className="payroll-fold"><summary>Koreksi tercatat · {signedMoney(slip.adjustmentTotal ?? 0, currency)}</summary>
-      <ul className="payroll-item-list">{slip.adjustments?.map(({ id, reason, amount }) => <li key={id}>{reason} · {signedMoney(amount, currency)}</li>)}</ul>
-    </details>}
-    <div className="payroll-total"><div><span>Gaji bersih</span><strong>{formatMoney(slip.finalNetAmount ?? slip.originalNetAmount, currency)}</strong></div></div>
-    {onOpenCorrection && <div className="row-actions"><button type="button" className="secondary-button" disabled={busy} onClick={onOpenCorrection}>Koreksi slip</button></div>}
-  </>;
+    {onAddition ? (
+      editingAdditions && <PayrollAdditions slip={slip} busy={busy} onChange={onAddition}/>
+    ) : Boolean(additions?.length) && <section className="payroll-detail-subcard" aria-label="Rincian tambahan gaji">
+      <div className="payroll-detail-subcard-head"><UiIcon name="plus" size={15}/><strong>Rincian tambahan gaji</strong></div>
+      <ul className="payroll-detail-list">{additions?.map(({ id, label, amount }) => (
+        <li key={id}><strong>{label}</strong><span className="is-primary">+{formatMoney(amount, currency)}</span></li>
+      ))}</ul>
+    </section>}
+    {Boolean(slip.adjustments?.length) && <section className="payroll-detail-subcard" aria-label="Koreksi tercatat">
+      <div className="payroll-detail-subcard-head"><UiIcon name="edit" size={15}/><strong>Koreksi tercatat · {signedMoney(slip.adjustmentTotal ?? 0, currency)}</strong></div>
+      <ul className="payroll-detail-list">{slip.adjustments?.map(({ id, reason, amount }) => (
+        <li key={id}><strong>{reason}</strong><span className={amount < 0 ? "is-danger" : "is-good"}>{signedMoney(amount, currency)}</span></li>
+      ))}</ul>
+    </section>}
+    {!openAdditions && (pdfUrl || onAddition || onOpenCorrection) && (
+      <div className="payroll-dialog-actions">
+        {onAddition && (
+          <button type="button" className="secondary-button" aria-expanded={editingAdditions} onClick={() => setEditingAdditions(!editingAdditions)}>
+            <UiIcon name={editingAdditions ? "close" : "plus"} size={15}/> {editingAdditions ? "Tutup tambahan gaji" : "Kelola bonus & tambahan"}
+          </button>
+        )}
+        {onOpenCorrection && (
+          <button type="button" className="secondary-button" disabled={busy} onClick={onOpenCorrection}>
+            <UiIcon name="edit" size={15}/> Koreksi slip
+          </button>
+        )}
+        {pdfUrl && (
+          <a className="primary-button" target="_blank" rel="noreferrer" href={pdfUrl}>
+            <UiIcon name="download" size={15}/> Buka / Unduh PDF
+          </a>
+        )}
+      </div>
+    )}
+  </div>;
 }
 
-export function PayrollCorrection({ busy, onSave, onBack }: {
+const correctionAmountPresets = [
+  ["50000", "50 rb"],
+  ["100000", "100 rb"],
+  ["200000", "200 rb"],
+  ["500000", "500 rb"],
+] as const;
+
+const correctionReasonPresets = [
+  "Selisih lembur",
+  "Revisi potongan absensi",
+  "Tunjangan susulan",
+  "Kelebihan bayar",
+] as const;
+
+export function PayrollCorrection({ currentNet, adjustments, currency = "IDR", busy, onSave, onBack }: {
+  currentNet?: number; adjustments?: PayrollSlip["adjustments"]; currency?: string;
   busy: boolean; onSave: (fields: { amount: number; reason: string }) => Promise<void>; onBack: () => void;
 }) {
   const [form, setForm] = useState({ direction: "add", amount: "", reason: "" });
-  return <form className="payroll-pane" onSubmit={async (event) => {
+  const numericAmount = Number(form.amount) || 0;
+  const signedDelta = numericAmount > 0 ? numericAmount * (form.direction === "subtract" ? -1 : 1) : 0;
+  const nextNet = currentNet != null ? currentNet + signedDelta : undefined;
+
+  return <form className="payroll-pane payroll-modal-form" onSubmit={async (event) => {
     event.preventDefault();
-    if (busy) return;
+    if (busy || !numericAmount) return;
     try {
-      await onSave({ amount: Number(form.amount) * (form.direction === "subtract" ? -1 : 1), reason: form.reason });
+      await onSave({ amount: numericAmount * (form.direction === "subtract" ? -1 : 1), reason: form.reason });
     } catch {}
   }}>
-    <div className="payroll-two">
-      <label>Jenis koreksi<select disabled={busy} value={form.direction} onChange={(event) => setForm({ ...form, direction: event.target.value })}><option value="add">Tambah gaji</option><option value="subtract">Kurangi gaji</option></select></label>
-      <label>Nominal (Rp)<RupiahInput min={1} disabled={busy} value={form.amount} onChange={(amount) => setForm({ ...form, amount })}/></label>
+    {currentNet != null && (
+      <div className="payroll-correction-summary" aria-live="polite">
+        <div>
+          <span>Gaji bersih saat ini</span>
+          <strong>{formatMoney(currentNet, currency)}</strong>
+        </div>
+        <div className="payroll-correction-summary-next">
+          <span>{signedDelta !== 0 ? "Estimasi setelah koreksi" : "Menunggu nominal"}</span>
+          <strong className={signedDelta > 0 ? "is-good" : signedDelta < 0 ? "is-danger" : undefined}>
+            {formatMoney(nextNet ?? currentNet, currency)}
+          </strong>
+          {signedDelta !== 0 && (
+            <small className={signedDelta > 0 ? "is-good" : "is-danger"}>{signedMoney(signedDelta, currency)}</small>
+          )}
+        </div>
+      </div>
+    )}
+
+    <div className="payroll-form-block payroll-form-block--tinted">
+      <div className="payroll-field-stack">
+        <span className="payroll-field-caption">Jenis penyesuaian</span>
+        <div className="payroll-segment" role="group" aria-label="Jenis koreksi">
+          <button type="button" className="payroll-segment-btn is-good" aria-pressed={form.direction === "add"} disabled={busy}
+            onClick={() => setForm({ ...form, direction: "add" })}>
+            <UiIcon name="plus" size={14}/> Tambah gaji
+          </button>
+          <button type="button" className="payroll-segment-btn is-danger" aria-pressed={form.direction === "subtract"} disabled={busy}
+            onClick={() => setForm({ ...form, direction: "subtract" })}>
+            − Kurangi gaji
+          </button>
+        </div>
+      </div>
+
+      <div className="payroll-field-stack">
+        <label>Nominal koreksi (Rp)<RupiahInput min={1} disabled={busy} value={form.amount} onChange={(amount) => setForm({ ...form, amount })}/></label>
+        <div className="payroll-date-presets" role="group" aria-label="Pilih cepat nominal koreksi">
+          {correctionAmountPresets.map(([val, label]) => (
+            <button key={val} type="button" className="payroll-quick-pill is-compact" aria-pressed={form.amount === val} disabled={busy}
+              onClick={() => setForm({ ...form, amount: val })}>
+              Rp {label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="payroll-field-stack payroll-correction-reason">
+        <label>Alasan koreksi<textarea rows={2} disabled={busy} required minLength={3} maxLength={500} placeholder="Contoh: Koreksi selisih lembur bulan lalu" value={form.reason} onChange={(event) => setForm({ ...form, reason: event.target.value })}/></label>
+        <div className="payroll-date-presets" role="group" aria-label="Pilih cepat alasan koreksi">
+          {correctionReasonPresets.map((preset) => (
+            <button key={preset} type="button" className="payroll-quick-pill is-compact" aria-pressed={form.reason === preset} disabled={busy}
+              onClick={() => setForm({ ...form, reason: preset })}>
+              {preset}
+            </button>
+          ))}
+        </div>
+      </div>
     </div>
-    <label>Alasan<textarea disabled={busy} required minLength={3} maxLength={500} value={form.reason} onChange={(event) => setForm({ ...form, reason: event.target.value })}/></label>
-    <div className="row-actions">
-      <button className="primary-button" disabled={busy || !form.amount || form.reason.trim().length < 3}>Simpan koreksi</button>
+
+    {Boolean(adjustments?.length) && (
+      <section className="payroll-detail-subcard" aria-label="Riwayat koreksi sebelumnya">
+        <div className="payroll-detail-subcard-head"><UiIcon name="edit" size={14}/><strong>Koreksi sebelumnya ({adjustments!.length})</strong></div>
+        <ul className="payroll-detail-list">
+          {adjustments!.map((entry) => (
+            <li key={entry.id}>
+              <strong>{entry.reason}</strong>
+              <span className={entry.amount < 0 ? "is-danger" : "is-good"}>{signedMoney(entry.amount, currency)}</span>
+            </li>
+          ))}
+        </ul>
+      </section>
+    )}
+
+    <div className="payroll-dialog-actions">
       <button type="button" className="secondary-button" disabled={busy} onClick={onBack}>Batal</button>
+      <button className="primary-button" disabled={busy || !numericAmount || form.reason.trim().length < 3}>
+        <UiIcon name="check" size={15}/> Simpan koreksi
+      </button>
     </div>
   </form>;
 }

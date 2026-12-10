@@ -22,6 +22,7 @@ import { RequestsAdminPanel } from "./operations/requests-panel";
 import { PayrollAdminPanel } from "./operations/payroll-panel";
 import { outletShift, shiftLabels, type BaseShiftKey, type Shift, type ShiftKey } from "./operations/shifts";
 import { dateInZone, formatDisplayDate, formatDisplayDateRange, isCalendarMonth, shiftCalendarMonth, shiftDate, zonedInstant } from "./operations/time";
+import { PasswordInput } from "./password-input";
 import { UiIcon } from "./ui-icon";
 import type { UiIconName } from "./ui-icon";
 
@@ -152,8 +153,15 @@ const ADMIN_NAV_GROUPS: Array<{
       ["kalender", "Kalender kehadiran"],
       ["roster", "Jadwal kerja"],
       ["pengajuan", "Cuti & persetujuan"],
-      ["payroll", "Lembur & payroll"],
+      ["payroll", "Penggajian"],
+    ],
+  },
+  {
+    title: "Laporan",
+    items: [
       ["laporan", "Laporan absensi"],
+      ["laporan-lembur", "Laporan lembur"],
+      ["laporan-payroll", "Laporan penggajian"],
     ],
   },
   {
@@ -175,8 +183,8 @@ const ADMIN_NAV_GROUPS: Array<{
 
 const NAV_ICONS: Record<AdminTabId, UiIconName> = {
   dashboard: "grid", kalender: "calendar", roster: "calendar", pengajuan: "file",
-  payroll: "wallet", laporan: "chart", wilayah: "location", outlet: "store",
-  posisi: "briefcase", karyawan: "users", admin: "shield",
+  payroll: "wallet", laporan: "chart", "laporan-lembur": "clock", "laporan-payroll": "file",
+  wilayah: "location", outlet: "store", posisi: "briefcase", karyawan: "users", admin: "shield",
 };
 
 
@@ -1323,13 +1331,13 @@ export function AttendanceApp({
             </label>
             <label>
               Kata sandi
-              <input
+              <PasswordInput
                 value={loginPassword}
                 onChange={(event) => setLoginPassword(event.target.value)}
-                type="password"
                 autoComplete="current-password"
                 minLength={8}
                 required
+                toggleLabel="kata sandi"
               />
             </label>
             {loginError ? <p className="form-error" role="alert">{loginError}</p> : null}
@@ -1417,13 +1425,13 @@ export function AttendanceApp({
         <header className="topbar">
           <div className="topbar-title">
             <button ref={navigationToggle} className="navigation-toggle" type="button" aria-label="Buka navigasi" aria-expanded={navigationOpen} aria-controls="admin-navigation" onClick={() => setNavigationOpen(true)}><UiIcon name="menu" /></button>
-            <span className="topbar-page-icon" aria-hidden="true"><UiIcon name="grid" size={15} /></span>
+            <span className="topbar-page-icon" aria-hidden="true"><UiIcon name={NAV_ICONS[visibleTab]} size={15} /></span>
             <span>Ruang admin</span><span aria-hidden="true">/</span><strong>{sectionName}</strong>
           </div>
           {visibleTab === "dashboard" && <div className="topbar-tools" ref={setDashboardTools} />}
         </header>
         <div className="admin-canvas" ref={adminCanvas} tabIndex={-1}>
-        {visibleTab !== "dashboard" && visibleTab !== "roster" && visibleTab !== "kalender" && visibleTab !== "payroll" && !(visibleTab === "laporan" && reportEmployeeDetailId) && <header className="admin-page-heading">
+        {visibleTab !== "dashboard" && visibleTab !== "roster" && visibleTab !== "kalender" && visibleTab !== "payroll" && visibleTab !== "laporan-lembur" && visibleTab !== "laporan-payroll" && !(visibleTab === "laporan" && reportEmployeeDetailId) && <header className="admin-page-heading">
           <h1>{tabTitle(visibleTab)}</h1>
           {visibleTab === "laporan" ? <p>Laporan bulanan · {new Intl.DateTimeFormat("id-ID", { month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(`${reportMonth}-01T00:00:00Z`))}</p>
             : visibleTab === "pengajuan" ? <p>Antrean permohonan karyawan</p>
@@ -1447,9 +1455,32 @@ export function AttendanceApp({
         {visibleTab === "pengajuan" ? <RequestsAdminPanel initialDate={initialDates.utc} payrollReview={payrollReview}
           onBackToPayroll={payrollReview ? () => handleAdminTabChange("payroll", { tab: "payroll", periodId: payrollReview.id }) : undefined}
         /> : null}
-        {visibleTab === "payroll" ? <PayrollAdminPanel today={initialDates.jakarta}
+        {visibleTab === "payroll" ? <PayrollAdminPanel
+          key="payroll"
+          mode="payroll"
+          today={initialDates.jakarta}
           initialPeriodId={dashboardDestination?.tab === "payroll" ? dashboardDestination.periodId : undefined}
           onReviewWorkforce={(scope) => handleAdminTabChange("pengajuan", { tab: "pengajuan", payrollReview: scope })}
+          onOpenPayrollReport={(period) => handleAdminTabChange("laporan-payroll", {
+            tab: "laporan-payroll",
+            periodId: period?.id,
+            month: period?.dateFrom.slice(0, 7),
+          })}
+        /> : null}
+        {visibleTab === "laporan-lembur" ? <PayrollAdminPanel
+          key="laporan-lembur"
+          mode="overtime-report"
+          today={initialDates.jakarta}
+          onReviewWorkforce={(scope) => handleAdminTabChange("pengajuan", { tab: "pengajuan", payrollReview: scope })}
+        /> : null}
+        {visibleTab === "laporan-payroll" ? <PayrollAdminPanel
+          key="laporan-payroll"
+          mode="payroll-report"
+          today={initialDates.jakarta}
+          initialPeriodId={dashboardDestination?.tab === "laporan-payroll" ? dashboardDestination.periodId : undefined}
+          initialMonth={dashboardDestination?.tab === "laporan-payroll" ? dashboardDestination.month : undefined}
+          onReviewWorkforce={(scope) => handleAdminTabChange("pengajuan", { tab: "pengajuan", payrollReview: scope })}
+          onOpenPayrollTransaction={() => handleAdminTabChange("payroll")}
         /> : null}
 
         {visibleTab === "laporan" ? (
@@ -1785,14 +1816,14 @@ export function AttendanceApp({
             </label>
             <label>
               {crudModal.mode === "edit" ? "PIN baru (opsional)" : "PIN absensi"}
-              <input
+              <PasswordInput
                 autoComplete="new-password"
                 inputMode="numeric"
                 maxLength={12}
                 minLength={6}
                 pattern="[0-9]{6,12}"
                 required={crudModal.mode === "create"}
-                type="password"
+                toggleLabel="PIN absensi"
                 value={employeePinDraft}
                 onChange={(event) =>
                   setEmployeePinDraft(
@@ -2391,11 +2422,11 @@ export function AttendanceApp({
             </label>
             <label>
               {crudModal.mode === "edit" ? "Kata sandi baru (opsional)" : "Kata sandi"}
-              <input
+              <PasswordInput
                 autoComplete="new-password"
                 minLength={12}
                 required={crudModal.mode === "create"}
-                type="password"
+                toggleLabel="kata sandi"
                 value={adminPasswordDraft}
                 onChange={(event) => setAdminPasswordDraft(event.target.value)}
               />
@@ -2516,8 +2547,10 @@ function tabTitle(tab: string) {
     kalender: "Kalender kehadiran",
     roster: "Jadwal kerja",
     pengajuan: "Cuti & persetujuan",
-    payroll: "Lembur & payroll",
+    payroll: "Penggajian",
     laporan: "Laporan absensi",
+    "laporan-lembur": "Laporan lembur",
+    "laporan-payroll": "Laporan penggajian",
     karyawan: "Karyawan",
     wilayah: "Wilayah",
     posisi: "Posisi",

@@ -1,13 +1,12 @@
 "use client";
 
-import { Fragment, useCallback, useEffect, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import type { AdminMasterData } from "../../db/attendance-store";
 import type { PayrollApprovalScope } from "./payroll-panel";
 import { outletShift, shiftKeys, shiftLabels, type ShiftKey } from "./shifts";
 import { formatDisplayDate, formatDisplayDateRange, shiftDate, zonedInstant } from "./time";
 import { UiIcon } from "../ui-icon";
-import { AdminMetric } from "./admin-overview";
 import "./requests-panel.css";
 
 type RequestItem = {
@@ -21,7 +20,56 @@ type Balance = { id:string; kind:"leave"|"permission"|"sick"; grantedDays:number
 type Master = Pick<AdminMasterData, "employees" | "outlets">;
 type ApiError = { error?:string|{message?:string} };
 type CorrectionOption = { employeeId:string; outletId:string; workDate:string; shiftKey:ShiftKey; kind:"work"; start:string; end:string; timezone:string };
-const LABEL:Record<string,string> = { leave:"Cuti",permission:"Izin",sick:"Sakit",correction:"Koreksi absensi",pending:"Menunggu",approved:"Disetujui",rejected:"Ditolak",cancelled:"Dibatalkan" };
+const LABEL: Record<string, string> = { leave: "Cuti", permission: "Izin", sick: "Sakit", correction: "Koreksi absensi", pending: "Menunggu", approved: "Disetujui", rejected: "Ditolak", cancelled: "Dibatalkan" };
+const KIND_FILTERS: Array<{ value: "all" | RequestItem["kind"]; label: string }> = [
+  { value: "all", label: "Semua" },
+  { value: "leave", label: "Cuti" },
+  { value: "permission", label: "Izin" },
+  { value: "sick", label: "Sakit" },
+  { value: "correction", label: "Koreksi absensi" },
+];
+
+function initialsFor(name: string) {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (!parts.length) return "?";
+  return parts.length === 1 ? parts[0].slice(0, 2).toUpperCase() : `${parts[0][0]}${parts[1][0]}`.toUpperCase();
+}
+
+function RequestsLoadingSkeleton() {
+  return (
+    <div className="requests-skeleton" role="status" aria-label="Memuat permohonan">
+      <span className="sr-only">Memuat permohonan…</span>
+      <div className="requests-kpi-grid" aria-hidden="true">
+        {[0, 1, 2].map((idx) => (
+          <div className="requests-skeleton-kpi" key={idx}>
+            <div className="requests-shimmer requests-sk-icon" />
+            <div className="requests-sk-lines">
+              <div className="requests-shimmer requests-sk-line" />
+              <div className="requests-shimmer requests-sk-val" />
+            </div>
+          </div>
+        ))}
+      </div>
+      <div className="requests-surface-card requests-skeleton-table" aria-hidden="true">
+        <div className="requests-skeleton-head">
+          <div className="requests-shimmer requests-sk-title" />
+          <div className="requests-shimmer requests-sk-pill" />
+        </div>
+        {[0, 1, 2, 3].map((row) => (
+          <div className="requests-skeleton-row" key={row}>
+            <div className="requests-shimmer requests-sk-avatar" />
+            <div className="requests-sk-lines">
+              <div className="requests-shimmer requests-sk-line" />
+              <div className="requests-shimmer requests-sk-sub" />
+            </div>
+            <div className="requests-shimmer requests-sk-num" />
+            <div className="requests-shimmer requests-sk-pill" />
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
 
 async function jsonRequest(url:string, init?:RequestInit, mobile=false) {
   let response = await fetch(url,{...init,credentials:"include"});
@@ -59,6 +107,7 @@ export function RequestsAdminPanel({ initialDate, payrollReview, onBackToPayroll
   const [rangeOffset,setRangeOffset]=useState(0);
   const [message,setMessage]=useState("");
   const [loading,setLoading]=useState(true);
+  const [loadedOnce, setLoadedOnce] = useState(false);
   const [decisionNotes,setDecisionNotes]=useState<Record<string,string>>({});
   const [paid,setPaid]=useState<Record<string,boolean>>({});
   const [adminBalances,setAdminBalances]=useState<Balance[]>([]);
@@ -67,6 +116,9 @@ export function RequestsAdminPanel({ initialDate, payrollReview, onBackToPayroll
   const balanceRequest = useRef(0);
   const [adminFiles,setAdminFiles]=useState<Record<string,File|null>>({});
   const [workflow,setWorkflow]=useState<"approvals"|"balances">("approvals");
+  const [kindFilter, setKindFilter] = useState<"all" | RequestItem["kind"]>("all");
+  const [searchQuery, setSearchQuery] = useState("");
+  const [outletFilter, setOutletFilter] = useState("");
   const [composingCorrection,setComposingCorrection]=useState(false);
   const [reviewId, setReviewId] = useState<string | null>(null);
   const [correction,setCorrection]=useState({employeeId:"",outletId:"",shiftKey:"shift1" as ShiftKey,workDate:initialDate,checkIn:"",checkOut:"",reason:""});
@@ -74,20 +126,28 @@ export function RequestsAdminPanel({ initialDate, payrollReview, onBackToPayroll
 
   const activeEmployees = master.employees.filter(({status}) => status === "Aktif");
   const activeOutlets = master.outlets.filter(({status}) => status === "Aktif");
+  const outletNames = useMemo(() => new Map(master.outlets.map((item) => [item.id, item.name])), [master.outlets]);
   const grantEmployeeId = activeEmployees.some(({id}) => id === grant.employeeId) ? grant.employeeId : "";
   const from = payrollReview?.dateFrom ?? inDays(-90 + rangeOffset);
   const to = payrollReview?.dateTo ?? inDays(275 + rangeOffset);
   const requestQuery = `/api/operations/requests?from=${from}&to=${to}`;
+  const [loadingQuery, setLoadingQuery] = useState(requestQuery);
+  if (loadingQuery !== requestQuery) {
+    setLoadingQuery(requestQuery);
+    setLoading(true);
+  }
 
-  const load=useCallback(()=>Promise.all([
+  const load=useCallback(()=> Promise.all([
     loadRequests(requestQuery, payrollReview?.requestIds),
     jsonRequest("/api/master"),
   ]).then(([requestItems,masterData])=>{
     setRequests(requestItems);
     setMaster({employees:(masterData.employees as Master["employees"])??[],outlets:(masterData.outlets as Master["outlets"])??[]});
+    setLoadedOnce(true);
     setError("");
   }).catch((value)=>setError(value instanceof Error?value.message:"Gagal memuat permohonan.")).finally(()=>setLoading(false)),[requestQuery, payrollReview]);
   useEffect(()=>{ void load(); },[load]);
+  function reload() { setLoading(true); void load(); }
 
   async function mutate(body:Record<string,unknown>,success="Perubahan tersimpan.") {
     setError(""); setMessage("");
@@ -152,87 +212,421 @@ export function RequestsAdminPanel({ initialDate, payrollReview, onBackToPayroll
     setError(""); setMessage(""); setComposingCorrection(true);
     setCorrection({employeeId:"",outletId:"",shiftKey:"shift1",workDate:initialDate,checkIn:"",checkOut:"",reason:""});
   }
-  const pending=requests.filter(item=>item.status==="pending");
-  const pendingWithAttachment=pending.filter(item=>item.hasAttachment);
-  return <section className="requests-panel" aria-label="Permohonan karyawan">
-    <div className="requests-panel__toolbar">
-      <div className="workflow-switch" role="group" aria-label="Bagian pengelolaan permohonan">
-        <button type="button" aria-pressed={workflow==="approvals"} onClick={()=>setWorkflow("approvals")}>Persetujuan</button>
-        <button type="button" aria-pressed={workflow==="balances"} onClick={()=>setWorkflow("balances")}>Saldo</button>
-      </div>
-      {onBackToPayroll && <button type="button" className="secondary-button" onClick={onBackToPayroll}>Kembali ke penggajian</button>}
-    </div>
-      {error?<p className="requests-panel__error" role="alert">{error}</p>:null}{message?<p className="requests-panel__success" role="status">{message}</p>:null}
-      {workflow==="approvals" && <>
-        {payrollReview ? <div className="report-period" aria-label="Periode payroll">
-          <div><span>Payroll · {payrollReview.outletName}</span><strong>{formatDisplayDateRange(from, to)}</strong></div>
-        </div> : <>
-          <div className="report-period" role="group" aria-label="Periode permohonan">
-            <button className="period-step" aria-label="Periode sebelumnya" onClick={()=>setRangeOffset(value=>value-365)} type="button">‹</button>
-            <div aria-live="polite"><span>Periode permohonan</span><strong>{formatDisplayDateRange(from, to)}</strong></div>
-            <button className="period-step" aria-label="Periode berikutnya" onClick={()=>setRangeOffset(value=>value+365)} type="button">›</button>
-          </div>
-          <div className="admin-summary-grid">
-            <AdminMetric label="Menunggu" value={pending.length} icon="clock" tone="warn" />
-            <AdminMetric label="Disetujui" value={requests.filter(item=>item.status==="approved").length} icon="check" tone="good" />
-            <AdminMetric label="Total" value={requests.length} icon="file" />
-          </div>
-        </>}
-      </>}
+  const term = searchQuery.trim().toLocaleLowerCase("id-ID");
+  const scopedRequests = useMemo(() => requests.filter((item) => {
+    if (outletFilter && item.outletId !== outletFilter) return false;
+    if (kindFilter !== "all" && item.kind !== kindFilter) return false;
+    if (!term) return true;
+    const outletLabel = (outletNames.get(item.outletId) ?? "").toLocaleLowerCase("id-ID");
+    return item.employeeName.toLocaleLowerCase("id-ID").includes(term)
+      || item.reason.toLocaleLowerCase("id-ID").includes(term)
+      || outletLabel.includes(term);
+  }), [requests, outletFilter, kindFilter, term, outletNames]);
+  const pending = scopedRequests.filter((item) => item.status === "pending");
+  const historyItems = scopedRequests.filter((item) => item.status !== "pending");
+  const totalPending = requests.filter((item) => item.status === "pending");
+  const approvedCount = requests.filter((item) => item.status === "approved").length;
+  const closedOtherCount = requests.filter((item) => item.status === "rejected" || item.status === "cancelled").length;
+  const pendingWithAttachment = pending.filter((item) => item.hasAttachment);
+  const pendingMissingAttachment = pending.filter((item) => !item.hasAttachment);
+  const coldLoading = loading && !loadedOnce;
+  const revalidating = loading && loadedOnce;
 
-    {workflow==="approvals"?<>
-      {!composingCorrection ? <div className="requests-panel__actions"><button className="secondary-button" type="button" onClick={openCorrection}>Koreksi absensi</button></div> : <section className="requests-panel__card">
-        <h3>Ajukan koreksi absensi</h3>
-        <form className="requests-panel__form" onSubmit={createCorrection}>
-          <label>Karyawan<select autoFocus required value={activeEmployees.some(({id}) => id === correction.employeeId) ? correction.employeeId : ""} onChange={e=>setCorrection({...correction,employeeId:e.target.value})}><option value="">Pilih karyawan</option>{activeEmployees.map(x=><option key={x.id} value={x.id}>{x.name}</option>)}</select></label>
-          <label>Outlet<select required value={activeOutlets.some(({id}) => id === correction.outletId) ? correction.outletId : ""} onChange={e=>setCorrection({...correction,outletId:e.target.value})}><option value="">Pilih outlet kerja</option>{activeOutlets.map(x=><option key={x.id} value={x.id}>{x.name}</option>)}</select></label>
-          <label>Shift<select value={correction.shiftKey} onChange={e=>setCorrection({...correction,shiftKey:e.target.value as ShiftKey})}>{shiftKeys.map(key=><option key={key} value={key}>{shiftLabels[key]}</option>)}</select></label>
-          <label>Tanggal kerja<input type="date" required value={correction.workDate} onChange={e=>setCorrection({...correction,workDate:e.target.value})}/></label><label>Jam masuk<input type="time" value={correction.checkIn} onChange={e=>setCorrection({...correction,checkIn:e.target.value})}/></label><label>Jam pulang<input type="time" value={correction.checkOut} onChange={e=>setCorrection({...correction,checkOut:e.target.value})}/></label><label>Alasan<textarea required minLength={8} value={correction.reason} onChange={e=>setCorrection({...correction,reason:e.target.value})}/></label><div className="requests-panel__actions"><button className="primary-button" type="submit">Ajukan koreksi</button><button className="ghost-button" onClick={()=>setComposingCorrection(false)} type="button">Batal</button></div>
-        </form>
-      </section>}
-      <section className="requests-panel__card">
-        <h3>Menunggu keputusan</h3>
-        {loading ? <p role="status">Memuat…</p> : pending.length === 0 ? <p className="empty-state">Tidak ada permohonan yang perlu diputuskan.</p> :
-          <div className="table-wrap" role="region" aria-label="Antrean keputusan" tabIndex={0}>
-            <table className="request-queue">
-              <thead><tr><th>Pemohon</th><th>Jenis</th><th>Periode</th><th>Status</th><th className="table-action">Aksi</th></tr></thead>
-              <tbody>{pending.map((item) => {
-                const isOpen = reviewId === item.id;
-                const period = formatDisplayDateRange(item.startDate, item.endDate);
-                const outletName = master.outlets.find(outlet => outlet.id === item.outletId)?.name ?? item.outletId;
-                return <Fragment key={item.id}>
-                  <tr>
-                    <td><div className="employee-identity"><span className="employee-initials">{item.employeeName.trim().split(/\s+/).slice(0, 2).map(part => part[0]).join("")}</span><div><strong>{item.employeeName}</strong><small>{outletName}</small><small className="request-queue__mobile">{LABEL[item.kind]} · {period}</small></div></div></td>
-                    <td>{LABEL[item.kind]}</td>
-                    <td>{period}</td>
-                    <td><span className="requests-panel__badge requests-panel__badge--pending">Menunggu</span></td>
-                    <td className="table-action"><button className="secondary-button" type="button" aria-expanded={isOpen} aria-label={`${isOpen ? "Tutup tinjauan" : "Tinjau"} ${item.employeeName}`} onClick={() => setReviewId(isOpen ? null : item.id)}>{isOpen ? "Tutup" : "Tinjau"}<UiIcon name={isOpen ? "chevron-down" : "chevron-right"} size={16} /></button></td>
-                  </tr>
-                  {isOpen && <tr className="request-queue__review"><td colSpan={5}><article className="requests-panel__item">
-            <p><strong>Alasan</strong>{item.reason}</p>
-            {item.hasAttachment && <a href={`/api/operations/requests/${item.id}/attachment`}>Unduh {item.attachmentName ?? "lampiran"}</a>}
-            <div className="requests-panel__form">
-              <label>Catatan keputusan<textarea value={decisionNotes[item.id] ?? ""} onChange={e => setDecisionNotes({...decisionNotes, [item.id]: e.target.value})} placeholder="Minimal 4 karakter" /></label>
-              {item.kind !== "correction" && <label><input type="checkbox" checked={paid[item.id] ?? item.paid} onChange={e => setPaid({...paid, [item.id]: e.target.checked})} /> Setujui berbayar (memotong saldo)</label>}
+  return <section className={`requests-panel requests-admin${revalidating ? " is-revalidating" : ""}`} aria-label="Permohonan karyawan" aria-busy={loading}>
+    {revalidating && <div className="requests-revalidating-bar" role="progressbar" aria-label="Memperbarui permohonan" />}
+
+    <header className="admin-page-heading requests-page-header">
+      <div className="requests-title-block">
+        <h1>Cuti &amp; persetujuan</h1>
+        <p>{payrollReview
+          ? `Tinjauan blocker penggajian · ${payrollReview.outletName} · ${formatDisplayDateRange(from, to)}`
+          : workflow === "approvals"
+            ? "Antrean permohonan cuti, izin, sakit & koreksi absensi"
+            : "Kelola kuota cuti, izin, dan sakit per karyawan"}</p>
+      </div>
+      <div className="requests-header-controls">
+        {onBackToPayroll && (
+          <button type="button" className="secondary-button" onClick={onBackToPayroll}>
+            <UiIcon name="arrow-left" size={15} /> Kembali ke penggajian
+          </button>
+        )}
+        {workflow === "approvals" && !payrollReview && (
+          <div className="requests-period-capsule" role="group" aria-label="Periode permohonan">
+            <button type="button" className="requests-capsule-step" aria-label="Periode sebelumnya" disabled={loading} onClick={() => setRangeOffset((value) => value - 365)}>
+              <UiIcon name="arrow-left" size={15} />
+            </button>
+            <span className="requests-capsule-label" aria-live="polite">
+              <UiIcon name="calendar" size={15} />
+              <span>{formatDisplayDateRange(from, to)}</span>
+            </span>
+            <button type="button" className="requests-capsule-step" aria-label="Periode berikutnya" disabled={loading} onClick={() => setRangeOffset((value) => value + 365)}>
+              <UiIcon name="arrow-right" size={15} />
+            </button>
+          </div>
+        )}
+        <div className="requests-mode-switch" role="group" aria-label="Bagian pengelolaan permohonan">
+          <button type="button" aria-pressed={workflow === "approvals"} onClick={() => setWorkflow("approvals")}>
+            Persetujuan
+            {totalPending.length > 0 && <span className="requests-tab-pill">{totalPending.length}</span>}
+          </button>
+          <button type="button" aria-pressed={workflow === "balances"} onClick={() => setWorkflow("balances")}>Saldo</button>
+        </div>
+        <button type="button" className="secondary-button requests-refresh-btn" aria-label="Muat ulang permohonan" title="Muat ulang permohonan" disabled={loading} onClick={reload}>
+          <UiIcon name="refresh" size={16} />
+        </button>
+      </div>
+    </header>
+
+    {error ? <p className="requests-panel__error" role="alert">{error}</p> : null}
+    {message ? <p className="requests-panel__success" role="status">{message}</p> : null}
+
+    {coldLoading ? (
+      <RequestsLoadingSkeleton />
+    ) : workflow === "approvals" ? (
+      <div className="requests-workspace">
+        {!payrollReview && (
+          <div className="requests-kpi-grid" aria-label="Ringkasan antrean permohonan">
+            <article className="requests-kpi-card">
+              <span className="requests-kpi-icon is-warn"><UiIcon name="clock" size={18} /></span>
+              <div>
+                <small>Menunggu keputusan</small>
+                <strong>{totalPending.length} pengajuan</strong>
+                <span className="requests-kpi-sub">{totalPending.length ? "Perlu ditinjau admin" : "Antrean bersih"}</span>
+              </div>
+            </article>
+            <article className="requests-kpi-card">
+              <span className="requests-kpi-icon is-good"><UiIcon name="check" size={18} /></span>
+              <div>
+                <small>Disetujui</small>
+                <strong>{approvedCount} pengajuan</strong>
+                <span className="requests-kpi-sub">{closedOtherCount} ditolak / dibatalkan</span>
+              </div>
+            </article>
+            <article className="requests-kpi-card">
+              <span className="requests-kpi-icon is-primary"><UiIcon name="file" size={18} /></span>
+              <div>
+                <small>Total periode ini</small>
+                <strong>{requests.length} pengajuan</strong>
+                <span className="requests-kpi-sub">{activeEmployees.length} karyawan aktif</span>
+              </div>
+            </article>
+          </div>
+        )}
+
+        {composingCorrection && (
+          <section className="requests-surface-card requests-composer-card" aria-label="Ajukan koreksi absensi">
+            <div className="requests-surface-head">
+              <div>
+                <h3>Ajukan koreksi absensi</h3>
+                <p className="requests-help">Catat koreksi jam masuk atau pulang karyawan pada tanggal kerja tertentu.</p>
+              </div>
+              <button type="button" className="ghost-button" onClick={() => setComposingCorrection(false)}>
+                <UiIcon name="close" size={15} /> Tutup
+              </button>
             </div>
-            <div className="requests-panel__actions">
-              <button className="primary-button" onClick={() => void decide(item, "approve")} type="button">Setujui</button>
-              <button className="mini-button danger" onClick={() => void decide(item, "reject")} type="button">Tolak</button>
-              <button className="ghost-button" onClick={() => void mutate({action:"cancel", requestId:item.id})} type="button">Batalkan</button>
+            <form className="requests-panel__form requests-composer-form" onSubmit={createCorrection}>
+              <label>Karyawan
+                <select autoFocus required value={activeEmployees.some(({ id }) => id === correction.employeeId) ? correction.employeeId : ""} onChange={(e) => setCorrection({ ...correction, employeeId: e.target.value })}>
+                  <option value="">Pilih karyawan</option>
+                  {activeEmployees.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+                </select>
+              </label>
+              <label>Outlet
+                <select required value={activeOutlets.some(({ id }) => id === correction.outletId) ? correction.outletId : ""} onChange={(e) => setCorrection({ ...correction, outletId: e.target.value })}>
+                  <option value="">Pilih outlet kerja</option>
+                  {activeOutlets.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+                </select>
+              </label>
+              <label>Shift
+                <select value={correction.shiftKey} onChange={(e) => setCorrection({ ...correction, shiftKey: e.target.value as ShiftKey })}>
+                  {shiftKeys.map((key) => <option key={key} value={key}>{shiftLabels[key]}</option>)}
+                </select>
+              </label>
+              <label>Tanggal kerja<input type="date" required value={correction.workDate} onChange={(e) => setCorrection({ ...correction, workDate: e.target.value })} /></label>
+              <label>Jam masuk<input type="time" value={correction.checkIn} onChange={(e) => setCorrection({ ...correction, checkIn: e.target.value })} /></label>
+              <label>Jam pulang<input type="time" value={correction.checkOut} onChange={(e) => setCorrection({ ...correction, checkOut: e.target.value })} /></label>
+              <label>Alasan<textarea required minLength={8} placeholder="Jelaskan alasan koreksi absensi (minimal 8 karakter)" value={correction.reason} onChange={(e) => setCorrection({ ...correction, reason: e.target.value })} /></label>
+              <div className="requests-panel__actions">
+                <button className="ghost-button" onClick={() => setComposingCorrection(false)} type="button">Batal</button>
+                <button className="primary-button" type="submit"><UiIcon name="check" size={15} /> Ajukan koreksi</button>
+              </div>
+            </form>
+          </section>
+        )}
+
+        <section className="requests-surface-card" aria-label="Daftar permohonan dan keputusan">
+          <div className={`requests-readiness-strip ${pending.length === 0 ? "is-ready" : ""}`}>
+            <div className="requests-readiness-info">
+              <span className={`requests-readiness-icon ${pending.length === 0 ? "is-ready" : ""}`}>
+                <UiIcon name={pending.length === 0 ? "check" : "clock"} size={14} />
+              </span>
+              <span className="requests-readiness-text">
+                {pending.length === 0
+                  ? <>Tidak ada permohonan yang perlu diputuskan saat ini.</>
+                  : <>Ada <strong>{pending.length} permohonan</strong> menunggu keputusan Anda.</>}
+              </span>
             </div>
-                  </article></td></tr>}
-                </Fragment>;
-              })}</tbody>
-            </table>
-          </div>}
+            {!composingCorrection && (
+              <button className="primary-button requests-cta-compact" type="button" onClick={openCorrection}>
+                <UiIcon name="plus" size={14} /> Koreksi absensi
+              </button>
+            )}
+          </div>
+
+          <div className="requests-toolbar">
+            <div className="requests-filter-pills" role="group" aria-label="Filter jenis permohonan">
+              {KIND_FILTERS.map((filter) => (
+                <button key={filter.value} type="button" className="requests-filter-pill" aria-pressed={kindFilter === filter.value}
+                  onClick={() => setKindFilter(filter.value)}>
+                  {filter.label}
+                </button>
+              ))}
+            </div>
+            <div className="requests-toolbar-search">
+              {activeOutlets.length > 1 && (
+                <select className="requests-outlet-select" aria-label="Filter outlet" value={outletFilter} onChange={(e) => setOutletFilter(e.target.value)}>
+                  <option value="">Semua outlet</option>
+                  {activeOutlets.map((outlet) => <option key={outlet.id} value={outlet.id}>{outlet.name}</option>)}
+                </select>
+              )}
+              <div className="requests-search-field">
+                <UiIcon name="search" size={15} />
+                <input type="search" aria-label="Cari nama, alasan, atau outlet" placeholder="Cari karyawan atau alasan" value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} />
+              </div>
+            </div>
+          </div>
+
+          {pending.length > 0 && (
+            <div className="requests-section-block">
+              <div className="requests-section-head">
+                <h3>Menunggu keputusan</h3>
+                <span className="requests-panel__badge requests-panel__badge--pending">{pending.length} menunggu</span>
+              </div>
+              <div className="table-wrap" role="region" aria-label="Antrean keputusan" tabIndex={0}>
+                <table className="request-queue">
+                  <thead>
+                    <tr>
+                      <th scope="col">Pemohon</th>
+                      <th scope="col">Jenis &amp; alasan</th>
+                      <th scope="col">Periode</th>
+                      <th scope="col">Status</th>
+                      <th scope="col" className="table-action">Aksi</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {pending.map((item, index) => {
+                      const isOpen = reviewId === item.id;
+                      const period = formatDisplayDateRange(item.startDate, item.endDate);
+                      const outletName = outletNames.get(item.outletId) ?? item.outletId;
+                      return (
+                        <Fragment key={item.id}>
+                          <tr>
+                            <td>
+                              <div className="employee-identity">
+                                <span className="employee-initials" data-tone={index % 4} aria-hidden="true">{initialsFor(item.employeeName)}</span>
+                                <div>
+                                  <strong>{item.employeeName}</strong>
+                                  <small>{outletName}</small>
+                                  <small className="request-queue__mobile">{LABEL[item.kind]} · {period}</small>
+                                </div>
+                              </div>
+                            </td>
+                            <td>
+                              <div className="requests-cell-kind">
+                                <span className="requests-kind-tag">{LABEL[item.kind]}</span>
+                                <small>{item.reason}</small>
+                              </div>
+                            </td>
+                            <td>{period}</td>
+                            <td><span className="requests-panel__badge requests-panel__badge--pending">Menunggu</span></td>
+                            <td className="table-action">
+                              <button className="secondary-button" type="button" aria-expanded={isOpen} aria-label={`${isOpen ? "Tutup tinjauan" : "Tinjau"} ${item.employeeName}`}
+                                onClick={() => setReviewId(isOpen ? null : item.id)}>
+                                {isOpen ? "Tutup" : "Tinjau"}
+                                <UiIcon name={isOpen ? "chevron-down" : "chevron-right"} size={15} />
+                              </button>
+                            </td>
+                          </tr>
+                          {isOpen && (
+                            <tr className="request-queue__review">
+                              <td colSpan={5}>
+                                <article className="requests-panel__item requests-review-drawer">
+                                  <p><strong>Alasan: </strong>{item.reason}</p>
+                                  {item.hasAttachment && (
+                                    <a href={`/api/operations/requests/${item.id}/attachment`}>
+                                      <UiIcon name="download" size={14} /> Unduh {item.attachmentName ?? "lampiran"}
+                                    </a>
+                                  )}
+                                  <div className="requests-panel__form">
+                                    <label>Catatan keputusan
+                                      <textarea value={decisionNotes[item.id] ?? ""} onChange={(e) => setDecisionNotes({ ...decisionNotes, [item.id]: e.target.value })} placeholder="Minimal 4 karakter jika menolak" />
+                                    </label>
+                                    {item.kind !== "correction" && (
+                                      <label>
+                                        <input type="checkbox" checked={paid[item.id] ?? item.paid} onChange={(e) => setPaid({ ...paid, [item.id]: e.target.checked })} />
+                                        Setujui berbayar (memotong saldo)
+                                      </label>
+                                    )}
+                                  </div>
+                                  <div className="requests-panel__actions">
+                                    <button className="primary-button" onClick={() => void decide(item, "approve")} type="button"><UiIcon name="check" size={14} /> Setujui</button>
+                                    <button className="mini-button danger" onClick={() => void decide(item, "reject")} type="button">Tolak</button>
+                                    <button className="ghost-button" onClick={() => void mutate({ action: "cancel", requestId: item.id })} type="button">Batalkan</button>
+                                  </div>
+                                </article>
+                              </td>
+                            </tr>
+                          )}
+                        </Fragment>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+
+              {(pendingMissingAttachment.length > 0 || pendingWithAttachment.length > 0) && (
+                <div className="requests-attachments-box">
+                  <h4>Lampiran permohonan</h4>
+                  {pendingMissingAttachment.map((item) => (
+                    <div className="requests-panel__actions" key={`admin-upload-${item.id}`}>
+                      <span>{item.employeeName} · {LABEL[item.kind]} {item.startDate}</span>
+                      <input accept="application/pdf,image/jpeg,image/png" type="file" aria-label={`Lampiran ${item.employeeName} · ${LABEL[item.kind]} ${item.startDate}`}
+                        onChange={(event) => setAdminFiles({ ...adminFiles, [item.id]: event.target.files?.[0] ?? null })} />
+                      <button className="secondary-button" disabled={!adminFiles[item.id]} onClick={() => void uploadAdminAttachment(item.id)} type="button">Unggah</button>
+                    </div>
+                  ))}
+                  {pendingWithAttachment.length > 0 && (
+                    <RequestList requests={pendingWithAttachment} attachmentBase="/api/operations/requests" onDeleteAttachment={(id) => void deleteAdminAttachment(id)} />
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+
+          <div className="requests-section-block">
+            <div className="requests-section-head">
+              <h3>Riwayat keputusan</h3>
+              <span className="requests-count-muted">{historyItems.length} permohonan</span>
+            </div>
+            {historyItems.length > 0 ? (
+              <div className="table-wrap" role="region" aria-label="Riwayat keputusan permohonan" tabIndex={0}>
+                <table className="request-history-table">
+                  <thead>
+                    <tr>
+                      <th scope="col">Pemohon</th>
+                      <th scope="col">Jenis &amp; alasan</th>
+                      <th scope="col">Periode &amp; ketentuan</th>
+                      <th scope="col">Status</th>
+                      <th scope="col" className="table-action">Lampiran</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {historyItems.map((item, index) => {
+                      const outletName = outletNames.get(item.outletId) ?? item.outletId;
+                      return (
+                        <tr key={item.id}>
+                          <td>
+                            <div className="employee-identity">
+                              <span className="employee-initials" data-tone={index % 4} aria-hidden="true">{initialsFor(item.employeeName)}</span>
+                              <div>
+                                <strong>{item.employeeName}</strong>
+                                <small>{outletName}</small>
+                              </div>
+                            </div>
+                          </td>
+                          <td>
+                            <div className="requests-cell-kind">
+                              <span className="requests-kind-tag">{LABEL[item.kind]}</span>
+                              <small>{item.reason}</small>
+                            </div>
+                          </td>
+                          <td>
+                            <div className="requests-cell-meta">
+                              <strong>{formatDisplayDateRange(item.startDate, item.endDate)}</strong>
+                              <small>
+                                {item.paid ? `Berbayar · ${item.chargedDays} hari kerja dibebankan` : "Tidak berbayar"}
+                                {item.decisionNote ? ` · ${item.decisionNote}` : ""}
+                              </small>
+                            </div>
+                          </td>
+                          <td>
+                            <span className={`requests-panel__badge requests-panel__badge--${item.status}`}>{LABEL[item.status]}</span>
+                          </td>
+                          <td className="table-action">
+                            {item.hasAttachment ? (
+                              <a className="secondary-button requests-attachment-link" href={`/api/operations/requests/${item.id}/attachment`}>
+                                <UiIcon name="download" size={14} /> Unduh
+                              </a>
+                            ) : <span className="requests-muted-dash">-</span>}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            ) : (
+              <div className="requests-empty-block">
+                <span className="requests-empty-icon"><UiIcon name="file" size={22} /></span>
+                <strong>{requests.length ? "Tidak ada hasil sesuai filter" : "Belum ada riwayat keputusan"}</strong>
+                <p className="requests-help">{requests.length ? "Ubah filter jenis permohonan atau kata kunci pencarian." : "Permohonan yang sudah disetujui, ditolak, atau dibatalkan akan tampil di sini."}</p>
+              </div>
+            )}
+          </div>
+        </section>
+      </div>
+    ) : (
+      <section className="requests-surface-card" aria-label="Saldo karyawan">
+        <div className="requests-surface-head">
+          <div>
+            <h3>Saldo cuti, izin &amp; sakit karyawan</h3>
+            <p className="requests-help">Pilih karyawan untuk melihat sisa saldo aktif dan menambahkan kuota baru.</p>
+          </div>
+        </div>
+        <div className="requests-balance-body">
+          <form onSubmit={grantBalance}>
+            <fieldset className="requests-panel__form requests-panel__balance-fields" disabled={savingBalance} aria-label="Tambah saldo karyawan" aria-busy={savingBalance}>
+              <label>Karyawan
+                <select required value={grantEmployeeId} onChange={(e) => void loadAdminBalances(e.target.value)}>
+                  <option value="">Pilih karyawan</option>
+                  {activeEmployees.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+                </select>
+              </label>
+              <label>Jenis
+                <select value={grant.kind} onChange={(e) => setGrant({ ...grant, kind: e.target.value })}>
+                  <option value="leave">Cuti</option>
+                  <option value="permission">Izin</option>
+                  <option value="sick">Sakit</option>
+                </select>
+              </label>
+              <label>Hari<input type="number" min="1" required placeholder="Contoh: 12" value={grant.days} onChange={(e) => setGrant({ ...grant, days: e.target.value })} /></label>
+              <label>Berlaku mulai<input type="date" required value={grant.validFrom} onChange={(e) => setGrant({ ...grant, validFrom: e.target.value })} /></label>
+              <label>Kedaluwarsa<input type="date" required value={grant.expiresOn} onChange={(e) => setGrant({ ...grant, expiresOn: e.target.value })} /></label>
+              <label>Catatan<input required minLength={4} placeholder="Contoh: Jatah cuti tahunan 2026" value={grant.note} onChange={(e) => setGrant({ ...grant, note: e.target.value })} /></label>
+              {grantEmployeeId && (
+                <div className="requests-balance-preview">
+                  <span className="requests-balance-preview-title">Saldo aktif saat ini</span>
+                  {adminBalances.length > 0 ? (
+                    <div className="requests-panel__balance">
+                      {adminBalances.map((item) => (
+                        <div key={item.id}>
+                          <strong>{LABEL[item.kind]} · {item.remainingDays}/{item.grantedDays} hari</strong>
+                          <small>{formatDisplayDateRange(item.validFrom, item.expiresOn)}</small>
+                          {item.note && <small>{item.note}</small>}
+                        </div>
+                      ))}
+                    </div>
+                  ) : <p className="requests-help">Belum ada saldo aktif untuk karyawan ini.</p>}
+                </div>
+              )}
+              <div className="requests-panel__actions">
+                <button className="primary-button" type="submit"><UiIcon name="plus" size={15} /> Tambah saldo</button>
+              </div>
+            </fieldset>
+          </form>
+        </div>
       </section>
-      {pending.length>0?<section className="requests-panel__card"><h3>Lampiran permohonan</h3>{pending.filter(item=>!item.hasAttachment).map(item=><div className="requests-panel__actions" key={`admin-upload-${item.id}`}><span>{item.employeeName} · {LABEL[item.kind]} {item.startDate}</span><input accept="application/pdf,image/jpeg,image/png" type="file" aria-label={`Lampiran ${item.employeeName} · ${LABEL[item.kind]} ${item.startDate}`} onChange={event=>setAdminFiles({...adminFiles,[item.id]:event.target.files?.[0]??null})}/><button className="secondary-button" disabled={!adminFiles[item.id]} onClick={()=>void uploadAdminAttachment(item.id)} type="button">Unggah</button></div>)}{pendingWithAttachment.length>0?<RequestList requests={pendingWithAttachment} attachmentBase="/api/operations/requests" onDeleteAttachment={id=>void deleteAdminAttachment(id)}/>:null}</section>:null}
-      <section className="requests-panel__card"><h3>Riwayat keputusan</h3><RequestList requests={requests.filter(x=>x.status!=="pending")} attachmentBase="/api/operations/requests" onDeleteAttachment={id=>void deleteAdminAttachment(id)}/></section>
-    </>:null}
-    {workflow==="balances"?<section className="requests-panel__card"><h3>Saldo karyawan</h3><form onSubmit={grantBalance}><fieldset className="requests-panel__form requests-panel__balance-fields" disabled={savingBalance} aria-label="Tambah saldo karyawan" aria-busy={savingBalance}>
-      <label>Karyawan<select required value={grantEmployeeId} onChange={e=>void loadAdminBalances(e.target.value)}><option value="">Pilih karyawan</option>{activeEmployees.map(x=><option key={x.id} value={x.id}>{x.name}</option>)}</select></label>
-      <label>Jenis<select value={grant.kind} onChange={e=>setGrant({...grant,kind:e.target.value})}><option value="leave">Cuti</option><option value="permission">Izin</option><option value="sick">Sakit</option></select></label><label>Hari<input type="number" min="1" required value={grant.days} onChange={e=>setGrant({...grant,days:e.target.value})}/></label><label>Berlaku mulai<input type="date" required value={grant.validFrom} onChange={e=>setGrant({...grant,validFrom:e.target.value})}/></label><label>Kedaluwarsa<input type="date" required value={grant.expiresOn} onChange={e=>setGrant({...grant,expiresOn:e.target.value})}/></label><label>Catatan<input required minLength={4} value={grant.note} onChange={e=>setGrant({...grant,note:e.target.value})}/></label>{grantEmployeeId && adminBalances.length?<div className="requests-panel__balance">{adminBalances.map(item=><div key={item.id}><strong>{LABEL[item.kind]} {item.remainingDays}/{item.grantedDays}</strong><small>{item.validFrom} – {item.expiresOn}</small></div>)}</div>:null}<button className="primary-button" type="submit">Tambah saldo</button>
-    </fieldset></form></section>:null}
+    )}
   </section>;
 }
 

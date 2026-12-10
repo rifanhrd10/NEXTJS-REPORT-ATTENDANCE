@@ -1431,10 +1431,9 @@ export function AttendanceApp({
           {visibleTab === "dashboard" && <div className="topbar-tools" ref={setDashboardTools} />}
         </header>
         <div className="admin-canvas" ref={adminCanvas} tabIndex={-1}>
-        {visibleTab !== "dashboard" && visibleTab !== "roster" && visibleTab !== "kalender" && visibleTab !== "payroll" && visibleTab !== "laporan-lembur" && visibleTab !== "laporan-payroll" && !(visibleTab === "laporan" && reportEmployeeDetailId) && <header className="admin-page-heading">
+        {visibleTab !== "dashboard" && visibleTab !== "roster" && visibleTab !== "kalender" && visibleTab !== "pengajuan" && visibleTab !== "payroll" && visibleTab !== "laporan-lembur" && visibleTab !== "laporan-payroll" && !(visibleTab === "laporan" && reportEmployeeDetailId) && <header className="admin-page-heading">
           <h1>{tabTitle(visibleTab)}</h1>
           {visibleTab === "laporan" ? <p>Laporan bulanan · {new Intl.DateTimeFormat("id-ID", { month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(`${reportMonth}-01T00:00:00Z`))}</p>
-            : visibleTab === "pengajuan" ? <p>Antrean permohonan karyawan</p>
             : visibleTab === "karyawan" ? <p>Data master · {employeeStatusView === "inactive" ? "Nonaktif" : "Aktif"}</p>
             : visibleTab === "posisi" ? <p>Data master · {positionStatusView === "inactive" ? "Nonaktif" : positionStatusView === "all" ? "Semua status" : "Aktif"}</p>
             : visibleTab === "admin" ? <p>Sistem · {adminStatusView === "inactive" ? "Nonaktif" : "Aktif"}</p>
